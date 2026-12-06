@@ -1,0 +1,489 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Calendar,
+  Edit3,
+  Fish,
+  History,
+  Plus,
+  QrCode,
+  Search,
+  Users,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  canEditAquarium,
+  isAquariumLead,
+  isAquariumMember,
+  subscribeAquariums,
+  subscribeCareLogsByDateForUser,
+  subscribeOpenIssuesForUser,
+  subscribeUsers,
+} from '../services';
+import type { Aquarium, CareLog, IssueReport, User } from '../types/models';
+import {
+  formatScheduleDaysHebrew,
+  formatWeeklyFrequencyHebrew,
+  getIsraelDateKey,
+  isScheduledForDate,
+} from '../utils/israelTime';
+import {
+  AquariumStatusBadge,
+  CareStatusBadge,
+  EmptyState,
+  ErrorAlert,
+  IssueStatusBadge,
+  LoadingSpinner,
+  PurposeBadge,
+} from '../components/common';
+
+type StatusFilter = 'active' | 'closed' | 'all';
+
+export function AquariumsListPage() {
+  const { userProfile, systemSettings } = useAuth();
+  const [aquariums, setAquariums] = useState<Aquarium[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [openIssues, setOpenIssues] = useState<IssueReport[]>([]);
+  const [todayLogs, setTodayLogs] = useState<CareLog[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
+  const [purposeFilter, setPurposeFilter] = useState<string>('all');
+
+  const todayKey = getIsraelDateKey();
+
+  useEffect(() => {
+    if (!userProfile) return;
+    setLoading(true);
+    setError(null);
+
+    const unsubAquariums = subscribeAquariums(
+      { user: userProfile, settings: systemSettings, status: 'all' },
+      (list) => {
+        setAquariums(list);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message);
+        setLoading(false);
+      }
+    );
+
+    const unsubUsers = subscribeUsers(
+      (userList) => setUsers(userList),
+      () => {
+        // Non-fatal if user names fail to resolve
+      }
+    );
+
+    return () => {
+      unsubAquariums();
+      unsubUsers();
+    };
+  }, [userProfile, systemSettings]);
+
+  const aquariumIdsKey = useMemo(
+    () => aquariums.map((a) => a.id).sort().join(','),
+    [aquariums]
+  );
+
+  useEffect(() => {
+    if (!userProfile) return;
+    const aquariumIds = aquariumIdsKey ? aquariumIdsKey.split(',') : [];
+
+    const unsubIssues = subscribeOpenIssuesForUser(
+      { user: userProfile, settings: systemSettings, aquariumIds },
+      (issues) => setOpenIssues(issues)
+    );
+
+    const unsubLogs = subscribeCareLogsByDateForUser(
+      { user: userProfile, settings: systemSettings, aquariumIds, dateKey: todayKey },
+      (logs) => setTodayLogs(logs)
+    );
+
+    return () => {
+      unsubIssues();
+      unsubLogs();
+    };
+  }, [userProfile, systemSettings, aquariumIdsKey, todayKey]);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, User>();
+    users.forEach((u) => map.set(u.uid, u));
+    return map;
+  }, [users]);
+
+  const issuesByAquarium = useMemo(() => {
+    const map = new Map<string, IssueReport[]>();
+    for (const issue of openIssues) {
+      const list = map.get(issue.aquarium_id) ?? [];
+      list.push(issue);
+      map.set(issue.aquarium_id, list);
+    }
+    return map;
+  }, [openIssues]);
+
+  const todayLogsByAquarium = useMemo(() => {
+    const map = new Map<string, CareLog[]>();
+    for (const log of todayLogs) {
+      const list = map.get(log.aquarium_id) ?? [];
+      list.push(log);
+      map.set(log.aquarium_id, list);
+    }
+    return map;
+  }, [todayLogs]);
+
+  const availablePurposes = useMemo(() => {
+    const set = new Set<string>(systemSettings.purposes);
+    aquariums.forEach((a) => {
+      if (a.purpose.trim()) set.add(a.purpose.trim());
+    });
+    return Array.from(set);
+  }, [systemSettings.purposes, aquariums]);
+
+  const counts = useMemo(() => {
+    let active = 0;
+    let closed = 0;
+    for (const aq of aquariums) {
+      if (aq.status === 'active') active += 1;
+      else closed += 1;
+    }
+    return { active, closed, all: aquariums.length };
+  }, [aquariums]);
+
+  const filteredAquariums = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return aquariums.filter((aq) => {
+      if (statusFilter !== 'all' && aq.status !== statusFilter) return false;
+      if (purposeFilter !== 'all' && aq.purpose !== purposeFilter) return false;
+      if (!q) return true;
+
+      const leadName = usersById.get(aq.lead_student_id)?.display_name ?? '';
+      const haystack = [
+        aq.code_or_name,
+        aq.description,
+        aq.contents,
+        aq.purpose,
+        aq.action_type,
+        leadName,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [aquariums, statusFilter, purposeFilter, searchQuery, usersById]);
+
+  if (!userProfile) return null;
+
+  return (
+    <div dir="rtl" className="space-y-6 text-right">
+      {/* Page Header */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+            רשימת אקווריומים
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {userProfile.role === 'student' && !systemSettings.students_view_all_aquariums
+              ? 'האקווריומים שאליהם הנך משויך/ת במגמת חקלאות ימית'
+              : 'צפייה, ניהול ומעקב אחר כלל האקווריומים במערכת'}
+          </p>
+        </div>
+
+        <Link to="/aquariums/new" className="btn-primary py-3 px-5 text-sm shadow-sm">
+          <Plus className="h-4 w-4" aria-hidden="true" />
+          אקווריום חדש
+        </Link>
+      </div>
+
+      {/* Filters & Search Bar */}
+      <div className="card p-4 space-y-3.5">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+          {/* Search Input */}
+          <div className="relative md:col-span-6">
+            <Search
+              className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="חיפוש לפי שם אקווריום, תיאור, תכולה או אחראי..."
+              aria-label="חיפוש אקווריומים"
+              className="input-field pr-10"
+            />
+          </div>
+
+          {/* Purpose Filter */}
+          <div className="md:col-span-3">
+            <select
+              value={purposeFilter}
+              onChange={(e) => setPurposeFilter(e.target.value)}
+              aria-label="סינון לפי ייעוד"
+              className="input-field"
+            >
+              <option value="all">כל הייעודים</option>
+              {availablePurposes.map((purpose) => (
+                <option key={purpose} value={purpose}>
+                  {purpose}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Status Segmented Tabs */}
+          <div className="md:col-span-3">
+            <div
+              role="group"
+              aria-label="סינון לפי סטטוס"
+              className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1"
+            >
+              {(
+                [
+                  { id: 'active', label: `פעילים (${counts.active})` },
+                  { id: 'closed', label: `סגורים (${counts.closed})` },
+                  { id: 'all', label: `הכל (${counts.all})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`rounded-lg px-2 py-2 text-xs font-bold transition ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-teal-800 shadow-sm'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Error State */}
+      {error && <ErrorAlert title="שגיאה בטעינת האקווריומים" message={error} />}
+
+      {/* Content */}
+      {loading ? (
+        <LoadingSpinner label="טוען רשימת אקווריומים..." />
+      ) : filteredAquariums.length === 0 ? (
+        <EmptyState
+          icon={<Fish className="h-6 w-6" aria-hidden="true" />}
+          title={
+            aquariums.length === 0
+              ? 'עדיין אין אקווריומים להצגה'
+              : 'לא נמצאו אקווריומים התואמים לסינון'
+          }
+          description={
+            aquariums.length === 0
+              ? 'צרו אקווריום חדש כדי להגדיר ימי טיפול, לשייך קבוצה ולהדפיס תווית QR.'
+              : 'נסו לשנות את מילות החיפוש או לעבור בין אקווריומים פעילים וסגורים.'
+          }
+          action={
+            aquariums.length === 0 ? (
+              <Link to="/aquariums/new" className="btn-primary">
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                יצירת אקווריום ראשון
+              </Link>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchQuery('');
+                  setPurposeFilter('all');
+                  setStatusFilter('all');
+                }}
+                className="btn-secondary"
+              >
+                איפוס סינון
+              </button>
+            )
+          }
+        />
+      ) : (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {filteredAquariums.map((aq) => {
+            const leadUser = usersById.get(aq.lead_student_id);
+            const aqOpenIssues = issuesByAquarium.get(aq.id) ?? [];
+            const aqTodayLogs = todayLogsByAquarium.get(aq.id) ?? [];
+            const scheduledToday =
+              aq.status === 'active' && isScheduledForDate(aq.schedule_days, todayKey);
+            const isDoneToday = aqTodayLogs.length > 0;
+            const userCanEdit = canEditAquarium(userProfile, aq, systemSettings);
+            const isLead = isAquariumLead(aq, userProfile.uid);
+            const isMember = isAquariumMember(aq, userProfile.uid);
+
+            return (
+              <article
+                key={aq.id}
+                className={`card flex flex-col justify-between overflow-hidden transition hover:shadow-md ${
+                  aqOpenIssues.length > 0
+                    ? 'border-rose-300 ring-1 ring-rose-100'
+                    : aq.status === 'closed'
+                      ? 'opacity-85 bg-slate-50/60'
+                      : 'hover:border-teal-300'
+                }`}
+              >
+                <div className="p-5 space-y-3.5">
+                  {/* Top Row: Title & Status */}
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0 flex-1">
+                      <Link
+                        to={`/aquariums/${aq.id}`}
+                        className="block truncate text-lg font-extrabold text-slate-900 transition hover:text-teal-700"
+                      >
+                        {aq.code_or_name}
+                      </Link>
+                      {aq.description && (
+                        <p className="mt-0.5 line-clamp-2 text-xs text-slate-500">
+                          {aq.description}
+                        </p>
+                      )}
+                    </div>
+                    <AquariumStatusBadge status={aq.status} />
+                  </div>
+
+                  {/* Independent Status Badges: Purpose, Role, Today's Care, Open Malfunctions */}
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+
+                    {userProfile.role === 'student' && (
+                      <span
+                        className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${
+                          isLead
+                            ? 'border-teal-200 bg-teal-50 text-teal-800'
+                            : isMember
+                              ? 'border-sky-200 bg-sky-50 text-sky-800'
+                              : 'border-slate-200 bg-slate-100 text-slate-600'
+                        }`}
+                      >
+                        {isLead
+                          ? 'תלמיד אחראי'
+                          : isMember
+                            ? 'חבר בקבוצה'
+                            : 'צפייה בלבד'}
+                      </span>
+                    )}
+
+                    {aq.status === 'active' && (scheduledToday || isDoneToday) && (
+                      <CareStatusBadge done={isDoneToday} actionType={aq.action_type} />
+                    )}
+
+                    {aqOpenIssues.length > 0 && (
+                      <IssueStatusBadge
+                        status={aqOpenIssues[0].status}
+                        description={
+                          aqOpenIssues.length === 1
+                            ? aqOpenIssues[0].description
+                            : `${aqOpenIssues.length} תקלות פתוחות`
+                        }
+                      />
+                    )}
+                  </div>
+
+                  {/* Metadata Rows */}
+                  <dl className="space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+                        <Users className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+                        אחראי וקבוצה
+                      </dt>
+                      <dd className="truncate font-semibold text-slate-800">
+                        {leadUser?.display_name ?? 'לא שויך'}
+                        {aq.member_ids.length > 1 && (
+                          <span className="mr-1 font-normal text-slate-500">
+                            (+{aq.member_ids.length - 1})
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      <dt className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+                        <Calendar className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
+                        לוח טיפולים
+                      </dt>
+                      <dd className="truncate font-medium text-slate-800">
+                        {formatScheduleDaysHebrew(aq.schedule_days, true)} •{' '}
+                        <span className="text-slate-500">
+                          {formatWeeklyFrequencyHebrew(aq.schedule_days)}
+                        </span>
+                      </dd>
+                    </div>
+
+                    {aq.contents && (
+                      <div className="flex items-start justify-between gap-2">
+                        <dt className="shrink-0 font-semibold text-slate-500">תכולה</dt>
+                        <dd className="line-clamp-1 text-right text-slate-700">
+                          {aq.contents}
+                        </dd>
+                      </div>
+                    )}
+                  </dl>
+
+                  {aqOpenIssues.length > 0 && (
+                    <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-800">
+                      <AlertTriangle
+                        className="h-4 w-4 shrink-0 text-rose-600"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        תקלה פעילה: {aqOpenIssues[0].description}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                {/* Card Quick Actions Footer */}
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 bg-slate-50/80 px-4 py-3">
+                  <Link
+                    to={`/aquariums/${aq.id}`}
+                    className="btn-primary flex-1 py-2 text-xs"
+                  >
+                    פתיחת אקווריום
+                  </Link>
+
+                  <div className="flex items-center gap-1">
+                    <Link
+                      to={`/aquariums/${aq.id}/qr`}
+                      title="הדפסת תווית QR"
+                      aria-label={`הדפסת QR עבור ${aq.code_or_name}`}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                    >
+                      <QrCode className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                    <Link
+                      to={`/aquariums/${aq.id}/history`}
+                      title="היסטוריית טיפולים ותקלות"
+                      aria-label={`היסטוריה עבור ${aq.code_or_name}`}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                    >
+                      <History className="h-4 w-4" aria-hidden="true" />
+                    </Link>
+                    {userCanEdit && (
+                      <Link
+                        to={`/aquariums/${aq.id}/edit`}
+                        title="עריכת פרטי אקווריום"
+                        aria-label={`עריכת ${aq.code_or_name}`}
+                        className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-800"
+                      >
+                        <Edit3 className="h-4 w-4" aria-hidden="true" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}

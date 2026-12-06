@@ -1,0 +1,935 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Clock,
+  ExternalLink,
+  Search,
+  Wrench,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  getUnscheduledAquariumsWithOpenIssues,
+  resolveAquariumMembers,
+  subscribeAllAquariums,
+  subscribeCareLogsByDate,
+  subscribeOpenIssues,
+  subscribeUsers,
+  updateIssueStatus,
+} from '../services';
+import type {
+  Aquarium,
+  CareLog,
+  IssueReport,
+  IssueStatus,
+  User,
+} from '../types/models';
+import {
+  formatIsraelDateTime,
+  formatIsraelDateWithDay,
+  formatIsraelTime,
+  getIsraelDateKey,
+  isScheduledForDate,
+  shiftIsraelDateKey,
+} from '../utils/israelTime';
+import {
+  CareStatusBadge,
+  EmptyState,
+  ErrorAlert,
+  IssueStatusBadge,
+  LoadingSpinner,
+  Modal,
+  PurposeBadge,
+  useToast,
+} from '../components/common';
+
+type TableFilter = 'all' | 'pending' | 'done' | 'issues';
+
+export function DailyTrackingPage() {
+  const { userProfile } = useAuth();
+  const { showToast } = useToast();
+
+  const todayKey = getIsraelDateKey();
+  const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
+
+  const [aquariums, setAquariums] = useState<Aquarium[]>([]);
+  const [careLogs, setCareLogs] = useState<CareLog[]>([]);
+  const [openIssues, setOpenIssues] = useState<IssueReport[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [tableFilter, setTableFilter] = useState<TableFilter>('all');
+
+  // Quick issue resolution modal state
+  const [selectedIssue, setSelectedIssue] = useState<{
+    issue: IssueReport;
+    aquariumName: string;
+  } | null>(null);
+  const [issueStatus, setIssueStatus] = useState<IssueStatus>('resolved');
+  const [resolutionNote, setResolutionNote] = useState('');
+  const [savingIssue, setSavingIssue] = useState(false);
+
+  // Subscribe to all aquariums, all open issues, and users
+  useEffect(() => {
+    setLoading(true);
+    setError(null);
+
+    const unsubAq = subscribeAllAquariums(
+      (list) => {
+        setAquariums(list);
+        setLoading(false);
+      },
+      (err) => {
+        setError(err.message);
+        setLoading(false);
+      }
+    );
+
+    const unsubIssues = subscribeOpenIssues(
+      (list) => setOpenIssues(list),
+      (err) => setError(err.message)
+    );
+
+    const unsubUsers = subscribeUsers(
+      (list) => setUsers(list),
+      () => {
+        // Non-fatal
+      }
+    );
+
+    return () => {
+      unsubAq();
+      unsubIssues();
+      unsubUsers();
+    };
+  }, []);
+
+  // Subscribe to selected date's care logs in real time
+  useEffect(() => {
+    const unsubLogs = subscribeCareLogsByDate(
+      selectedDateKey,
+      (logs) => setCareLogs(logs),
+      (err) => setError(err.message)
+    );
+    return () => unsubLogs();
+  }, [selectedDateKey]);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, User>();
+    users.forEach((u) => map.set(u.uid, u));
+    return map;
+  }, [users]);
+
+  const logsByAquarium = useMemo(() => {
+    const map = new Map<string, CareLog[]>();
+    for (const log of careLogs) {
+      const list = map.get(log.aquarium_id) ?? [];
+      list.push(log);
+      map.set(log.aquarium_id, list);
+    }
+    return map;
+  }, [careLogs]);
+
+  const openIssuesByAquarium = useMemo(() => {
+    const map = new Map<string, IssueReport[]>();
+    for (const issue of openIssues) {
+      const list = map.get(issue.aquarium_id) ?? [];
+      list.push(issue);
+      map.set(issue.aquarium_id, list);
+    }
+    return map;
+  }, [openIssues]);
+
+  const activeAquariums = useMemo(
+    () => aquariums.filter((aq) => aq.status === 'active'),
+    [aquariums]
+  );
+
+  // Active aquariums scheduled for selectedDateKey's Israel day-of-week
+  const scheduledAquariums = useMemo(
+    () =>
+      activeAquariums.filter((aq) =>
+        isScheduledForDate(aq.schedule_days, selectedDateKey)
+      ),
+    [activeAquariums, selectedDateKey]
+  );
+
+  // Spec Section 6.4: Active aquariums NOT scheduled for selectedDateKey that have open/in_progress issues
+  const unscheduledWithOpenIssues = useMemo(
+    () =>
+      getUnscheduledAquariumsWithOpenIssues(
+        aquariums,
+        openIssues,
+        selectedDateKey
+      ),
+    [aquariums, openIssues, selectedDateKey]
+  );
+
+  // Active open issues across all active aquariums
+  const activeAquariumIdsSet = useMemo(
+    () => new Set(activeAquariums.map((a) => a.id)),
+    [activeAquariums]
+  );
+
+  const totalOpenIssuesOnActiveTanks = useMemo(
+    () => openIssues.filter((i) => activeAquariumIdsSet.has(i.aquarium_id)).length,
+    [openIssues, activeAquariumIdsSet]
+  );
+
+  const summary = useMemo(() => {
+    const total = scheduledAquariums.length;
+    let done = 0;
+    for (const aq of scheduledAquariums) {
+      if ((logsByAquarium.get(aq.id)?.length ?? 0) > 0) {
+        done += 1;
+      }
+    }
+    const pending = total - done;
+    const rate = total > 0 ? Math.round((done / total) * 100) : 0;
+    return { total, done, pending, rate };
+  }, [scheduledAquariums, logsByAquarium]);
+
+  const filteredRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return scheduledAquariums.filter((aq) => {
+      const aqLogs = logsByAquarium.get(aq.id) ?? [];
+      const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
+      const isDone = aqLogs.length > 0;
+
+      if (tableFilter === 'done' && !isDone) return false;
+      if (tableFilter === 'pending' && isDone) return false;
+      if (tableFilter === 'issues' && aqIssues.length === 0) return false;
+
+      if (!q) return true;
+      const members = resolveAquariumMembers(aq, usersById);
+      const haystack = [
+        aq.code_or_name,
+        aq.description,
+        aq.action_type,
+        aq.purpose,
+        ...members.map((m) => m.display_name),
+        ...aqIssues.map((i) => i.description),
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [
+    scheduledAquariums,
+    logsByAquarium,
+    openIssuesByAquarium,
+    tableFilter,
+    searchQuery,
+    usersById,
+  ]);
+
+  const openResolveModal = (issue: IssueReport, aquariumName: string) => {
+    setSelectedIssue({ issue, aquariumName });
+    setIssueStatus(issue.status === 'open' ? 'resolved' : issue.status);
+    setResolutionNote(issue.resolution_note ?? '');
+  };
+
+  const handleSaveIssue = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedIssue || !userProfile || savingIssue) return;
+
+    setSavingIssue(true);
+    try {
+      await updateIssueStatus(
+        selectedIssue.issue.id,
+        {
+          status: issueStatus,
+          resolution_note: resolutionNote.trim() || null,
+        },
+        userProfile
+      );
+      setSelectedIssue(null);
+      showToast('סטטוס התקלה עודכן בהצלחה', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בעדכון סטטוס התקלה.';
+      showToast(msg, 'error');
+    } finally {
+      setSavingIssue(false);
+    }
+  };
+
+  return (
+    <div dir="rtl" className="space-y-6 text-right">
+      {/* Header & Israel-Time Date Picker */}
+      <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900 sm:text-3xl">
+              טבלת מעקב יומי
+            </h1>
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700 ring-1 ring-inset ring-emerald-200">
+              <span className="h-2 w-2 animate-pulse rounded-full bg-emerald-500" />
+              זמן אמת
+            </span>
+          </div>
+          <p className="mt-1 text-sm font-medium text-teal-800">
+            {formatIsraelDateWithDay(selectedDateKey)}
+            {selectedDateKey === todayKey && ' • היום'}
+          </p>
+        </div>
+
+        {/* Date Picker Controls (Asia/Jerusalem) */}
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedDateKey((prev) => shiftIsraelDateKey(prev, -1))
+            }
+            aria-label="יום קודם"
+            className="btn-secondary px-3 py-2 text-xs"
+          >
+            <ChevronRight className="h-4 w-4" aria-hidden="true" />
+            יום קודם
+          </button>
+
+          <div className="relative">
+            <Calendar
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-700"
+              aria-hidden="true"
+            />
+            <input
+              type="date"
+              value={selectedDateKey}
+              onChange={(e) => {
+                if (e.target.value) setSelectedDateKey(e.target.value);
+              }}
+              aria-label="בחירת תאריך למעקב יומי"
+              className="input-field py-2 pr-9 pl-3 text-sm font-semibold"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              setSelectedDateKey((prev) => shiftIsraelDateKey(prev, 1))
+            }
+            aria-label="יום הבא"
+            className="btn-secondary px-3 py-2 text-xs"
+          >
+            יום הבא
+            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
+          </button>
+
+          {selectedDateKey !== todayKey && (
+            <button
+              type="button"
+              onClick={() => setSelectedDateKey(todayKey)}
+              className="btn-primary px-3.5 py-2 text-xs"
+            >
+              חזרה להיום
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Summary KPI Cards */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="card p-4">
+          <div className="text-xs font-semibold text-slate-500">
+            מתוכננים לתאריך זה
+          </div>
+          <div className="mt-1.5 flex items-baseline justify-between">
+            <span className="text-3xl font-extrabold text-slate-900">
+              {summary.total}
+            </span>
+            <ClipboardCheck
+              className="h-5 w-5 text-teal-600"
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+
+        <div className="card p-4 border-emerald-200/80 bg-emerald-50/30">
+          <div className="text-xs font-semibold text-emerald-800">בוצעו</div>
+          <div className="mt-1.5 flex items-baseline justify-between">
+            <span className="text-3xl font-extrabold text-emerald-700">
+              {summary.done}
+            </span>
+            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">
+              {summary.rate}%
+            </span>
+          </div>
+        </div>
+
+        <div className="card p-4 border-amber-200/80 bg-amber-50/30">
+          <div className="text-xs font-semibold text-amber-800">
+            ממתינים לטיפול
+          </div>
+          <div className="mt-1.5 flex items-baseline justify-between">
+            <span className="text-3xl font-extrabold text-amber-700">
+              {summary.pending}
+            </span>
+            <Clock className="h-5 w-5 text-amber-600" aria-hidden="true" />
+          </div>
+        </div>
+
+        <div
+          className={`card p-4 ${
+            totalOpenIssuesOnActiveTanks > 0
+              ? 'border-rose-300 bg-rose-50/50'
+              : ''
+          }`}
+        >
+          <div
+            className={`text-xs font-semibold ${
+              totalOpenIssuesOnActiveTanks > 0
+                ? 'text-rose-800'
+                : 'text-slate-500'
+            }`}
+          >
+            תקלות פתוחות (כלל האקווריומים)
+          </div>
+          <div className="mt-1.5 flex items-baseline justify-between">
+            <span
+              className={`text-3xl font-extrabold ${
+                totalOpenIssuesOnActiveTanks > 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-700'
+              }`}
+            >
+              {totalOpenIssuesOnActiveTanks}
+            </span>
+            <AlertTriangle
+              className={`h-5 w-5 ${
+                totalOpenIssuesOnActiveTanks > 0
+                  ? 'text-rose-600'
+                  : 'text-slate-300'
+              }`}
+              aria-hidden="true"
+            />
+          </div>
+        </div>
+      </div>
+
+      {error && <ErrorAlert title="שגיאה בטעינת נתוני המעקב" message={error} />}
+
+      {/* PINNED UNSCHEDULED TANK OPEN MALFUNCTION BANNER (Spec Section 6.4) */}
+      {unscheduledWithOpenIssues.length > 0 && (
+        <section
+          role="alert"
+          aria-label="אקווריומים לא מתוכננים להיום עם תקלה פתוחה"
+          className="rounded-2xl border-2 border-rose-400 bg-rose-50 p-4 sm:p-5 shadow-sm space-y-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 text-rose-900">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-600 text-white">
+                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+              </div>
+              <div>
+                <h2 className="text-base font-extrabold text-rose-950">
+                  אקווריומים לא מתוכננים להיום עם תקלה פתוחה (
+                  {unscheduledWithOpenIssues.length})
+                </h2>
+                <p className="text-xs text-rose-800">
+                  אקווריומים אלו אינם מתוכננים לטיפול בתאריך הנבחר, אך קיימת בהם
+                  תקלה פתוחה הדורשת התייחסות.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {unscheduledWithOpenIssues.map(({ aquarium, issues }) => {
+              const leadName =
+                usersById.get(aquarium.lead_student_id)?.display_name ??
+                'לא שויך';
+              return (
+                <div
+                  key={aquarium.id}
+                  className="rounded-xl border border-rose-200 bg-white p-3.5 shadow-sm space-y-2.5"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Link
+                        to={`/aquariums/${aquarium.id}`}
+                        className="text-sm font-extrabold text-slate-900 hover:text-teal-700"
+                      >
+                        {aquarium.code_or_name}
+                      </Link>
+                      <div className="text-xs text-slate-500">
+                        אחראי: {leadName}
+                        {aquarium.description ? ` • ${aquarium.description}` : ''}
+                      </div>
+                    </div>
+                    <Link
+                      to={`/aquariums/${aquarium.id}`}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-teal-50 hover:text-teal-800"
+                    >
+                      פתיחה
+                      <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                    </Link>
+                  </div>
+
+                  <div className="space-y-2 border-t border-rose-100 pt-2">
+                    {issues.map((issue) => (
+                      <div
+                        key={issue.id}
+                        className="flex flex-wrap items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <IssueStatusBadge
+                            status={issue.status}
+                            description={issue.description}
+                          />
+                          <div className="text-[11px] text-slate-500">
+                            דווח ע״י {issue.reported_by_name}
+                            {issue.reported_at
+                              ? ` • ${formatIsraelDateTime(issue.reported_at)}`
+                              : ''}
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openResolveModal(issue, aquarium.code_or_name)
+                          }
+                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                        >
+                          <Wrench className="h-3 w-3" aria-hidden="true" />
+                          טיפול בתקלה
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Search & Status Filter Toolbar */}
+      <div className="card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 sm:max-w-sm">
+          <Search
+            className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+            aria-hidden="true"
+          />
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="חיפוש לפי זיהוי אקווריום, תלמיד או תקלה..."
+            aria-label="חיפוש בטבלת המעקב היומי"
+            className="input-field pr-10"
+          />
+        </div>
+
+        <div
+          role="group"
+          aria-label="סינון שורות בטבלת המעקב"
+          className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1"
+        >
+          {(
+            [
+              { id: 'all', label: 'הכל' },
+              { id: 'pending', label: 'ממתינים' },
+              { id: 'done', label: 'בוצעו' },
+              { id: 'issues', label: 'עם תקלה' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setTableFilter(tab.id)}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                tableFilter === tab.id
+                  ? 'bg-white text-teal-800 shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Main Content: Real-time RTL 7-Column Tracking Table */}
+      {loading ? (
+        <LoadingSpinner label="טוען נתוני מעקב יומי..." />
+      ) : scheduledAquariums.length === 0 ? (
+        <EmptyState
+          icon={<CheckCircle2 className="h-6 w-6" aria-hidden="true" />}
+          title="אין אקווריומים מתוכננים לתאריך זה"
+          description="אף אקווריום פעיל אינו מתוכנן לטיפול ביום זה בשבוע. ניתן לבחור תאריך אחר או לנהל לוחות זמנים דרך רשימת האקווריומים."
+          action={
+            <Link to="/aquariums" className="btn-secondary">
+              מעבר לרשימת האקווריומים
+            </Link>
+          }
+        />
+      ) : filteredRows.length === 0 ? (
+        <EmptyState
+          icon={<Search className="h-6 w-6" aria-hidden="true" />}
+          title="לא נמצאו אקווריומים התואמים לסינון"
+          description="נסו לנקות את שדה החיפוש או לשנות את מסנן הסטטוס."
+          action={
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setTableFilter('all');
+              }}
+              className="btn-secondary"
+            >
+              הצג את כל המתוכננים
+            </button>
+          }
+        />
+      ) : (
+        <>
+          {/* Desktop 7-Column RTL Table (Spec Section 6.4 exact column order) */}
+          <div className="card hidden overflow-hidden md:block">
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-right text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/90 text-xs font-extrabold text-slate-600">
+                    <th scope="col" className="px-4 py-3.5">
+                      זיהוי אקווריום
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      תיאור קצר
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      אחראי / קבוצה
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      פעולה נדרשת
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      מצב ביצוע
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      מבצע ושעה
+                    </th>
+                    <th scope="col" className="px-4 py-3.5">
+                      תקלות והערות
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredRows.map((aq) => {
+                    const aqLogs = logsByAquarium.get(aq.id) ?? [];
+                    const latestLog = aqLogs[0] ?? null;
+                    const isDone = Boolean(latestLog);
+                    const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
+                    const members = resolveAquariumMembers(aq, usersById);
+                    const lead = members.find((m) => m.is_lead);
+                    const extraMembers = members.filter((m) => !m.is_lead);
+
+                    return (
+                      <tr
+                        key={aq.id}
+                        className={`transition hover:bg-teal-50/30 ${
+                          aqIssues.length > 0
+                            ? 'bg-rose-50/30'
+                            : !isDone
+                              ? 'bg-amber-50/15'
+                              : 'bg-white'
+                        }`}
+                      >
+                        {/* 1. זיהוי אקווריום */}
+                        <td className="px-4 py-3.5 align-top">
+                          <Link
+                            to={`/aquariums/${aq.id}`}
+                            className="font-extrabold text-teal-800 hover:text-teal-950 hover:underline"
+                          >
+                            {aq.code_or_name}
+                          </Link>
+                          {aq.purpose && (
+                            <div className="mt-1">
+                              <PurposeBadge purpose={aq.purpose} />
+                            </div>
+                          )}
+                        </td>
+
+                        {/* 2. תיאור קצר */}
+                        <td className="max-w-[200px] px-4 py-3.5 align-top text-xs text-slate-600">
+                          {aq.description || '—'}
+                        </td>
+
+                        {/* 3. אחראי / קבוצה */}
+                        <td className="px-4 py-3.5 align-top">
+                          <div className="font-bold text-slate-800">
+                            {lead?.display_name ?? 'לא שויך'}
+                          </div>
+                          {extraMembers.length > 0 && (
+                            <div className="mt-0.5 text-xs text-slate-500">
+                              {extraMembers.map((m) => m.display_name).join(', ')}
+                            </div>
+                          )}
+                        </td>
+
+                        {/* 4. פעולה נדרשת */}
+                        <td className="px-4 py-3.5 align-top font-semibold text-slate-800">
+                          {aq.action_type}
+                        </td>
+
+                        {/* 5. מצב ביצוע (independent of malfunctions!) */}
+                        <td className="px-4 py-3.5 align-top">
+                          <CareStatusBadge done={isDone} />
+                        </td>
+
+                        {/* 6. מבצע ושעה */}
+                        <td className="px-4 py-3.5 align-top">
+                          {latestLog ? (
+                            <div>
+                              <div className="font-bold text-slate-800">
+                                {latestLog.user_display_name}
+                              </div>
+                              <div className="mt-0.5 text-xs font-medium text-slate-500">
+                                {formatIsraelTime(latestLog.performed_at) || 'בוצע'}
+                              </div>
+                            </div>
+                          ) : (
+                            <Link
+                              to={`/aquariums/${aq.id}`}
+                              className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
+                            >
+                              תיעוד טיפול
+                              <ExternalLink className="h-3 w-3" aria-hidden="true" />
+                            </Link>
+                          )}
+                        </td>
+
+                        {/* 7. תקלות והערות (independent badges + teacher quick resolve) */}
+                        <td className="min-w-[210px] px-4 py-3.5 align-top space-y-2">
+                          {aqIssues.map((issue) => (
+                            <div
+                              key={issue.id}
+                              className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 p-2"
+                            >
+                              <IssueStatusBadge
+                                status={issue.status}
+                                description={issue.description}
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  openResolveModal(issue, aq.code_or_name)
+                                }
+                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-rose-800 shadow-sm ring-1 ring-inset ring-rose-200 hover:bg-rose-100"
+                              >
+                                <Wrench className="h-3 w-3" aria-hidden="true" />
+                                טיפול
+                              </button>
+                            </div>
+                          ))}
+
+                          {latestLog?.note && (
+                            <div className="rounded-lg bg-slate-100 px-2.5 py-1.5 text-xs text-slate-700">
+                              <span className="font-bold text-slate-500">
+                                הערה:{' '}
+                              </span>
+                              {latestLog.note}
+                            </div>
+                          )}
+
+                          {aqIssues.length === 0 && !latestLog?.note && (
+                            <span className="text-xs text-slate-400">
+                              ללא תקלות או הערות
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Mobile Stacked Cards View */}
+          <div className="space-y-3 md:hidden">
+            {filteredRows.map((aq) => {
+              const aqLogs = logsByAquarium.get(aq.id) ?? [];
+              const latestLog = aqLogs[0] ?? null;
+              const isDone = Boolean(latestLog);
+              const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
+              const members = resolveAquariumMembers(aq, usersById);
+              const lead = members.find((m) => m.is_lead);
+
+              return (
+                <article
+                  key={aq.id}
+                  className={`card p-4 space-y-3 ${
+                    aqIssues.length > 0 ? 'border-rose-300' : ''
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <Link
+                        to={`/aquariums/${aq.id}`}
+                        className="text-base font-extrabold text-teal-800"
+                      >
+                        {aq.code_or_name}
+                      </Link>
+                      {aq.description && (
+                        <p className="text-xs text-slate-500">{aq.description}</p>
+                      )}
+                    </div>
+                    <CareStatusBadge done={isDone} />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs">
+                    <div>
+                      <span className="text-slate-500">אחראי: </span>
+                      <span className="font-bold text-slate-800">
+                        {lead?.display_name ?? 'לא שויך'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">פעולה: </span>
+                      <span className="font-bold text-slate-800">
+                        {aq.action_type}
+                      </span>
+                    </div>
+                    <div className="col-span-2">
+                      <span className="text-slate-500">מבצע ושעה: </span>
+                      <span className="font-bold text-slate-800">
+                        {latestLog
+                          ? `${latestLog.user_display_name} • ${formatIsraelTime(latestLog.performed_at)}`
+                          : 'טרם בוצע'}
+                      </span>
+                    </div>
+                  </div>
+
+                  {latestLog?.note && (
+                    <p className="rounded-xl bg-slate-100 px-3 py-2 text-xs text-slate-700">
+                      <span className="font-bold">הערה: </span>
+                      {latestLog.note}
+                    </p>
+                  )}
+
+                  {aqIssues.map((issue) => (
+                    <div
+                      key={issue.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5"
+                    >
+                      <IssueStatusBadge
+                        status={issue.status}
+                        description={issue.description}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => openResolveModal(issue, aq.code_or_name)}
+                        className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-800 ring-1 ring-inset ring-rose-200"
+                      >
+                        עדכון תקלה
+                      </button>
+                    </div>
+                  ))}
+
+                  <Link
+                    to={`/aquariums/${aq.id}`}
+                    className="btn-secondary w-full py-2 text-xs"
+                  >
+                    {isDone ? 'צפייה בפרטי האקווריום' : 'פתיחה ותיעוד טיפול'}
+                  </Link>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
+
+      {/* Teacher/Admin Quick Issue Status Modal */}
+      <Modal
+        isOpen={Boolean(selectedIssue)}
+        onClose={() => !savingIssue && setSelectedIssue(null)}
+        title="טיפול בתקלה"
+        subtitle={
+          selectedIssue
+            ? `${selectedIssue.aquariumName} • ${selectedIssue.issue.description}`
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setSelectedIssue(null)}
+              disabled={savingIssue}
+              className="btn-secondary"
+            >
+              ביטול
+            </button>
+            <button
+              type="submit"
+              form="daily-resolve-issue-form"
+              disabled={savingIssue}
+              className="btn-primary"
+            >
+              {savingIssue ? 'שומר עדכון...' : 'שמירת סטטוס'}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="daily-resolve-issue-form"
+          onSubmit={handleSaveIssue}
+          className="space-y-4"
+        >
+          {selectedIssue && (
+            <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-600 space-y-1">
+              <div>
+                <span className="font-bold">תיאור התקלה: </span>
+                {selectedIssue.issue.description}
+              </div>
+              <div>
+                <span className="font-bold">מדווח: </span>
+                {selectedIssue.issue.reported_by_name}
+                {selectedIssue.issue.reported_at
+                  ? ` (${formatIsraelDateTime(selectedIssue.issue.reported_at)})`
+                  : ''}
+              </div>
+            </div>
+          )}
+
+          <div>
+            <label htmlFor="daily-issue-status" className="label-field">
+              סטטוס חדש
+            </label>
+            <select
+              id="daily-issue-status"
+              value={issueStatus}
+              onChange={(e) => setIssueStatus(e.target.value as IssueStatus)}
+              className="input-field"
+            >
+              <option value="open">פתוחה</option>
+              <option value="in_progress">בטיפול</option>
+              <option value="resolved">טופלה</option>
+            </select>
+          </div>
+
+          <div>
+            <label htmlFor="daily-issue-note" className="label-field">
+              הערת פתרון / טיפול
+            </label>
+            <textarea
+              id="daily-issue-note"
+              rows={3}
+              value={resolutionNote}
+              onChange={(e) => setResolutionNote(e.target.value)}
+              placeholder="פרטו מה בוצע לטיפול בתקלה..."
+              className="input-field resize-y"
+            />
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

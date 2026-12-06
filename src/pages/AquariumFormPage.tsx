@@ -1,0 +1,698 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  ArrowRight,
+  Calendar,
+  Check,
+  Info,
+  Lock,
+  Save,
+  Search,
+  Users,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  canEditAquarium,
+  canManageAquariumMembers,
+  canRemoveAquariumMembers,
+  createAquarium,
+  subscribeAquarium,
+  subscribeUsers,
+  updateAquarium,
+} from '../services';
+import type { Aquarium, User } from '../types/models';
+import {
+  formatWeeklyFrequencyHebrew,
+  HEBREW_DAYS,
+} from '../utils/israelTime';
+import {
+  ErrorAlert,
+  LoadingSpinner,
+  RoleBadge,
+  useToast,
+} from '../components/common';
+
+const DAY_INDICES = [0, 1, 2, 3, 4, 5, 6] as const;
+
+export function AquariumFormPage() {
+  const { id } = useParams<{ id: string }>();
+  const isEditMode = Boolean(id);
+  const navigate = useNavigate();
+  const { userProfile, systemSettings, isTeacherOrAdmin } = useAuth();
+  const { showToast } = useToast();
+
+  const [existingAquarium, setExistingAquarium] = useState<Aquarium | null>(null);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loadingAquarium, setLoadingAquarium] = useState<boolean>(isEditMode);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Form fields
+  const [codeOrName, setCodeOrName] = useState('');
+  const [description, setDescription] = useState('');
+  const [purpose, setPurpose] = useState(systemSettings.purposes[0] ?? 'ניסוי');
+  const [contents, setContents] = useState('');
+  const [leadStudentId, setLeadStudentId] = useState(userProfile?.uid ?? '');
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
+  const [actionType, setActionType] = useState(
+    systemSettings.action_types[0] ?? 'האכלה'
+  );
+
+  const [memberSearch, setMemberSearch] = useState('');
+  const [formInitialized, setFormInitialized] = useState(!isEditMode);
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+
+  // Load registered users for lead/member selectors
+  useEffect(() => {
+    const unsub = subscribeUsers(
+      (list) => setUsers(list),
+      () => {
+        // Non-fatal
+      }
+    );
+    return () => unsub();
+  }, []);
+
+  // Load aquarium in edit mode
+  useEffect(() => {
+    if (!isEditMode || !id) {
+      setLoadingAquarium(false);
+      return;
+    }
+
+    setLoadingAquarium(true);
+    setLoadError(null);
+
+    const unsub = subscribeAquarium(
+      id,
+      (aq) => {
+        setExistingAquarium(aq);
+        setLoadingAquarium(false);
+      },
+      (err) => {
+        setLoadError(err.message);
+        setLoadingAquarium(false);
+      }
+    );
+
+    return () => unsub();
+  }, [id, isEditMode]);
+
+  // Populate form once when existing aquarium loads
+  useEffect(() => {
+    if (isEditMode && existingAquarium && !formInitialized) {
+      setCodeOrName(existingAquarium.code_or_name);
+      setDescription(existingAquarium.description);
+      setPurpose(existingAquarium.purpose || systemSettings.purposes[0] || 'ניסוי');
+      setContents(existingAquarium.contents);
+      setLeadStudentId(existingAquarium.lead_student_id);
+      setSelectedMemberIds(
+        existingAquarium.member_ids.filter(
+          (uid) => uid !== existingAquarium.lead_student_id
+        )
+      );
+      setScheduleDays(existingAquarium.schedule_days);
+      setActionType(
+        existingAquarium.action_type || systemSettings.action_types[0] || 'האכלה'
+      );
+      setFormInitialized(true);
+    }
+  }, [isEditMode, existingAquarium, formInitialized, systemSettings]);
+
+  // Ensure default leadStudentId in create mode
+  useEffect(() => {
+    if (!isEditMode && userProfile && !leadStudentId) {
+      setLeadStudentId(userProfile.uid);
+    }
+  }, [isEditMode, userProfile, leadStudentId]);
+
+  const activeUsers = useMemo(
+    () => users.filter((u) => u.is_active),
+    [users]
+  );
+
+  const purposeOptions = useMemo(() => {
+    const set = new Set<string>(systemSettings.purposes);
+    if (purpose.trim()) set.add(purpose.trim());
+    return Array.from(set);
+  }, [systemSettings.purposes, purpose]);
+
+  const actionTypeOptions = useMemo(() => {
+    const set = new Set<string>(systemSettings.action_types);
+    if (actionType.trim()) set.add(actionType.trim());
+    return Array.from(set);
+  }, [systemSettings.action_types, actionType]);
+
+  const canEdit = useMemo(() => {
+    if (!userProfile) return false;
+    if (!isEditMode) return true;
+    if (!existingAquarium) return false;
+    return canEditAquarium(userProfile, existingAquarium, systemSettings);
+  }, [userProfile, isEditMode, existingAquarium, systemSettings]);
+
+  const canManageMembers = useMemo(() => {
+    if (!userProfile) return false;
+    if (!isEditMode) return true;
+    if (!existingAquarium) return false;
+    return canManageAquariumMembers(userProfile, existingAquarium);
+  }, [userProfile, isEditMode, existingAquarium]);
+
+  const canRemoveExistingMembers = useMemo(() => {
+    if (!userProfile) return false;
+    if (!isEditMode) return true;
+    if (!existingAquarium) return false;
+    return canRemoveAquariumMembers(userProfile, existingAquarium, systemSettings);
+  }, [userProfile, isEditMode, existingAquarium, systemSettings]);
+
+  const originalMemberSet = useMemo(
+    () => new Set(existingAquarium?.member_ids ?? []),
+    [existingAquarium]
+  );
+
+  const candidateMembers = useMemo(() => {
+    const q = memberSearch.trim().toLowerCase();
+    return activeUsers.filter((u) => {
+      if (u.uid === leadStudentId) return false;
+      if (!q) return true;
+      return (
+        u.display_name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+      );
+    });
+  }, [activeUsers, leadStudentId, memberSearch]);
+
+  const toggleDay = (day: number) => {
+    setScheduleDays((prev) =>
+      prev.includes(day)
+        ? prev.filter((d) => d !== day)
+        : [...prev, day].sort((a, b) => a - b)
+    );
+  };
+
+  const toggleMember = (uid: string) => {
+    if (!canManageMembers) return;
+    const isCurrentlySelected = selectedMemberIds.includes(uid);
+    if (
+      isCurrentlySelected &&
+      isEditMode &&
+      originalMemberSet.has(uid) &&
+      !canRemoveExistingMembers
+    ) {
+      showToast('הגדרות המערכת אינן מאפשרות לתלמיד אחראי להסיר חברי קבוצה קיימים', 'warning');
+      return;
+    }
+
+    setSelectedMemberIds((prev) =>
+      prev.includes(uid) ? prev.filter((m) => m !== uid) : [...prev, uid]
+    );
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!userProfile) return;
+    setSubmitError(null);
+
+    const trimmedName = codeOrName.trim();
+    if (!trimmedName) {
+      setSubmitError('יש להזין שם או מזהה לאקווריום.');
+      return;
+    }
+
+    if (!purpose.trim()) {
+      setSubmitError('יש לבחור ייעוד לאקווריום.');
+      return;
+    }
+
+    if (!actionType.trim()) {
+      setSubmitError('יש לבחור סוג פעולה נדרשת.');
+      return;
+    }
+
+    if (scheduleDays.length === 0) {
+      setSubmitError('יש לבחור לפחות יום טיפול אחד בשבוע.');
+      return;
+    }
+
+    const effectiveLeadId = isTeacherOrAdmin
+      ? leadStudentId || userProfile.uid
+      : isEditMode && existingAquarium
+        ? existingAquarium.lead_student_id
+        : userProfile.uid;
+
+    const finalMembers = Array.from(
+      new Set([effectiveLeadId, ...selectedMemberIds].filter(Boolean))
+    );
+
+    setSubmitting(true);
+    try {
+      if (isEditMode && id && existingAquarium) {
+        await updateAquarium(
+          id,
+          {
+            code_or_name: trimmedName,
+            description: description.trim(),
+            purpose: purpose.trim(),
+            contents: contents.trim(),
+            schedule_days: scheduleDays,
+            action_type: actionType.trim(),
+            ...(canManageMembers
+              ? {
+                  member_ids: finalMembers,
+                  ...(isTeacherOrAdmin ? { lead_student_id: effectiveLeadId } : {}),
+                }
+              : {}),
+          },
+          userProfile,
+          systemSettings
+        );
+        showToast('פרטי האקווריום עודכנו בהצלחה', 'success');
+        navigate(`/aquariums/${id}`);
+      } else {
+        const created = await createAquarium(
+          {
+            code_or_name: trimmedName,
+            description: description.trim(),
+            purpose: purpose.trim(),
+            contents: contents.trim(),
+            lead_student_id: effectiveLeadId,
+            member_ids: finalMembers,
+            schedule_days: scheduleDays,
+            action_type: actionType.trim(),
+          },
+          userProfile
+        );
+        showToast('האקווריום נוצר בהצלחה! תווית ה-QR מוכנה להדפסה', 'success');
+        navigate(`/aquariums/${created.id}/qr?created=1`, { replace: true });
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בשמירת האקווריום. נסו שוב.';
+      setSubmitError(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (!userProfile) return null;
+
+  if (loadingAquarium) {
+    return <LoadingSpinner fullPage label="טוען פרטי אקווריום לעריכה..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <ErrorAlert title="שגיאה בטעינת האקווריום" message={loadError} />
+        <Link to="/aquariums" className="btn-secondary">
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          חזרה לרשימת האקווריומים
+        </Link>
+      </div>
+    );
+  }
+
+  if (isEditMode && !existingAquarium) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <ErrorAlert
+          title="האקווריום לא נמצא"
+          message="לא נמצא אקווריום תואם למזהה המבוקש."
+        />
+        <Link to="/aquariums" className="btn-secondary">
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          חזרה לרשימת האקווריומים
+        </Link>
+      </div>
+    );
+  }
+
+  if (isEditMode && !canEdit) {
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <ErrorAlert
+          title="אין הרשאת עריכה"
+          message="אין לך הרשאה לערוך את פרטי אקווריום זה. רק תלמיד אחראי, מורה או מנהל מערכת (או חברי קבוצה אם הופעל בהגדרות) יכולים לערוך אקווריום פעיל."
+        />
+        <Link to={`/aquariums/${id}`} className="btn-secondary">
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          חזרה לדף האקווריום
+        </Link>
+      </div>
+    );
+  }
+
+  const leadDisplayName =
+    users.find((u) => u.uid === leadStudentId)?.display_name ??
+    (leadStudentId === userProfile.uid ? userProfile.display_name : 'משתמש');
+
+  return (
+    <div dir="rtl" className="mx-auto max-w-3xl space-y-6 text-right">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <Link
+            to={isEditMode && id ? `/aquariums/${id}` : '/aquariums'}
+            className="mb-2 inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 hover:text-teal-900"
+          >
+            <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+            {isEditMode ? 'חזרה לדף האקווריום' : 'חזרה לרשימת האקווריומים'}
+          </Link>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">
+            {isEditMode ? 'עריכת פרטי אקווריום' : 'יצירת אקווריום חדש'}
+          </h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {isEditMode
+              ? 'עדכון תיאור, תכולה, חברי קבוצה וימי טיפול. השינויים יחולו מיידית על לוח הטיפולים.'
+              : 'הגדירו את פרטי האקווריום, חברי הקבוצה וימי הטיפול. מיד לאחר השמירה יופק קוד QR להדפסה.'}
+          </p>
+        </div>
+      </div>
+
+      {submitError && <ErrorAlert title="שגיאה בשמירת הטופס" message={submitError} />}
+
+      <form onSubmit={handleSubmit} className="space-y-6">
+        {/* Section 1: Basic Metadata */}
+        <section className="card p-5 sm:p-6 space-y-4">
+          <h2 className="text-base font-bold text-slate-900 border-b border-slate-100 pb-3">
+            פרטים כלליים
+          </h2>
+
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <label htmlFor="aq-name" className="label-field">
+                שם / מזהה אקווריום <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="aq-name"
+                type="text"
+                required
+                value={codeOrName}
+                onChange={(e) => setCodeOrName(e.target.value)}
+                placeholder="לדוגמה: אקווריום 12 - שוניות אלמוגים"
+                className="input-field"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="aq-purpose" className="label-field">
+                ייעוד <span className="text-rose-600">*</span>
+              </label>
+              <select
+                id="aq-purpose"
+                value={purpose}
+                onChange={(e) => setPurpose(e.target.value)}
+                className="input-field"
+              >
+                {purposeOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="aq-action-type" className="label-field">
+                סוג פעולה נדרשת <span className="text-rose-600">*</span>
+              </label>
+              <select
+                id="aq-action-type"
+                value={actionType}
+                onChange={(e) => setActionType(e.target.value)}
+                className="input-field"
+              >
+                {actionTypeOptions.map((opt) => (
+                  <option key={opt} value={opt}>
+                    {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="aq-description" className="label-field">
+                תיאור קצר
+              </label>
+              <input
+                id="aq-description"
+                type="text"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="לדוגמה: מערכת מים מלוחים בחדר מעבדה ב׳"
+                className="input-field"
+              />
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="aq-contents" className="label-field">
+                תכולה (דגים, יצורים ימיים, צמחייה או ציוד ניסוי)
+              </label>
+              <textarea
+                id="aq-contents"
+                rows={3}
+                value={contents}
+                onChange={(e) => setContents(e.target.value)}
+                placeholder="לדוגמה: 8 דגי שושנון, 2 שושנות ים, אבני חיות ומשאבת חמצן"
+                className="input-field resize-y"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Section 2: Treatment Schedule */}
+        <section className="card p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Calendar className="h-5 w-5 text-teal-700" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900">
+                ימי טיפול בשבוע <span className="text-rose-600">*</span>
+              </h2>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setScheduleDays([0, 1, 2, 3, 4])}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-800"
+              >
+                ימי א׳–ה׳
+              </button>
+              <button
+                type="button"
+                onClick={() => setScheduleDays([0, 1, 2, 3, 4, 5, 6])}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-teal-50 hover:text-teal-800"
+              >
+                כל השבוע
+              </button>
+              <button
+                type="button"
+                onClick={() => setScheduleDays([])}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+              >
+                ניקוי
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
+            {DAY_INDICES.map((dayIdx) => {
+              const selected = scheduleDays.includes(dayIdx);
+              return (
+                <button
+                  key={dayIdx}
+                  type="button"
+                  onClick={() => toggleDay(dayIdx)}
+                  aria-pressed={selected}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-3 text-sm font-bold transition ${
+                    selected
+                      ? 'border-teal-600 bg-teal-600 text-white shadow-sm'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50/50'
+                  }`}
+                >
+                  {selected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                  <span>{HEBREW_DAYS[dayIdx]}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-between rounded-xl bg-teal-50/80 px-4 py-2.5 text-sm text-teal-900">
+            <span className="font-semibold">תדירות שבועית מחושבת:</span>
+            <span className="font-extrabold">
+              {formatWeeklyFrequencyHebrew(scheduleDays)}
+            </span>
+          </div>
+        </section>
+
+        {/* Section 3: Lead Student & Group Members */}
+        <section className="card p-5 sm:p-6 space-y-4">
+          <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+            <Users className="h-5 w-5 text-teal-700" aria-hidden="true" />
+            <h2 className="text-base font-bold text-slate-900">
+              תלמיד אחראי וקבוצת עבודה
+            </h2>
+          </div>
+
+          {/* Lead Student Field */}
+          <div>
+            <label htmlFor="aq-lead" className="label-field">
+              תלמיד אחראי
+            </label>
+            {isTeacherOrAdmin ? (
+              <select
+                id="aq-lead"
+                value={leadStudentId}
+                onChange={(e) => {
+                  const nextLead = e.target.value;
+                  setLeadStudentId(nextLead);
+                  setSelectedMemberIds((prev) =>
+                    prev.filter((uid) => uid !== nextLead)
+                  );
+                }}
+                className="input-field"
+              >
+                {activeUsers.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.display_name} ({u.email})
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">
+                <span className="font-bold text-slate-800">{leadDisplayName}</span>
+                <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                  נקבע אוטומטית
+                </span>
+              </div>
+            )}
+          </div>
+
+          {/* Additional Group Members */}
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <label htmlFor="member-search" className="text-sm font-semibold text-slate-700">
+                תלמידים נוספים בקבוצה ({selectedMemberIds.length} נבחרו)
+              </label>
+            </div>
+
+            {!canManageMembers ? (
+              <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <span>
+                  רק תלמיד אחראי, מורה או מנהל מערכת יכולים להוסיף או להסיר חברי קבוצה.
+                </span>
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {isEditMode && !canRemoveExistingMembers && (
+                  <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+                    <Info
+                      className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                      aria-hidden="true"
+                    />
+                    <span>
+                      בהתאם להגדרות המערכת, ניתן להוסיף חברים חדשים לקבוצה אך לא ניתן להסיר חברים שכבר משויכים. להסרת חבר קבוצה פנו למורה או למנהל.
+                    </span>
+                  </div>
+                )}
+
+                <div className="relative">
+                  <Search
+                    className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    id="member-search"
+                    type="search"
+                    value={memberSearch}
+                    onChange={(e) => setMemberSearch(e.target.value)}
+                    placeholder="חיפוש משתמש רשום לפי שם או דוא״ל..."
+                    className="input-field pr-10"
+                  />
+                </div>
+
+                {candidateMembers.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
+                    לא נמצאו משתמשים נוספים לבחירה
+                  </p>
+                ) : (
+                  <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">
+                    {candidateMembers.map((u) => {
+                      const checked = selectedMemberIds.includes(u.uid);
+                      const lockedExisting =
+                        checked &&
+                        isEditMode &&
+                        originalMemberSet.has(u.uid) &&
+                        !canRemoveExistingMembers;
+
+                      return (
+                        <label
+                          key={u.uid}
+                          className={`flex items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition ${
+                            lockedExisting
+                              ? 'cursor-not-allowed bg-slate-50/70 opacity-80'
+                              : 'cursor-pointer hover:bg-teal-50/40'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={lockedExisting}
+                              onChange={() => toggleMember(u.uid)}
+                              className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-slate-800">
+                                {u.display_name}
+                              </div>
+                              <div className="truncate text-xs text-slate-500">
+                                {u.email}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            {lockedExisting && (
+                              <span className="text-xs font-medium text-amber-700">
+                                משויך
+                              </span>
+                            )}
+                            <RoleBadge role={u.role} />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+
+        {/* Submit Actions */}
+        <div className="flex flex-wrap items-center justify-end gap-3">
+          <Link
+            to={isEditMode && id ? `/aquariums/${id}` : '/aquariums'}
+            className="btn-secondary py-3 px-5"
+          >
+            ביטול
+          </Link>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="btn-primary py-3 px-6 text-base"
+          >
+            <Save className="h-4 w-4" aria-hidden="true" />
+            {submitting
+              ? 'שומר נתונים...'
+              : isEditMode
+                ? 'שמירת שינויים'
+                : 'שמירה והפקת קוד QR'}
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+}

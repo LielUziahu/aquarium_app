@@ -1,0 +1,172 @@
+import type { Timestamp } from 'firebase/firestore';
+
+export const BOOTSTRAP_ADMIN_EMAIL = 'mevohaki@gmail.com';
+
+export type UserRole = 'admin' | 'teacher' | 'student';
+export type AquariumStatus = 'active' | 'closed';
+export type IssueStatus = 'open' | 'in_progress' | 'resolved';
+export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6;
+
+export const ROLE_LABELS_HE: Record<UserRole, string> = {
+  admin: 'מנהל מערכת',
+  teacher: 'מורה',
+  student: 'תלמיד',
+};
+
+export const AQUARIUM_STATUS_LABELS_HE: Record<AquariumStatus, string> = {
+  active: 'פעיל',
+  closed: 'סגור',
+};
+
+export const ISSUE_STATUS_LABELS_HE: Record<IssueStatus, string> = {
+  open: 'פתוחה',
+  in_progress: 'בטיפול',
+  resolved: 'טופלה',
+};
+
+export interface User {
+  uid: string;
+  display_name: string;
+  email: string;
+  role: UserRole;
+  is_active: boolean;
+  created_at: Timestamp | null;
+}
+
+export interface Aquarium {
+  id: string;
+  code_or_name: string;
+  description: string;
+  purpose: string;
+  contents: string;
+  lead_student_id: string;
+  /** Always includes lead_student_id + assigned group member UIDs */
+  member_ids: string[];
+  /** Scheduled treatment days: 0 = Sunday .. 6 = Saturday */
+  schedule_days: number[];
+  action_type: string;
+  status: AquariumStatus;
+  created_at: Timestamp | null;
+  closed_at: Timestamp | null;
+}
+
+export interface AquariumMember {
+  uid: string;
+  display_name: string;
+  email: string;
+  role: UserRole;
+  is_active: boolean;
+  is_lead: boolean;
+}
+
+export interface CareLog {
+  id: string;
+  aquarium_id: string;
+  user_id: string;
+  user_display_name: string;
+  action_type: string;
+  /** 'YYYY-MM-DD' computed in Asia/Jerusalem timezone */
+  date_key: string;
+  performed_at: Timestamp | null;
+  note: string | null;
+  updated_by_admin_id: string | null;
+  updated_at?: Timestamp | null;
+}
+
+export interface IssueReport {
+  id: string;
+  aquarium_id: string;
+  reported_by_user_id: string;
+  reported_by_name: string;
+  description: string;
+  reported_at: Timestamp | null;
+  status: IssueStatus;
+  resolved_by_user_id: string | null;
+  resolved_at: Timestamp | null;
+  resolution_note: string | null;
+}
+
+export interface SystemSettings {
+  students_view_all_aquariums: boolean;
+  group_members_can_edit_aquarium: boolean;
+  lead_student_can_remove_members: boolean;
+  enable_daily_reminder_1300: boolean;
+  preapproved_admins: string[];
+  preapproved_teachers: string[];
+  purposes: string[];
+  action_types: string[];
+  malfunction_presets: string[];
+}
+
+export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
+  students_view_all_aquariums: false,
+  group_members_can_edit_aquarium: false,
+  lead_student_can_remove_members: true,
+  enable_daily_reminder_1300: false,
+  preapproved_admins: [BOOTSTRAP_ADMIN_EMAIL],
+  preapproved_teachers: [],
+  purposes: ['ניסוי', 'תצוגה'],
+  action_types: ['האכלה', 'טיפול'],
+  malfunction_presets: ['אין אוויר', 'אין מים', 'המשאבה לא עובדת'],
+};
+
+export interface CreateAquariumInput {
+  code_or_name: string;
+  description: string;
+  purpose: string;
+  contents: string;
+  lead_student_id: string;
+  member_ids: string[];
+  schedule_days: number[];
+  action_type: string;
+}
+
+export interface UpdateAquariumInput {
+  code_or_name?: string;
+  description?: string;
+  purpose?: string;
+  contents?: string;
+  lead_student_id?: string;
+  member_ids?: string[];
+  schedule_days?: number[];
+  action_type?: string;
+}
+
+export interface CreateCareLogInput {
+  aquarium_id: string;
+  action_type: string;
+  note?: string | null;
+  /** Optional override (defaults to today's Asia/Jerusalem date_key) */
+  date_key?: string;
+  /** Set true only when intentionally logging an additional care action on the same day */
+  allowAdditionalToday?: boolean;
+  /** Optional caller-provided idempotency key for additional logs */
+  idempotencyKey?: string;
+}
+
+export interface LogCareResult {
+  log: CareLog;
+  created: boolean;
+  alreadyLoggedToday: boolean;
+}
+
+export interface UpdateCareLogInput {
+  action_type?: string;
+  note?: string | null;
+  date_key?: string;
+}
+
+export interface CreateIssueReportInput {
+  aquarium_id: string;
+  description: string;
+}
+
+export interface UpdateIssueStatusInput {
+  status: IssueStatus;
+  resolution_note?: string | null;
+}
+
+export interface UnscheduledAquariumIssueGroup {
+  aquarium: Aquarium;
+  issues: IssueReport[];
+}

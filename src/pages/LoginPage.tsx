@@ -1,0 +1,391 @@
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronUp,
+  LogOut,
+  Mail,
+  QrCode,
+  ShieldAlert,
+  Waves,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { FIREBASE_NOT_CONFIGURED_ERROR_HE } from '../lib/firebase';
+import {
+  consumeReturnPath,
+  ErrorAlert,
+  LoadingSpinner,
+  peekReturnPath,
+} from '../components/common';
+
+function GoogleMarkIcon() {
+  return (
+    <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.47a5.53 5.53 0 0 1-2.4 3.63v3h3.88c2.27-2.09 3.54-5.17 3.54-8.87z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.88-3c-1.07.72-2.45 1.15-4.05 1.15-3.12 0-5.76-2.11-6.7-4.94H1.3v3.09A12 12 0 0 0 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.3 14.3A7.22 7.22 0 0 1 4.92 12c0-.8.14-1.57.38-2.3V6.61H1.3a12 12 0 0 0 0 10.78l4-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.3 6.61l4 3.09c.94-2.83 3.58-4.95 6.7-4.95z"
+      />
+    </svg>
+  );
+}
+
+export function LoginPage() {
+  const {
+    firebaseUser,
+    userProfile,
+    loading,
+    error,
+    isConfigured,
+    isTeacherOrAdmin,
+    isDeactivated,
+    signInWithGoogle,
+    signInWithEmail,
+    registerWithEmail,
+    signOut,
+    clearError,
+  } = useAuth();
+
+  const navigate = useNavigate();
+  const [submitting, setSubmitting] = useState(false);
+  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [displayName, setDisplayName] = useState('');
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  const pendingReturnPath = peekReturnPath();
+
+  useEffect(() => {
+    if (!loading && firebaseUser && userProfile && !isDeactivated) {
+      const returnPath = consumeReturnPath();
+      if (returnPath) {
+        navigate(returnPath, { replace: true });
+      } else {
+        navigate(isTeacherOrAdmin ? '/daily' : '/aquariums', { replace: true });
+      }
+    }
+  }, [loading, firebaseUser, userProfile, isDeactivated, isTeacherOrAdmin, navigate]);
+
+  const handleGoogleSignIn = async () => {
+    setLocalError(null);
+    clearError();
+    setSubmitting(true);
+    try {
+      await signInWithGoogle();
+    } catch {
+      // Error is handled via AuthContext error state
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleEmailSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLocalError(null);
+    clearError();
+
+    if (!email.trim() || !password) {
+      setLocalError('יש להזין כתובת דוא״ל וסיסמה.');
+      return;
+    }
+
+    if (authMode === 'register' && !displayName.trim()) {
+      setLocalError('יש להזין שם מלא לצורך הרשמה.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      if (authMode === 'register') {
+        await registerWithEmail(email, password, displayName);
+      } else {
+        await signInWithEmail(email, password);
+      }
+    } catch {
+      // Error is displayed via AuthContext error state
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div dir="rtl" className="flex min-h-screen items-center justify-center bg-slate-50 px-4">
+        <LoadingSpinner fullPage label="בודק מצב התחברות..." />
+      </div>
+    );
+  }
+
+  // Deactivated user account view
+  if (firebaseUser && isDeactivated) {
+    return (
+      <div
+        dir="rtl"
+        className="flex min-h-screen items-center justify-center bg-gradient-to-b from-teal-900 via-teal-800 to-slate-900 p-4"
+      >
+        <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 text-right shadow-2xl">
+          <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-100 text-rose-700">
+            <ShieldAlert className="h-8 w-8" aria-hidden="true" />
+          </div>
+          <h1 className="text-2xl font-extrabold text-slate-900">
+            חשבונך הושבת במערכת
+          </h1>
+          <p className="mt-2.5 text-sm leading-relaxed text-slate-600">
+            הגישה עבור החשבון{' '}
+            <span className="font-bold text-slate-800">
+              {userProfile?.email || firebaseUser.email}
+            </span>{' '}
+            הושבתה על ידי מנהל המערכת. לצורך הפעלה מחדש, יש לפנות למורה או למנהל
+            המערכת במגמת חקלאות ימית.
+          </p>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="btn-secondary mt-6 w-full py-3"
+          >
+            <LogOut className="h-4 w-4" aria-hidden="true" />
+            התנתקות והחלפת חשבון
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const displayedError = localError || error;
+
+  return (
+    <div
+      dir="rtl"
+      className="relative flex min-h-screen flex-col items-center justify-center overflow-hidden bg-gradient-to-br from-teal-950 via-teal-900 to-cyan-950 px-4 py-10 text-right"
+    >
+      {/* Subtle decorative marine waves */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 -left-24 h-80 w-80 rounded-full bg-cyan-500/15 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -bottom-24 -right-24 h-80 w-80 rounded-full bg-teal-400/15 blur-3xl"
+      />
+
+      <div className="relative z-10 w-full max-w-md">
+        <div className="rounded-3xl border border-white/15 bg-white p-6 shadow-2xl sm:p-8">
+          {/* Header Branding */}
+          <div className="mb-6 flex flex-col items-center text-center">
+            <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-700 to-cyan-600 text-white shadow-md">
+              <Waves className="h-9 w-9" aria-hidden="true" />
+            </div>
+            <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800 ring-1 ring-inset ring-teal-200">
+              מגמת חקלאות ימית • מבואות ים
+            </span>
+            <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
+              מערכת ניהול אקווריומים
+            </h1>
+            <p className="mt-1.5 text-sm text-slate-500">
+              תיעוד האכלות וטיפולים, דיווח תקלות ומעקב יומי בזמן אמת
+            </p>
+          </div>
+
+          {/* Deep-link preservation indicator (e.g. after scanning QR code) */}
+          {pendingReturnPath && pendingReturnPath.startsWith('/aquariums/') && (
+            <div className="mb-5 flex items-start gap-2.5 rounded-2xl border border-cyan-200 bg-cyan-50 p-3.5 text-right text-cyan-950">
+              <QrCode className="mt-0.5 h-5 w-5 shrink-0 text-cyan-700" aria-hidden="true" />
+              <div className="text-xs leading-relaxed">
+                <p className="font-bold">זוהה קישור ישיר לאקווריום</p>
+                <p className="mt-0.5 text-cyan-800">
+                  לאחר ההתחברות תועברו אוטומטית למסך האקווריום שסרקתם.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Missing Firebase Configuration Notice */}
+          {!isConfigured && (
+            <div
+              role="alert"
+              className="mb-5 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-right text-amber-950"
+            >
+              <div className="flex items-start gap-2.5">
+                <AlertTriangle
+                  className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
+                  aria-hidden="true"
+                />
+                <div className="text-sm leading-relaxed">
+                  <h2 className="font-bold text-amber-950">
+                    נדרשת הגדרת חיבור למסד הנתונים
+                  </h2>
+                  <p className="mt-1 text-xs text-amber-900">
+                    {FIREBASE_NOT_CONFIGURED_ERROR_HE}
+                  </p>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {displayedError && (
+            <div className="mb-5">
+              <ErrorAlert title="לא ניתן להתחבר" message={displayedError} />
+            </div>
+          )}
+
+          {/* Primary 1-Tap Google Sign-In Button */}
+          <button
+            type="button"
+            onClick={handleGoogleSignIn}
+            disabled={submitting || !isConfigured}
+            className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-slate-200 bg-white px-5 py-3.5 text-base font-bold text-slate-800 shadow-sm transition hover:border-teal-500 hover:bg-teal-50/40 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
+          >
+            <GoogleMarkIcon />
+            <span>
+              {submitting ? 'מתחבר לחשבון...' : 'התחברות מהירה באמצעות גוגל'}
+            </span>
+          </button>
+
+          <p className="mt-3 text-center text-xs text-slate-500">
+            החיבור נשמר במכשיר כדי לאפשר תיעוד מהיר בסריקות QR הבאות
+          </p>
+
+          {/* Optional Collapsible Email / Password Fallback */}
+          <div className="mt-6 border-t border-slate-100 pt-4">
+            <button
+              type="button"
+              onClick={() => {
+                setShowEmailForm((prev) => !prev);
+                setLocalError(null);
+                clearError();
+              }}
+              className="flex w-full items-center justify-between rounded-xl px-2 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <Mail className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                אפשרות חלופית: התחברות עם דוא״ל וסיסמה
+              </span>
+              {showEmailForm ? (
+                <ChevronUp className="h-4 w-4" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4" aria-hidden="true" />
+              )}
+            </button>
+
+            {showEmailForm && (
+              <form onSubmit={handleEmailSubmit} className="mt-4 space-y-3.5 text-right">
+                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('login');
+                      setLocalError(null);
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                      authMode === 'login'
+                        ? 'bg-white text-teal-800 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    כניסה לחשבון קיים
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMode('register');
+                      setLocalError(null);
+                    }}
+                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
+                      authMode === 'register'
+                        ? 'bg-white text-teal-800 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    הרשמה חדשה
+                  </button>
+                </div>
+
+                {authMode === 'register' && (
+                  <div>
+                    <label htmlFor="login-name" className="label-field">
+                      שם מלא
+                    </label>
+                    <input
+                      id="login-name"
+                      type="text"
+                      value={displayName}
+                      onChange={(e) => setDisplayName(e.target.value)}
+                      placeholder="הזינו שם פרטי ושם משפחה"
+                      autoComplete="name"
+                      className="input-field"
+                      disabled={submitting || !isConfigured}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="login-email" className="label-field">
+                    כתובת דוא״ל
+                  </label>
+                  <input
+                    id="login-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="הזינו כתובת דוא״ל"
+                    autoComplete="email"
+                    className="input-field"
+                    disabled={submitting || !isConfigured}
+                  />
+                </div>
+
+                <div>
+                  <label htmlFor="login-password" className="label-field">
+                    סיסמה
+                  </label>
+                  <input
+                    id="login-password"
+                    type="password"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="הזינו סיסמה"
+                    autoComplete={
+                      authMode === 'register' ? 'new-password' : 'current-password'
+                    }
+                    className="input-field"
+                    disabled={submitting || !isConfigured}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting || !isConfigured}
+                  className="btn-primary w-full py-3"
+                >
+                  {submitting
+                    ? 'מעבד בקשה...'
+                    : authMode === 'register'
+                      ? 'יצירת חשבון וכניסה'
+                      : 'כניסה למערכת'}
+                </button>
+              </form>
+            )}
+          </div>
+        </div>
+
+        <p className="mt-5 text-center text-xs text-teal-100/80">
+          מערכת חקלאות ימית • בית הספר מבואות ים
+        </p>
+      </div>
+    </div>
+  );
+}

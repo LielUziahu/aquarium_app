@@ -1,0 +1,514 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type Timestamp,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, getDbOrThrow } from '../lib/firebase';
+import type {
+  Aquarium,
+  AquariumStatus,
+  CreateAquariumInput,
+  SystemSettings,
+  UpdateAquariumInput,
+  User,
+} from '../types/models';
+import { AppServiceError, translateFirestoreError } from './errors';
+import {
+  canCloseAquarium,
+  canCreateAquarium,
+  canDeleteAquarium,
+  canEditAquarium,
+  canManageAquariumMembers,
+  canRemoveAquariumMembers,
+  canReopenAquarium,
+} from './permissions';
+
+export const AQUARIUMS_COLLECTION = 'aquariums';
+
+export function normalizeScheduleDays(days: number[]): number[] {
+  return Array.from(
+    new Set(
+      (Array.isArray(days) ? days : []).filter(
+        (d) => Number.isInteger(d) && d >= 0 && d <= 6
+      )
+    )
+  ).sort((a, b) => a - b);
+}
+
+export function normalizeMemberIds(
+  leadStudentId: string,
+  memberIds: string[]
+): string[] {
+  const list = Array.isArray(memberIds) ? memberIds : [];
+  return Array.from(
+    new Set(
+      [leadStudentId, ...list]
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  );
+}
+
+function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
+  const leadId = typeof data.lead_student_id === 'string' ? data.lead_student_id : '';
+  const rawMembers = Array.isArray(data.member_ids)
+    ? data.member_ids.filter((m): m is string => typeof m === 'string')
+    : [];
+  const rawSchedule = Array.isArray(data.schedule_days)
+    ? data.schedule_days.filter((d): d is number => typeof d === 'number')
+    : [];
+
+  return {
+    id,
+    code_or_name:
+      typeof data.code_or_name === 'string' ? data.code_or_name : 'אקווריום ללא שם',
+    description: typeof data.description === 'string' ? data.description : '',
+    purpose: typeof data.purpose === 'string' ? data.purpose : '',
+    contents: typeof data.contents === 'string' ? data.contents : '',
+    lead_student_id: leadId,
+    member_ids: normalizeMemberIds(leadId, rawMembers),
+    schedule_days: normalizeScheduleDays(rawSchedule),
+    action_type: typeof data.action_type === 'string' ? data.action_type : 'האכלה',
+    status: data.status === 'closed' ? 'closed' : 'active',
+    created_at: (data.created_at as Timestamp | null) ?? null,
+    closed_at: (data.closed_at as Timestamp | null) ?? null,
+  };
+}
+
+function sortAquariumsHebrew(aquariums: Aquarium[]): Aquarium[] {
+  return [...aquariums].sort((a, b) =>
+    a.code_or_name.localeCompare(b.code_or_name, 'he', { numeric: true })
+  );
+}
+
+export interface SubscribeAquariumsOptions {
+  user: User;
+  settings: SystemSettings;
+  status?: AquariumStatus | 'all';
+}
+
+/**
+ * Real-time subscription to aquariums respecting user role and system visibility settings.
+ */
+export function subscribeAquariums(
+  options: SubscribeAquariumsOptions,
+  onData: (aquariums: Aquarium[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
+
+  const { user, settings, status = 'all' } = options;
+  const colRef = collection(db, AQUARIUMS_COLLECTION);
+  const canReadAll =
+    user.role === 'admin' ||
+    user.role === 'teacher' ||
+    settings.students_view_all_aquariums;
+
+  const q = canReadAll
+    ? colRef
+    : query(colRef, where('member_ids', 'array-contains', user.uid));
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      let items = snap.docs.map((d) =>
+        mapAquarium(d.id, d.data() as Record<string, unknown>)
+      );
+      if (status !== 'all') {
+        items = items.filter((aq) => aq.status === status);
+      }
+      onData(sortAquariumsHebrew(items));
+    },
+    (err) => {
+      if (onError) {
+        onError(
+          new Error(translateFirestoreError(err, 'שגיאה בטעינת רשימת האקווריומים.'))
+        );
+      }
+    }
+  );
+}
+
+/**
+ * Real-time subscription to all aquariums (for Teacher Daily Tracking & Admin Portal).
+ */
+export function subscribeAllAquariums(
+  onData: (aquariums: Aquarium[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
+
+  return onSnapshot(
+    collection(db, AQUARIUMS_COLLECTION),
+    (snap) => {
+      const items = snap.docs.map((d) =>
+        mapAquarium(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortAquariumsHebrew(items));
+    },
+    (err) => {
+      if (onError) {
+        onError(
+          new Error(translateFirestoreError(err, 'שגיאה בטעינת רשימת האקווריומים.'))
+        );
+      }
+    }
+  );
+}
+
+export function subscribeAquarium(
+  aquariumId: string,
+  onData: (aquarium: Aquarium | null) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db || !aquariumId) {
+    onData(null);
+    return () => {};
+  }
+
+  return onSnapshot(
+    doc(db, AQUARIUMS_COLLECTION, aquariumId),
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+      } else {
+        onData(mapAquarium(snap.id, snap.data() as Record<string, unknown>));
+      }
+    },
+    (err) => {
+      if (onError) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+        const msg =
+          code === 'permission-denied'
+            ? 'אין לך הרשאה לצפות באקווריום זה — אינך משויך לקבוצה.'
+            : translateFirestoreError(err, 'שגיאה בטעינת פרטי האקווריום.');
+        onError(new Error(msg));
+      }
+    }
+  );
+}
+
+export async function getAquariumById(aquariumId: string): Promise<Aquarium | null> {
+  const firestore = getDbOrThrow();
+  try {
+    const snap = await getDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId));
+    if (!snap.exists()) return null;
+    return mapAquarium(snap.id, snap.data() as Record<string, unknown>);
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (code === 'permission-denied') {
+      throw new AppServiceError(
+        'אין לך הרשאה לצפות באקווריום זה — אינך משויך לקבוצה.',
+        'permission-denied'
+      );
+    }
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בטעינת פרטי האקווריום.')
+    );
+  }
+}
+
+export async function createAquarium(
+  input: CreateAquariumInput,
+  currentUser: User
+): Promise<Aquarium> {
+  if (!canCreateAquarium(currentUser)) {
+    throw new AppServiceError('אין לך הרשאה ליצור אקווריום חדש.', 'permission-denied');
+  }
+
+  const codeOrName = input.code_or_name.trim();
+  if (!codeOrName) {
+    throw new AppServiceError('יש להזין שם או מזהה לאקווריום.', 'validation-error');
+  }
+
+  const actionType = input.action_type.trim();
+  if (!actionType) {
+    throw new AppServiceError('יש לבחור סוג פעולה נדרשת.', 'validation-error');
+  }
+
+  const leadStudentId =
+    currentUser.role === 'student'
+      ? currentUser.uid
+      : (input.lead_student_id || currentUser.uid).trim();
+
+  if (!leadStudentId) {
+    throw new AppServiceError('יש לבחור תלמיד אחראי לאקווריום.', 'validation-error');
+  }
+
+  const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
+  const scheduleDays = normalizeScheduleDays(input.schedule_days);
+
+  const firestore = getDbOrThrow();
+  try {
+    const newRef = doc(collection(firestore, AQUARIUMS_COLLECTION));
+    const payload = {
+      id: newRef.id,
+      code_or_name: codeOrName,
+      description: input.description.trim(),
+      purpose: input.purpose.trim(),
+      contents: input.contents.trim(),
+      lead_student_id: leadStudentId,
+      member_ids: memberIds,
+      schedule_days: scheduleDays,
+      action_type: actionType,
+      status: 'active' as const,
+      created_at: serverTimestamp(),
+      closed_at: null,
+    };
+
+    await setDoc(newRef, payload);
+
+    return {
+      id: newRef.id,
+      code_or_name: payload.code_or_name,
+      description: payload.description,
+      purpose: payload.purpose,
+      contents: payload.contents,
+      lead_student_id: payload.lead_student_id,
+      member_ids: payload.member_ids,
+      schedule_days: payload.schedule_days,
+      action_type: payload.action_type,
+      status: 'active',
+      created_at: null,
+      closed_at: null,
+    };
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה ביצירת האקווריום. נסו שוב.')
+    );
+  }
+}
+
+export async function updateAquarium(
+  aquariumId: string,
+  updates: UpdateAquariumInput,
+  currentUser: User,
+  settings: SystemSettings
+): Promise<void> {
+  const firestore = getDbOrThrow();
+  const existing = await getAquariumById(aquariumId);
+  if (!existing) {
+    throw new AppServiceError('האקווריום המבוקש לא נמצא.', 'not-found');
+  }
+
+  if (!canEditAquarium(currentUser, existing, settings)) {
+    throw new AppServiceError(
+      'אין לך הרשאה לערוך את פרטי האקווריום.',
+      'permission-denied'
+    );
+  }
+
+  const patch: Record<string, unknown> = {};
+
+  if (updates.code_or_name !== undefined) {
+    const trimmed = updates.code_or_name.trim();
+    if (!trimmed) {
+      throw new AppServiceError('שם או מזהה האקווריום אינו יכול להיות ריק.', 'validation-error');
+    }
+    patch.code_or_name = trimmed;
+  }
+
+  if (updates.description !== undefined) {
+    patch.description = updates.description.trim();
+  }
+
+  if (updates.purpose !== undefined) {
+    patch.purpose = updates.purpose.trim();
+  }
+
+  if (updates.contents !== undefined) {
+    patch.contents = updates.contents.trim();
+  }
+
+  if (updates.schedule_days !== undefined) {
+    patch.schedule_days = normalizeScheduleDays(updates.schedule_days);
+  }
+
+  if (updates.action_type !== undefined) {
+    const trimmed = updates.action_type.trim();
+    if (!trimmed) {
+      throw new AppServiceError('יש לבחור סוג פעולה נדרשת.', 'validation-error');
+    }
+    patch.action_type = trimmed;
+  }
+
+  const wantsLeadChange =
+    updates.lead_student_id !== undefined &&
+    updates.lead_student_id !== existing.lead_student_id;
+  const wantsMembersChange = updates.member_ids !== undefined;
+
+  if (wantsLeadChange || wantsMembersChange) {
+    if (!canManageAquariumMembers(currentUser, existing)) {
+      throw new AppServiceError(
+        'אין לך הרשאה לשנות את חברי הקבוצה או את התלמיד האחראי.',
+        'permission-denied'
+      );
+    }
+
+    if (
+      wantsLeadChange &&
+      currentUser.role !== 'admin' &&
+      currentUser.role !== 'teacher'
+    ) {
+      throw new AppServiceError(
+        'רק מורה או מנהל מערכת יכולים להחליף את התלמיד האחראי.',
+        'permission-denied'
+      );
+    }
+
+    const nextLead =
+      updates.lead_student_id !== undefined
+        ? updates.lead_student_id.trim()
+        : existing.lead_student_id;
+
+    if (!nextLead) {
+      throw new AppServiceError('יש לבחור תלמיד אחראי תקין.', 'validation-error');
+    }
+
+    const nextMembers = normalizeMemberIds(
+      nextLead,
+      updates.member_ids ?? existing.member_ids
+    );
+
+    const removedMembers = existing.member_ids.filter(
+      (uid) => !nextMembers.includes(uid)
+    );
+    if (
+      removedMembers.length > 0 &&
+      !canRemoveAquariumMembers(currentUser, existing, settings)
+    ) {
+      throw new AppServiceError(
+        'הגדרות המערכת אינן מאפשרות לתלמיד אחראי להסיר חברי קבוצה.',
+        'permission-denied'
+      );
+    }
+
+    patch.lead_student_id = nextLead;
+    patch.member_ids = nextMembers;
+  }
+
+  if (Object.keys(patch).length === 0) return;
+
+  try {
+    await updateDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId), patch);
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בעדכון פרטי האקווריום. נסו שוב.')
+    );
+  }
+}
+
+export async function updateAquariumMembers(
+  aquariumId: string,
+  leadStudentId: string,
+  memberIds: string[],
+  currentUser: User,
+  settings: SystemSettings
+): Promise<void> {
+  return updateAquarium(
+    aquariumId,
+    { lead_student_id: leadStudentId, member_ids: memberIds },
+    currentUser,
+    settings
+  );
+}
+
+export async function closeAquarium(
+  aquariumId: string,
+  currentUser: User
+): Promise<void> {
+  const firestore = getDbOrThrow();
+  const existing = await getAquariumById(aquariumId);
+  if (!existing) {
+    throw new AppServiceError('האקווריום המבוקש לא נמצא.', 'not-found');
+  }
+
+  if (!canCloseAquarium(currentUser, existing)) {
+    throw new AppServiceError(
+      'אין לך הרשאה לסגור אקווריום זה. רק תלמיד אחראי, מורה או מנהל מערכת יכולים לסגור אקווריום.',
+      'permission-denied'
+    );
+  }
+
+  try {
+    await updateDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId), {
+      status: 'closed',
+      closed_at: serverTimestamp(),
+    });
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בסגירת האקווריום. נסו שוב.')
+    );
+  }
+}
+
+export async function reopenAquarium(
+  aquariumId: string,
+  currentUser: User
+): Promise<void> {
+  const firestore = getDbOrThrow();
+  const existing = await getAquariumById(aquariumId);
+  if (!existing) {
+    throw new AppServiceError('האקווריום המבוקש לא נמצא.', 'not-found');
+  }
+
+  if (!canReopenAquarium(currentUser, existing)) {
+    throw new AppServiceError(
+      'רק מנהל מערכת יכול לפתוח מחדש אקווריום סגור.',
+      'permission-denied'
+    );
+  }
+
+  try {
+    await updateDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId), {
+      status: 'active',
+      closed_at: null,
+    });
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בפתיחת האקווריום מחדש. נסו שוב.')
+    );
+  }
+}
+
+export async function deleteAquarium(
+  aquariumId: string,
+  currentUser: User
+): Promise<void> {
+  if (!canDeleteAquarium(currentUser)) {
+    throw new AppServiceError(
+      'רק מנהל מערכת יכול למחוק אקווריום.',
+      'permission-denied'
+    );
+  }
+
+  const firestore = getDbOrThrow();
+  try {
+    await deleteDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId));
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה במחיקת האקווריום. נסו שוב.')
+    );
+  }
+}

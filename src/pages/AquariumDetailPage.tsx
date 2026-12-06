@@ -1,0 +1,1070 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  Archive,
+  ArrowRight,
+  Calendar,
+  CheckCircle2,
+  Clock,
+  Edit3,
+  Fish,
+  History,
+  Lock,
+  Plus,
+  QrCode,
+  Send,
+  Users,
+  Wrench,
+} from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import {
+  canCloseAquarium,
+  canEditAquarium,
+  canLogCare,
+  canManageIssues,
+  canReportIssue,
+  closeAquarium,
+  createIssueReport,
+  logCareAction,
+  resolveAquariumMembers,
+  subscribeAquarium,
+  subscribeCareLogsForAquariumOnDate,
+  subscribeIssuesForAquarium,
+  subscribeUsers,
+  updateIssueStatus,
+} from '../services';
+import type {
+  Aquarium,
+  CareLog,
+  IssueReport,
+  IssueStatus,
+  User,
+} from '../types/models';
+import {
+  formatIsraelDateTime,
+  formatIsraelDateWithDay,
+  formatIsraelTime,
+  formatScheduleDaysHebrew,
+  formatWeeklyFrequencyHebrew,
+  getIsraelDateKey,
+  isScheduledForDate,
+} from '../utils/israelTime';
+import {
+  AquariumStatusBadge,
+  CareStatusBadge,
+  ErrorAlert,
+  IssueStatusBadge,
+  LoadingSpinner,
+  Modal,
+  PurposeBadge,
+  useToast,
+} from '../components/common';
+
+export function AquariumDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const { userProfile, systemSettings, isTeacherOrAdmin } = useAuth();
+  const { showToast } = useToast();
+
+  const [aquarium, setAquarium] = useState<Aquarium | null>(null);
+  const [todayLogs, setTodayLogs] = useState<CareLog[]>([]);
+  const [allIssues, setAllIssues] = useState<IssueReport[]>([]);
+  const [users, setUsers] = useState<User[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  // Treatment confirmation state
+  const [careNote, setCareNote] = useState('');
+  const [loggingCare, setLoggingCare] = useState(false);
+  const [careError, setCareError] = useState<string | null>(null);
+  const [extraLogModalOpen, setExtraLogModalOpen] = useState(false);
+
+  // Independent malfunction report state
+  const [selectedPresets, setSelectedPresets] = useState<string[]>([]);
+  const [customIssueText, setCustomIssueText] = useState('');
+  const [submittingIssue, setSubmittingIssue] = useState(false);
+  const [issueError, setIssueError] = useState<string | null>(null);
+
+  // Close aquarium modal state
+  const [closeModalOpen, setCloseModalOpen] = useState(false);
+  const [closingAquarium, setClosingAquarium] = useState(false);
+
+  // Teacher/Admin quick issue status modal
+  const [editingIssue, setEditingIssue] = useState<IssueReport | null>(null);
+  const [nextIssueStatus, setNextIssueStatus] = useState<IssueStatus>('resolved');
+  const [resolutionNote, setResolutionNote] = useState('');
+  const [savingIssueStatus, setSavingIssueStatus] = useState(false);
+
+  const todayKey = getIsraelDateKey();
+
+  useEffect(() => {
+    if (!id) {
+      setLoading(false);
+      return;
+    }
+
+    setLoading(true);
+    setLoadError(null);
+
+    const unsubAq = subscribeAquarium(
+      id,
+      (aq) => {
+        setAquarium(aq);
+        setLoading(false);
+      },
+      (err) => {
+        setLoadError(err.message);
+        setLoading(false);
+      }
+    );
+
+    const unsubLogs = subscribeCareLogsForAquariumOnDate(id, todayKey, (logs) =>
+      setTodayLogs(logs)
+    );
+
+    const unsubIssues = subscribeIssuesForAquarium(id, (issues) =>
+      setAllIssues(issues)
+    );
+
+    const unsubUsers = subscribeUsers(
+      (list) => setUsers(list),
+      () => {
+        // Non-fatal
+      }
+    );
+
+    return () => {
+      unsubAq();
+      unsubLogs();
+      unsubIssues();
+      unsubUsers();
+    };
+  }, [id, todayKey]);
+
+  const activeIssues = useMemo(
+    () =>
+      allIssues.filter(
+        (issue) => issue.status === 'open' || issue.status === 'in_progress'
+      ),
+    [allIssues]
+  );
+
+  const members = useMemo(
+    () => (aquarium ? resolveAquariumMembers(aquarium, users) : []),
+    [aquarium, users]
+  );
+
+  const leadMember = useMemo(
+    () => members.find((m) => m.is_lead) ?? null,
+    [members]
+  );
+
+  const otherMembers = useMemo(
+    () => members.filter((m) => !m.is_lead),
+    [members]
+  );
+
+  const scheduledToday = useMemo(
+    () =>
+      aquarium ? isScheduledForDate(aquarium.schedule_days, todayKey) : false,
+    [aquarium, todayKey]
+  );
+
+  const latestTodayLog = todayLogs[0] ?? null;
+  const alreadyDoneToday = Boolean(latestTodayLog);
+
+  const userCanLog = useMemo(
+    () => (aquarium ? canLogCare(userProfile, aquarium) : false),
+    [userProfile, aquarium]
+  );
+
+  const userCanReport = useMemo(
+    () => (aquarium ? canReportIssue(userProfile, aquarium) : false),
+    [userProfile, aquarium]
+  );
+
+  const userCanEdit = useMemo(
+    () =>
+      aquarium ? canEditAquarium(userProfile, aquarium, systemSettings) : false,
+    [userProfile, aquarium, systemSettings]
+  );
+
+  const userCanClose = useMemo(
+    () => (aquarium ? canCloseAquarium(userProfile, aquarium) : false),
+    [userProfile, aquarium]
+  );
+
+  const userCanManageIssues = useMemo(
+    () => canManageIssues(userProfile),
+    [userProfile]
+  );
+
+  const handleConfirmCare = useCallback(
+    async (allowAdditionalToday = false) => {
+      if (!aquarium || !userProfile || loggingCare) return;
+      setCareError(null);
+      setLoggingCare(true);
+
+      try {
+        const result = await logCareAction(
+          {
+            aquarium_id: aquarium.id,
+            action_type: aquarium.action_type,
+            note: careNote.trim() || null,
+            date_key: todayKey,
+            allowAdditionalToday,
+            ...(allowAdditionalToday
+              ? { idempotencyKey: `${Date.now()}` }
+              : {}),
+          },
+          userProfile,
+          aquarium
+        );
+
+        if (result.alreadyLoggedToday) {
+          const existingTime = formatIsraelTime(result.log.performed_at);
+          showToast(
+            `כבר בוצעה ${result.log.action_type} היום על ידי ${result.log.user_display_name}${
+              existingTime ? ` בשעה ${existingTime}` : ''
+            }`,
+            'warning'
+          );
+        } else {
+          setCareNote('');
+          setExtraLogModalOpen(false);
+          showToast(
+            `בוצעה ותועדה פעולת ${aquarium.action_type} בהצלחה!`,
+            'success'
+          );
+        }
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'שגיאה בשמירת תיעוד הפעולה. נסו שוב.';
+        setCareError(msg);
+      } finally {
+        setLoggingCare(false);
+      }
+    },
+    [aquarium, userProfile, loggingCare, careNote, todayKey, showToast]
+  );
+
+  const togglePreset = (preset: string) => {
+    setSelectedPresets((prev) =>
+      prev.includes(preset)
+        ? prev.filter((item) => item !== preset)
+        : [...prev, preset]
+    );
+  };
+
+  const composedIssueDescription = useMemo(() => {
+    const parts = [...selectedPresets];
+    const custom = customIssueText.trim();
+    if (custom) parts.push(custom);
+    return parts.join(' • ');
+  }, [selectedPresets, customIssueText]);
+
+  const handleSubmitIssue = useCallback(
+    async (e?: React.FormEvent) => {
+      e?.preventDefault();
+      if (!aquarium || !userProfile || submittingIssue) return;
+      setIssueError(null);
+
+      if (!composedIssueDescription.trim()) {
+        setIssueError('יש לבחור תקלה מהאפשרויות המהירות או להזין תיאור תקלה.');
+        return;
+      }
+
+      setSubmittingIssue(true);
+      try {
+        await createIssueReport(
+          {
+            aquarium_id: aquarium.id,
+            description: composedIssueDescription,
+          },
+          userProfile,
+          aquarium
+        );
+        setSelectedPresets([]);
+        setCustomIssueText('');
+        showToast('דיווח התקלה נשלח בהצלחה ומוצג מיד לצוות ההוראה', 'warning');
+      } catch (err) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : 'שגיאה בשליחת דיווח התקלה. נסו שוב.';
+        setIssueError(msg);
+      } finally {
+        setSubmittingIssue(false);
+      }
+    },
+    [aquarium, userProfile, submittingIssue, composedIssueDescription, showToast]
+  );
+
+  const handleCloseAquarium = async () => {
+    if (!aquarium || !userProfile || closingAquarium) return;
+    setClosingAquarium(true);
+    try {
+      await closeAquarium(aquarium.id, userProfile);
+      setCloseModalOpen(false);
+      showToast('האקווריום נסגר בהצלחה. ההיסטוריה נשמרה לצפייה בלבד.', 'info');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בסגירת האקווריום.';
+      showToast(msg, 'error');
+    } finally {
+      setClosingAquarium(false);
+    }
+  };
+
+  const openIssueResolutionModal = (issue: IssueReport) => {
+    setEditingIssue(issue);
+    setNextIssueStatus(issue.status === 'open' ? 'resolved' : issue.status);
+    setResolutionNote(issue.resolution_note ?? '');
+  };
+
+  const handleSaveIssueStatus = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingIssue || !userProfile || savingIssueStatus) return;
+
+    setSavingIssueStatus(true);
+    try {
+      await updateIssueStatus(
+        editingIssue.id,
+        {
+          status: nextIssueStatus,
+          resolution_note: resolutionNote.trim() || null,
+        },
+        userProfile
+      );
+      setEditingIssue(null);
+      showToast('סטטוס התקלה עודכן בהצלחה', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בעדכון סטטוס התקלה.';
+      showToast(msg, 'error');
+    } finally {
+      setSavingIssueStatus(false);
+    }
+  };
+
+  if (!userProfile) return null;
+
+  if (loading) {
+    return <LoadingSpinner fullPage label="טוען את פרטי האקווריום..." />;
+  }
+
+  if (loadError) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <ErrorAlert title="לא ניתן לטעון את האקווריום" message={loadError} />
+        <Link to="/aquariums" className="btn-secondary">
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          חזרה לרשימת האקווריומים
+        </Link>
+      </div>
+    );
+  }
+
+  if (!aquarium) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <ErrorAlert
+          title="האקווריום לא נמצא"
+          message="הקישור או קוד ה-QR שנסרק אינו תואם לאקווריום קיים במערכת."
+        />
+        <Link to="/aquariums" className="btn-secondary">
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          חזרה לרשימת האקווריומים
+        </Link>
+      </div>
+    );
+  }
+
+  const latestLogTime = latestTodayLog
+    ? formatIsraelTime(latestTodayLog.performed_at)
+    : '';
+
+  return (
+    <div dir="rtl" className="mx-auto max-w-3xl space-y-5 text-right">
+      {/* Top Breadcrumb & Quick Actions */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Link
+          to="/aquariums"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-teal-700 hover:text-teal-900"
+        >
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          לכל האקווריומים
+        </Link>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to={`/aquariums/${aquarium.id}/qr`}
+            className="btn-secondary px-3 py-2 text-xs"
+          >
+            <QrCode className="h-4 w-4" aria-hidden="true" />
+            הדפסת QR
+          </Link>
+          <Link
+            to={`/aquariums/${aquarium.id}/history`}
+            className="btn-secondary px-3 py-2 text-xs"
+          >
+            <History className="h-4 w-4" aria-hidden="true" />
+            היסטוריה
+          </Link>
+          {userCanEdit && (
+            <Link
+              to={`/aquariums/${aquarium.id}/edit`}
+              className="btn-secondary px-3 py-2 text-xs"
+            >
+              <Edit3 className="h-4 w-4" aria-hidden="true" />
+              עריכה
+            </Link>
+          )}
+        </div>
+      </div>
+
+      {/* Aquarium Hero Header Card */}
+      <section className="card overflow-hidden">
+        <div className="bg-gradient-to-l from-teal-800 via-teal-700 to-cyan-700 px-5 py-5 text-white sm:px-6">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-teal-50">
+                  <Fish className="h-3.5 w-3.5" aria-hidden="true" />
+                  {aquarium.purpose || 'אקווריום'}
+                </span>
+                <span className="text-xs text-teal-100">
+                  {formatIsraelDateWithDay(todayKey)}
+                </span>
+              </div>
+              <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                {aquarium.code_or_name}
+              </h1>
+              {aquarium.description && (
+                <p className="mt-1 text-sm text-teal-50/90">
+                  {aquarium.description}
+                </p>
+              )}
+            </div>
+            <AquariumStatusBadge status={aquarium.status} />
+          </div>
+        </div>
+
+        {/* Independent Status Strip: Treatment Status & Active Malfunctions Side-by-Side */}
+        {aquarium.status === 'active' && (
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/90 px-5 py-3.5 sm:px-6">
+            <span className="text-xs font-bold text-slate-500">סטטוס היום:</span>
+
+            {/* Independent Treatment Status Badge */}
+            {alreadyDoneToday ? (
+              <CareStatusBadge done={true} actionType={aquarium.action_type} />
+            ) : scheduledToday ? (
+              <CareStatusBadge done={false} />
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-600">
+                <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
+                לא מתוכנן להיום
+              </span>
+            )}
+
+            {/* Independent Malfunction Badges (never overwritten by treatment status!) */}
+            {activeIssues.map((issue) => (
+              <IssueStatusBadge
+                key={issue.id}
+                status={issue.status}
+                description={issue.description}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* Quick Metadata Summary */}
+        <div className="grid grid-cols-1 gap-3 p-5 text-sm sm:grid-cols-3 sm:px-6">
+          <div className="rounded-xl bg-slate-50 p-3">
+            <div className="text-xs font-semibold text-slate-500">
+              פעולה נדרשת
+            </div>
+            <div className="mt-0.5 font-extrabold text-teal-900">
+              {aquarium.action_type}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 p-3">
+            <div className="text-xs font-semibold text-slate-500">
+              ימי טיפול בשבוע
+            </div>
+            <div className="mt-0.5 font-bold text-slate-800">
+              {formatScheduleDaysHebrew(aquarium.schedule_days, true)}
+            </div>
+            <div className="text-xs text-slate-500">
+              {formatWeeklyFrequencyHebrew(aquarium.schedule_days)}
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 p-3">
+            <div className="text-xs font-semibold text-slate-500">
+              תלמיד אחראי
+            </div>
+            <div className="mt-0.5 font-bold text-slate-800">
+              {leadMember?.display_name ?? 'לא שויך'}
+            </div>
+            {otherMembers.length > 0 && (
+              <div className="text-xs text-slate-500">
+                +{otherMembers.length} חברי קבוצה נוספים
+              </div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {/* CLOSED AQUARIUM NOTICE */}
+      {aquarium.status === 'closed' ? (
+        <section
+          role="status"
+          className="rounded-3xl border-2 border-slate-300 bg-slate-100 p-6 text-right shadow-sm space-y-4"
+        >
+          <div className="flex items-start gap-3">
+            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-slate-200 text-slate-700">
+              <Archive className="h-6 w-6" aria-hidden="true" />
+            </div>
+            <div>
+              <h2 className="text-xl font-extrabold text-slate-900">
+                פעילות האקווריום הסתיימה / האקווריום סגור
+              </h2>
+              {aquarium.closed_at && (
+                <p className="mt-1 text-xs font-semibold text-slate-600">
+                  נסגר בתאריך {formatIsraelDateTime(aquarium.closed_at)}
+                </p>
+              )}
+              <p className="mt-2 text-sm leading-relaxed text-slate-700">
+                לא ניתן לתעד האכלות, טיפולים או דיווחי תקלות באקווריום סגור.
+                להתחלת ניסוי או פעילות חדשה באותו מיכל פיזי, יש ליצור רשומת
+                אקווריום חדשה ולהדפיס קוד QR חדש כדי לשמור על הפרדה מלאה בין
+                היסטוריות הניסויים.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              to={`/aquariums/${aquarium.id}/history`}
+              className="btn-primary py-3 px-5"
+            >
+              <History className="h-4 w-4" aria-hidden="true" />
+              צפייה בהיסטוריית טיפולים (קריאה בלבד)
+            </Link>
+            <Link to="/aquariums/new" className="btn-secondary py-3 px-5">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              יצירת אקווריום חדש
+            </Link>
+          </div>
+        </section>
+      ) : (
+        <>
+          {/* DOUBLE-FEEDING PREVENTION BANNER */}
+          {alreadyDoneToday && latestTodayLog && (
+            <div
+              role="alert"
+              className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 sm:p-5 text-amber-950 shadow-sm"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-200/80 text-amber-800">
+                  <AlertTriangle className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1">
+                  <h2 className="text-base font-extrabold text-amber-950">
+                    כבר בוצעה {latestTodayLog.action_type} היום על ידי{' '}
+                    {latestTodayLog.user_display_name}
+                    {latestLogTime ? ` בשעה ${latestLogTime}` : ''}
+                  </h2>
+                  <p className="text-xs leading-relaxed text-amber-900">
+                    סטטוס הטיפול משותף לכל חברי הקבוצה והמורים — אין צורך לבצע{' '}
+                    {aquarium.action_type} נוספת היום כדי למנוע האכלת יתר או טיפול כפול.
+                  </p>
+                  {latestTodayLog.note && (
+                    <p className="mt-2 rounded-xl bg-white/75 px-3 py-2 text-xs font-medium text-amber-950">
+                      <span className="font-bold">הערה שצורפה: </span>
+                      {latestTodayLog.note}
+                    </p>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* UNAUTHORIZED STUDENT NOTICE */}
+          {!userCanLog && !userCanReport && (
+            <div
+              role="status"
+              className="flex items-start gap-3 rounded-2xl border border-slate-200 bg-white p-5 text-slate-700 shadow-sm"
+            >
+              <Lock
+                className="mt-0.5 h-5 w-5 shrink-0 text-slate-400"
+                aria-hidden="true"
+              />
+              <div className="text-sm leading-relaxed">
+                <h2 className="font-bold text-slate-900">
+                  מצב צפייה בלבד — אינך משויך לקבוצה
+                </h2>
+                <p className="mt-1 text-slate-600">
+                  רק חברי הקבוצה המשויכים לאקווריום זה, מורים ומנהלי מערכת יכולים
+                  לתעד האכלות, טיפולים או לדווח על תקלות.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* PRIMARY 1-TAP TREATMENT CONFIRMATION CARD */}
+          {userCanLog && (
+            <section className="card border-teal-200 p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    אישור {aquarium.action_type} להיום
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    סריקת קוד ה-QR אינה מתעדת פעולה אוטומטית — יש ללחוץ על כפתור
+                    האישור לאחר ביצוע הפעולה בפועל.
+                  </p>
+                </div>
+                {!scheduledToday && !alreadyDoneToday && (
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                    יום לא מתוכנן
+                  </span>
+                )}
+              </div>
+
+              {careError && (
+                <ErrorAlert
+                  title="לא ניתן היה לשמור את התיעוד"
+                  message={careError}
+                  onRetry={() => void handleConfirmCare(false)}
+                  retryLabel="נסה שוב"
+                />
+              )}
+
+              {!alreadyDoneToday ? (
+                <div className="space-y-3.5">
+                  <div>
+                    <label htmlFor="care-note" className="label-field">
+                      הערה אופציונלית
+                    </label>
+                    <input
+                      id="care-note"
+                      type="text"
+                      value={careNote}
+                      onChange={(e) => setCareNote(e.target.value)}
+                      placeholder="הוספת הערה קצרה (לא חובה)..."
+                      disabled={loggingCare}
+                      className="input-field"
+                    />
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmCare(false)}
+                    disabled={loggingCare}
+                    className="flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl bg-teal-700 px-6 py-4 text-lg font-extrabold text-white shadow-md transition hover:bg-teal-800 focus:outline-none focus:ring-4 focus:ring-teal-500/30 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
+                  >
+                    <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+                    <span>
+                      {loggingCare
+                        ? 'שומר תיעוד...'
+                        : `אישור ${aquarium.action_type}`}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <button
+                    type="button"
+                    disabled
+                    className="flex min-h-[54px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-5 py-3.5 text-base font-extrabold text-emerald-800"
+                  >
+                    <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                    <span>בוצעה {aquarium.action_type} להיום</span>
+                  </button>
+
+                  {isTeacherOrAdmin && (
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => setExtraLogModalOpen(true)}
+                        className="text-xs font-semibold text-teal-700 underline underline-offset-4 hover:text-teal-900"
+                      >
+                        תיעוד פעולה נוספת חריגה להיום (מורה / מנהל)
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* ACTIVE MALFUNCTIONS SECTION */}
+          {activeIssues.length > 0 && (
+            <section className="card border-rose-200 bg-rose-50/40 p-5 sm:p-6 space-y-3">
+              <div className="flex items-center gap-2 text-rose-900">
+                <AlertTriangle className="h-5 w-5 text-rose-600" aria-hidden="true" />
+                <h2 className="text-base font-extrabold">
+                  תקלות פתוחות באקווריום ({activeIssues.length})
+                </h2>
+              </div>
+
+              <div className="space-y-2.5">
+                {activeIssues.map((issue) => (
+                  <div
+                    key={issue.id}
+                    className="flex flex-col gap-3 rounded-2xl border border-rose-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <IssueStatusBadge status={issue.status} />
+                        <span className="text-sm font-extrabold text-slate-900">
+                          {issue.description}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+                        <span>דווח ע״י {issue.reported_by_name}</span>
+                        {issue.reported_at && (
+                          <span className="inline-flex items-center gap-1">
+                            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+                            {formatIsraelDateTime(issue.reported_at)}
+                          </span>
+                        )}
+                      </div>
+                      {issue.resolution_note && (
+                        <p className="text-xs text-slate-600">
+                          <span className="font-semibold">הערת טיפול: </span>
+                          {issue.resolution_note}
+                        </p>
+                      )}
+                    </div>
+
+                    {userCanManageIssues && (
+                      <button
+                        type="button"
+                        onClick={() => openIssueResolutionModal(issue)}
+                        className="btn-secondary shrink-0 py-2 text-xs"
+                      >
+                        <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                        עדכון / סגירת תקלה
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {/* INDEPENDENT MALFUNCTION REPORT FORM (COMPLETELY DECOUPLED FROM TREATMENT!) */}
+          {userCanReport && (
+            <section className="card border-rose-200/80 p-5 sm:p-6 space-y-4">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-lg font-extrabold text-slate-900">
+                    דיווח על תקלה
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    דיווח עצמאי לחלוטין — ניתן לדווח על תקלה בכל יום ובכל שעה גם
+                    ללא ביצוע {aquarium.action_type}.
+                  </p>
+                </div>
+              </div>
+
+              {issueError && (
+                <ErrorAlert
+                  title="שגיאה בדיווח התקלה"
+                  message={issueError}
+                  onRetry={() => void handleSubmitIssue()}
+                  retryLabel="נסה שוב"
+                />
+              )}
+
+              <form onSubmit={handleSubmitIssue} className="space-y-4">
+                <div>
+                  <span className="label-field">בחירה מהירה של תקלות נפוצות</span>
+                  <div className="flex flex-wrap gap-2">
+                    {systemSettings.malfunction_presets.map((preset) => {
+                      const active = selectedPresets.includes(preset);
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => togglePreset(preset)}
+                          aria-pressed={active}
+                          className={`rounded-xl border-2 px-3.5 py-2.5 text-sm font-bold transition ${
+                            active
+                              ? 'border-rose-600 bg-rose-600 text-white shadow-sm'
+                              : 'border-rose-200 bg-rose-50/60 text-rose-900 hover:border-rose-400 hover:bg-rose-100/70'
+                          }`}
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <label htmlFor="issue-free-text" className="label-field">
+                    פירוט נוסף או תיאור תקלה חופשי
+                  </label>
+                  <textarea
+                    id="issue-free-text"
+                    rows={2}
+                    value={customIssueText}
+                    onChange={(e) => setCustomIssueText(e.target.value)}
+                    placeholder="לדוגמה: צינור האוויר התנתק, המים עכורים או טמפרטורה חריגה..."
+                    disabled={submittingIssue}
+                    className="input-field resize-y"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submittingIssue || !composedIssueDescription.trim()}
+                  className="btn-danger min-h-[50px] w-full py-3 text-base"
+                >
+                  <Send className="h-4 w-4" aria-hidden="true" />
+                  <span>
+                    {submittingIssue ? 'שולח דיווח תקלה...' : 'דיווח על תקלה'}
+                  </span>
+                </button>
+              </form>
+            </section>
+          )}
+        </>
+      )}
+
+      {/* FULL DETAILS & GROUP MEMBERS CARD */}
+      <section className="card p-5 sm:p-6 space-y-4">
+        <h2 className="text-base font-extrabold text-slate-900 border-b border-slate-100 pb-2.5">
+          פרטי אקווריום וקבוצה
+        </h2>
+
+        <dl className="space-y-3 text-sm">
+          {aquarium.contents && (
+            <div>
+              <dt className="text-xs font-bold text-slate-500">תכולה</dt>
+              <dd className="mt-1 whitespace-pre-line rounded-xl bg-slate-50 p-3 text-slate-800 leading-relaxed">
+                {aquarium.contents}
+              </dd>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <dt className="text-xs font-bold text-slate-500">ייעוד:</dt>
+            <dd>
+              <PurposeBadge purpose={aquarium.purpose || 'כללי'} />
+            </dd>
+          </div>
+
+          <div>
+            <dt className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-500">
+              <Users className="h-4 w-4 text-teal-600" aria-hidden="true" />
+              צוות האקווריום ({members.length})
+            </dt>
+            <dd className="flex flex-wrap gap-2">
+              {members.map((member) => (
+                <span
+                  key={member.uid}
+                  className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold ${
+                    member.is_lead
+                      ? 'border-teal-300 bg-teal-50 text-teal-900'
+                      : 'border-slate-200 bg-slate-50 text-slate-700'
+                  }`}
+                >
+                  <span>{member.display_name}</span>
+                  {member.is_lead && (
+                    <span className="rounded-full bg-teal-700 px-2 py-0.5 text-[10px] text-white">
+                      אחראי
+                    </span>
+                  )}
+                </span>
+              ))}
+            </dd>
+          </div>
+        </dl>
+
+        {/* Close Aquarium Danger Footer (Admin, Teacher, or Lead Student ONLY) */}
+        {userCanClose && (
+          <div className="border-t border-slate-100 pt-4 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs text-slate-500">
+              סיימתם את הניסוי או הפעילות באקווריום זה? ניתן לסגור אותו ולשמור את
+              ההיסטוריה.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCloseModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-100"
+            >
+              <Archive className="h-4 w-4" aria-hidden="true" />
+              סגירת אקווריום
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Close Aquarium Confirmation Modal */}
+      <Modal
+        isOpen={closeModalOpen}
+        onClose={() => !closingAquarium && setCloseModalOpen(false)}
+        title="סגירת אקווריום"
+        subtitle={aquarium.code_or_name}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setCloseModalOpen(false)}
+              disabled={closingAquarium}
+              className="btn-secondary"
+            >
+              ביטול
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCloseAquarium()}
+              disabled={closingAquarium}
+              className="btn-danger"
+            >
+              {closingAquarium ? 'סוגר אקווריום...' : 'אישור סגירת אקווריום'}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm leading-relaxed text-slate-700">
+          <p className="font-bold text-slate-900">
+            האם לסגור את האקווריום &quot;{aquarium.code_or_name}&quot;?
+          </p>
+          <ul className="list-disc space-y-1.5 pr-5 text-slate-600">
+            <li>האקווריום יוסר מיידית מלוח המעקב היומי והטיפולים המתוכננים.</li>
+            <li>כל היסטוריית הטיפולים והתקלות תישמר לצפייה בלבד.</li>
+            <li>
+              סריקת קוד ה-QR הישן תציג הודעה כי פעילות האקווריום הסתיימה ותמנע תיעודים חדשים.
+            </li>
+            <li>
+              להתחלת ניסוי חדש באותו מיכל פיזי יש ליצור רשומת אקווריום חדשה עם קוד QR חדש.
+            </li>
+          </ul>
+        </div>
+      </Modal>
+
+      {/* Teacher/Admin Extra Care Log Confirmation Modal */}
+      <Modal
+        isOpen={extraLogModalOpen}
+        onClose={() => !loggingCare && setExtraLogModalOpen(false)}
+        title="תיעוד פעולה נוספת להיום"
+        subtitle={aquarium.code_or_name}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setExtraLogModalOpen(false)}
+              disabled={loggingCare}
+              className="btn-secondary"
+            >
+              ביטול
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleConfirmCare(true)}
+              disabled={loggingCare}
+              className="btn-primary"
+            >
+              {loggingCare ? 'מתעד...' : `אישור ${aquarium.action_type} נוספת`}
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-3 text-sm text-slate-700">
+          <p>
+            שימו לב: כבר קיים תיעוד של {aquarium.action_type} להיום. פעולה זו
+            תוסיף רשומת טיפול חריגה נוספת לאותו יום.
+          </p>
+          <div>
+            <label htmlFor="extra-care-note" className="label-field">
+              סיבת הפעולה הנוספת (מומלץ)
+            </label>
+            <input
+              id="extra-care-note"
+              type="text"
+              value={careNote}
+              onChange={(e) => setCareNote(e.target.value)}
+              placeholder="לדוגמה: האכלה נוספת בהנחיית מורה..."
+              className="input-field"
+            />
+          </div>
+        </div>
+      </Modal>
+
+      {/* Teacher/Admin Quick Issue Status Resolution Modal */}
+      <Modal
+        isOpen={Boolean(editingIssue)}
+        onClose={() => !savingIssueStatus && setEditingIssue(null)}
+        title="עדכון סטטוס תקלה"
+        subtitle={editingIssue?.description}
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setEditingIssue(null)}
+              disabled={savingIssueStatus}
+              className="btn-secondary"
+            >
+              ביטול
+            </button>
+            <button
+              type="submit"
+              form="detail-issue-status-form"
+              disabled={savingIssueStatus}
+              className="btn-primary"
+            >
+              {savingIssueStatus ? 'שומר...' : 'שמירת עדכון'}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="detail-issue-status-form"
+          onSubmit={handleSaveIssueStatus}
+          className="space-y-4"
+        >
+          <div>
+            <label htmlFor="detail-issue-status" className="label-field">
+              סטטוס תקלה
+            </label>
+            <select
+              id="detail-issue-status"
+              value={nextIssueStatus}
+              onChange={(e) => setNextIssueStatus(e.target.value as IssueStatus)}
+              className="input-field"
+            >
+              <option value="open">פתוחה</option>
+              <option value="in_progress">בטיפול</option>
+              <option value="resolved">טופלה</option>
+            </select>
+          </div>
+          <div>
+            <label htmlFor="detail-issue-note" className="label-field">
+              הערת טיפול / פתרון
+            </label>
+            <textarea
+              id="detail-issue-note"
+              rows={3}
+              value={resolutionNote}
+              onChange={(e) => setResolutionNote(e.target.value)}
+              placeholder="לדוגמה: הוחלפה משאבת אוויר ונבדקה זרימת מים..."
+              className="input-field resize-y"
+            />
+          </div>
+        </form>
+      </Modal>
+    </div>
+  );
+}

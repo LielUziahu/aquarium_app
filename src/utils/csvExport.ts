@@ -1,0 +1,323 @@
+import {
+  formatIsraelDateTime,
+  getIsraelDateKey,
+  HEBREW_DAYS,
+  toJsDate,
+  type DateInput,
+} from './israelTime';
+import {
+  AQUARIUM_STATUS_LABELS_HE,
+  ISSUE_STATUS_LABELS_HE,
+  type AquariumStatus,
+  type IssueStatus,
+} from '../types/models';
+
+export const UTF8_BOM = '\uFEFF';
+
+export type TimestampLike = DateInput;
+
+export interface CsvUserRef {
+  uid: string;
+  display_name: string;
+  email?: string;
+}
+
+export interface CsvAquariumRef {
+  id: string;
+  code_or_name: string;
+  description?: string;
+  purpose?: string;
+  contents?: string;
+  lead_student_id?: string;
+  member_ids?: string[];
+  schedule_days?: number[];
+  action_type?: string;
+  status?: AquariumStatus | string;
+  created_at?: DateInput;
+  closed_at?: DateInput;
+}
+
+export interface CsvCareLogRef {
+  id: string;
+  aquarium_id: string;
+  user_id?: string;
+  user_display_name?: string;
+  action_type: string;
+  date_key: string;
+  performed_at?: DateInput;
+  note?: string | null;
+  updated_by_admin_id?: string | null;
+}
+
+export interface CsvIssueReportRef {
+  id: string;
+  aquarium_id: string;
+  reported_by_user_id?: string;
+  reported_by_name?: string;
+  description: string;
+  reported_at?: DateInput;
+  status: IssueStatus | string;
+  resolved_by_user_id?: string | null;
+  resolved_at?: DateInput;
+  resolution_note?: string | null;
+}
+
+/**
+ * Formats a timestamp in Israel Time (Asia/Jerusalem) as DD/MM/YYYY HH:mm.
+ */
+export function formatCsvIsraelDateTime(value: DateInput): string {
+  return formatIsraelDateTime(value);
+}
+
+/**
+ * Extracts a YYYY-MM-DD date key in Israel Time (Asia/Jerusalem) from a timestamp.
+ */
+export function extractIsraelDateKey(value: DateInput): string {
+  const date = toJsDate(value);
+  return date ? getIsraelDateKey(date) : '';
+}
+
+/**
+ * RFC-4180 compliant cell escaper.
+ * Wraps values containing commas, quotes, CR, or LF in double quotes and escapes internal quotes.
+ */
+export function escapeCsvCell(value: unknown): string {
+  if (value === null || value === undefined) {
+    return '';
+  }
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+/**
+ * Converts a single row of values into an RFC-4180 CSV line.
+ */
+export function toCsvRow(values: readonly unknown[]): string {
+  return values.map(escapeCsvCell).join(',');
+}
+
+/**
+ * Builds a complete UTF-8 BOM-prefixed RFC-4180 CSV document.
+ */
+export function buildCsvDocument(
+  headers: readonly string[],
+  rows: readonly (readonly unknown[])[]
+): string {
+  const lines = [toCsvRow(headers), ...rows.map((row) => toCsvRow(row))];
+  return `${UTF8_BOM}${lines.join('\r\n')}`;
+}
+
+/**
+ * Filters records by inclusive YYYY-MM-DD Israel date bounds.
+ */
+export function filterByDateRange<T>(
+  items: readonly T[],
+  getDateKey: (item: T) => string,
+  fromDate?: string,
+  toDate?: string
+): T[] {
+  const normalizedFrom = fromDate?.trim() || '';
+  const normalizedTo = toDate?.trim() || '';
+
+  return items.filter((item) => {
+    const key = getDateKey(item);
+    if (!key) {
+      return !normalizedFrom && !normalizedTo;
+    }
+    if (normalizedFrom && key < normalizedFrom) {
+      return false;
+    }
+    if (normalizedTo && key > normalizedTo) {
+      return false;
+    }
+    return true;
+  });
+}
+
+function getAquariumStatusHebrew(status?: string): string {
+  if (status === 'closed') return AQUARIUM_STATUS_LABELS_HE.closed;
+  return AQUARIUM_STATUS_LABELS_HE.active;
+}
+
+function getIssueStatusHebrew(status?: string): string {
+  switch (status) {
+    case 'open':
+      return ISSUE_STATUS_LABELS_HE.open;
+    case 'in_progress':
+      return ISSUE_STATUS_LABELS_HE.in_progress;
+    case 'resolved':
+      return ISSUE_STATUS_LABELS_HE.resolved;
+    default:
+      return ISSUE_STATUS_LABELS_HE.open;
+  }
+}
+
+function formatScheduleDaysFullHebrew(days?: number[]): string {
+  if (!days || days.length === 0) return '';
+  return Array.from(
+    new Set(days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))
+  )
+    .sort((a, b) => a - b)
+    .map((d) => HEBREW_DAYS[d])
+    .join(', ');
+}
+
+function resolveUserName(
+  uid: string | null | undefined,
+  usersById?: Record<string, CsvUserRef>
+): string {
+  if (!uid) return '';
+  return usersById?.[uid]?.display_name || uid;
+}
+
+function resolveAquariumName(
+  aquariumId: string,
+  aquariumsById?: Record<string, CsvAquariumRef>
+): string {
+  return aquariumsById?.[aquariumId]?.code_or_name || aquariumId;
+}
+
+/**
+ * Generates a UTF-8 BOM Hebrew CSV string for Aquariums.
+ */
+export function buildAquariumsCsv(
+  aquariums: readonly CsvAquariumRef[],
+  usersById?: Record<string, CsvUserRef>
+): string {
+  const headers = [
+    'מזהה',
+    'שם / קוד אקווריום',
+    'ייעוד',
+    'תיאור קצר',
+    'תכולה',
+    'תלמיד אחראי',
+    'חברי קבוצה',
+    'ימי טיפול',
+    'תדירות שבועית',
+    'סוג פעולה נדרשת',
+    'סטטוס',
+    'תאריך יצירה',
+    'תאריך סגירה',
+  ];
+
+  const rows = aquariums.map((aq) => {
+    const memberNames = (aq.member_ids ?? [])
+      .map((uid) => resolveUserName(uid, usersById))
+      .filter(Boolean)
+      .join(', ');
+
+    return [
+      aq.id,
+      aq.code_or_name,
+      aq.purpose ?? '',
+      aq.description ?? '',
+      aq.contents ?? '',
+      resolveUserName(aq.lead_student_id, usersById),
+      memberNames,
+      formatScheduleDaysFullHebrew(aq.schedule_days),
+      aq.schedule_days?.length ?? 0,
+      aq.action_type ?? '',
+      getAquariumStatusHebrew(aq.status),
+      formatCsvIsraelDateTime(aq.created_at),
+      formatCsvIsraelDateTime(aq.closed_at),
+    ];
+  });
+
+  return buildCsvDocument(headers, rows);
+}
+
+/**
+ * Generates a UTF-8 BOM Hebrew CSV string for Daily Care Logs.
+ */
+export function buildCareLogsCsv(
+  careLogs: readonly CsvCareLogRef[],
+  aquariumsById?: Record<string, CsvAquariumRef>,
+  usersById?: Record<string, CsvUserRef>
+): string {
+  const headers = [
+    'מזהה רשומה',
+    'תאריך (ישראל)',
+    'שם אקווריום',
+    'סוג פעולה',
+    'בוצע על ידי',
+    'תאריך ושעת ביצוע',
+    'הערה',
+    'עודכן על ידי מנהל',
+  ];
+
+  const rows = careLogs.map((log) => [
+    log.id,
+    log.date_key,
+    resolveAquariumName(log.aquarium_id, aquariumsById),
+    log.action_type,
+    log.user_display_name || resolveUserName(log.user_id, usersById),
+    formatCsvIsraelDateTime(log.performed_at),
+    log.note ?? '',
+    log.updated_by_admin_id
+      ? resolveUserName(log.updated_by_admin_id, usersById)
+      : '',
+  ]);
+
+  return buildCsvDocument(headers, rows);
+}
+
+/**
+ * Generates a UTF-8 BOM Hebrew CSV string for Malfunction / Issue Reports.
+ */
+export function buildIssueReportsCsv(
+  issues: readonly CsvIssueReportRef[],
+  aquariumsById?: Record<string, CsvAquariumRef>,
+  usersById?: Record<string, CsvUserRef>
+): string {
+  const headers = [
+    'מזהה תקלה',
+    'שם אקווריום',
+    'תיאור תקלה',
+    'סטטוס',
+    'דווח על ידי',
+    'תאריך ושעת דיווח',
+    'טופל על ידי',
+    'תאריך ושעת פתרון',
+    'הערת פתרון',
+  ];
+
+  const rows = issues.map((issue) => [
+    issue.id,
+    resolveAquariumName(issue.aquarium_id, aquariumsById),
+    issue.description,
+    getIssueStatusHebrew(issue.status),
+    issue.reported_by_name || resolveUserName(issue.reported_by_user_id, usersById),
+    formatCsvIsraelDateTime(issue.reported_at),
+    issue.resolved_by_user_id
+      ? resolveUserName(issue.resolved_by_user_id, usersById)
+      : '',
+    formatCsvIsraelDateTime(issue.resolved_at),
+    issue.resolution_note ?? '',
+  ]);
+
+  return buildCsvDocument(headers, rows);
+}
+
+/**
+ * Triggers a browser download of a UTF-8 BOM CSV file.
+ */
+export function downloadCsv(filename: string, csvContent: string): void {
+  const safeFilename = filename.endsWith('.csv') ? filename : `${filename}.csv`;
+  const contentWithBom = csvContent.startsWith(UTF8_BOM)
+    ? csvContent
+    : `${UTF8_BOM}${csvContent}`;
+
+  const blob = new Blob([contentWithBom], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', safeFilename);
+  link.style.display = 'none';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}

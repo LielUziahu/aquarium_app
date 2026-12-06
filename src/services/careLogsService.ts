@@ -1,0 +1,507 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDocs,
+  limit,
+  onSnapshot,
+  orderBy,
+  query,
+  runTransaction,
+  serverTimestamp,
+  updateDoc,
+  where,
+  type Timestamp,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, getDbOrThrow } from '../lib/firebase';
+import type {
+  Aquarium,
+  CareLog,
+  CreateCareLogInput,
+  LogCareResult,
+  SystemSettings,
+  UpdateCareLogInput,
+  User,
+} from '../types/models';
+import { getIsraelDateKey, toMillis } from '../utils/israelTime';
+import { AppServiceError, translateFirestoreError } from './errors';
+import { canEditOrDeleteCareLogs, canLogCare } from './permissions';
+
+export const CARE_LOGS_COLLECTION = 'care_logs';
+
+/**
+ * Deterministic Firestore document ID for an aquarium's primary daily care log.
+ * Prevents duplicate writes across rapid double-taps, retries, or simultaneous group clicks.
+ */
+export function buildDailyCareLogDocId(aquariumId: string, dateKey: string): string {
+  return `${aquariumId}__${dateKey}`;
+}
+
+/**
+ * Pure client-side in-flight lock guard that coalesces concurrent calls for the same key
+ * so rapid double-taps never fire duplicate writes.
+ */
+export class InFlightActionGuard {
+  private readonly locks = new Map<string, Promise<unknown>>();
+
+  has(key: string): boolean {
+    return this.locks.has(key);
+  }
+
+  runOnce<T>(key: string, fn: () => Promise<T>): Promise<T> {
+    const existing = this.locks.get(key) as Promise<T> | undefined;
+    if (existing) {
+      return existing;
+    }
+
+    const promise = fn().finally(() => {
+      if (this.locks.get(key) === promise) {
+        this.locks.delete(key);
+      }
+    });
+
+    this.locks.set(key, promise);
+    return promise;
+  }
+
+  clear(): void {
+    this.locks.clear();
+  }
+}
+
+export const careLogInFlightGuard = new InFlightActionGuard();
+
+function mapCareLog(id: string, data: Record<string, unknown>): CareLog {
+  return {
+    id,
+    aquarium_id: typeof data.aquarium_id === 'string' ? data.aquarium_id : '',
+    user_id: typeof data.user_id === 'string' ? data.user_id : '',
+    user_display_name:
+      typeof data.user_display_name === 'string' && data.user_display_name.trim()
+        ? data.user_display_name
+        : 'משתמש',
+    action_type: typeof data.action_type === 'string' ? data.action_type : 'טיפול',
+    date_key: typeof data.date_key === 'string' ? data.date_key : '',
+    performed_at: (data.performed_at as Timestamp | null) ?? null,
+    note: typeof data.note === 'string' && data.note.trim() ? data.note : null,
+    updated_by_admin_id:
+      typeof data.updated_by_admin_id === 'string' && data.updated_by_admin_id.trim()
+        ? data.updated_by_admin_id
+        : null,
+    updated_at: (data.updated_at as Timestamp | null) ?? null,
+  };
+}
+
+function sortCareLogsNewestFirst(logs: CareLog[]): CareLog[] {
+  return [...logs].sort((a, b) => {
+    const diff = toMillis(b.performed_at) - toMillis(a.performed_at);
+    if (diff !== 0) return diff;
+    return b.date_key.localeCompare(a.date_key);
+  });
+}
+
+export function subscribeCareLogsForAquarium(
+  aquariumId: string,
+  onData: (logs: CareLog[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db || !aquariumId) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, CARE_LOGS_COLLECTION),
+    where('aquarium_id', '==', aquariumId)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs = snap.docs.map((d) =>
+        mapCareLog(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortCareLogsNewestFirst(logs));
+    },
+    (err) => {
+      if (onError) {
+        onError(
+          new Error(translateFirestoreError(err, 'שגיאה בטעינת היסטוריית הטיפולים.'))
+        );
+      }
+    }
+  );
+}
+
+export function subscribeCareLogsForAquariumOnDate(
+  aquariumId: string,
+  dateKey: string,
+  onData: (logs: CareLog[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db || !aquariumId || !dateKey) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, CARE_LOGS_COLLECTION),
+    where('aquarium_id', '==', aquariumId),
+    where('date_key', '==', dateKey)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs = snap.docs.map((d) =>
+        mapCareLog(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortCareLogsNewestFirst(logs));
+    },
+    (err) => {
+      if (onError) {
+        onError(
+          new Error(translateFirestoreError(err, 'שגיאה בטעינת סטטוס הטיפול להיום.'))
+        );
+      }
+    }
+  );
+}
+
+export function subscribeCareLogsByDate(
+  dateKey: string,
+  onData: (logs: CareLog[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db || !dateKey) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, CARE_LOGS_COLLECTION),
+    where('date_key', '==', dateKey)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs = snap.docs.map((d) =>
+        mapCareLog(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortCareLogsNewestFirst(logs));
+    },
+    (err) => {
+      if (onError) {
+        onError(
+          new Error(translateFirestoreError(err, 'שגיאה בטעינת יומן הטיפולים היומי.'))
+        );
+      }
+    }
+  );
+}
+
+/**
+ * Role-safe subscription to care logs for a given dateKey across visible aquariums.
+ */
+export function subscribeCareLogsByDateForUser(
+  options: {
+    user: User;
+    settings: SystemSettings;
+    aquariumIds: string[];
+    dateKey: string;
+  },
+  onData: (logs: CareLog[]) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  const { user, settings, aquariumIds, dateKey } = options;
+  if (
+    user.role === 'admin' ||
+    user.role === 'teacher' ||
+    settings.students_view_all_aquariums
+  ) {
+    return subscribeCareLogsByDate(dateKey, onData, onError);
+  }
+
+  if (!db || !dateKey) {
+    onData([]);
+    return () => {};
+  }
+
+  const uniqueIds = Array.from(new Set(aquariumIds.filter(Boolean)));
+  if (uniqueIds.length === 0) {
+    onData([]);
+    return () => {};
+  }
+
+  // Keep chunks <= 4 so Firestore Security Rules stay well under the 10-read per-query limit
+  // (users/{uid} + system_settings/default + up to 4 aquariums/{id}).
+  const chunks: string[][] = [];
+  for (let i = 0; i < uniqueIds.length; i += 4) {
+    chunks.push(uniqueIds.slice(i, i + 4));
+  }
+
+  const resultsByChunk = new Map<number, CareLog[]>();
+  const emitMerged = () => {
+    const merged: CareLog[] = [];
+    resultsByChunk.forEach((list) => merged.push(...list));
+    onData(sortCareLogsNewestFirst(merged));
+  };
+
+  const unsubs = chunks.map((chunk, idx) => {
+    const q = query(
+      collection(db!, CARE_LOGS_COLLECTION),
+      where('aquarium_id', 'in', chunk),
+      where('date_key', '==', dateKey)
+    );
+    return onSnapshot(
+      q,
+      (snap) => {
+        const logs = snap.docs.map((d) =>
+          mapCareLog(d.id, d.data() as Record<string, unknown>)
+        );
+        resultsByChunk.set(idx, logs);
+        emitMerged();
+      },
+      (err) => {
+        if (onError) {
+          onError(
+            new Error(translateFirestoreError(err, 'שגיאה בטעינת יומן הטיפולים היומי.'))
+          );
+        }
+      }
+    );
+  });
+
+  return () => {
+    unsubs.forEach((unsub) => unsub());
+  };
+}
+
+export function subscribeAllCareLogs(
+  onData: (logs: CareLog[]) => void,
+  onError?: (error: Error) => void,
+  maxLimit = 1000
+): Unsubscribe {
+  if (!db) {
+    onData([]);
+    return () => {};
+  }
+
+  const q = query(
+    collection(db, CARE_LOGS_COLLECTION),
+    orderBy('performed_at', 'desc'),
+    limit(maxLimit)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const logs = snap.docs.map((d) =>
+        mapCareLog(d.id, d.data() as Record<string, unknown>)
+      );
+      onData(sortCareLogsNewestFirst(logs));
+    },
+    (err) => {
+      if (onError) {
+        onError(
+          new Error(translateFirestoreError(err, 'שגיאה בטעינת יומן הטיפולים.'))
+        );
+      }
+    }
+  );
+}
+
+export async function getCareLogsForAquariumOnDate(
+  aquariumId: string,
+  dateKey: string = getIsraelDateKey()
+): Promise<CareLog[]> {
+  const firestore = getDbOrThrow();
+  try {
+    const q = query(
+      collection(firestore, CARE_LOGS_COLLECTION),
+      where('aquarium_id', '==', aquariumId),
+      where('date_key', '==', dateKey)
+    );
+    const snap = await getDocs(q);
+    return sortCareLogsNewestFirst(
+      snap.docs.map((d) => mapCareLog(d.id, d.data() as Record<string, unknown>))
+    );
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בבדיקת תיעוד הטיפול להיום.')
+    );
+  }
+}
+
+/**
+ * Logs a care action (feeding/treatment) with:
+ * 1. Client-side in-flight lock preventing duplicate writes on rapid double-taps.
+ * 2. Atomic Firestore transaction on deterministic ID `${aquariumId}__${dateKey}`
+ *    preventing duplicate primary daily logs across devices/retries.
+ */
+export async function logCareAction(
+  input: CreateCareLogInput,
+  currentUser: User,
+  aquarium: Aquarium
+): Promise<LogCareResult> {
+  if (aquarium.status !== 'active') {
+    throw new AppServiceError(
+      'לא ניתן לתעד פעולה באקווריום סגור. להתחלת ניסוי חדש יש ליצור אקווריום חדש.',
+      'aquarium-closed'
+    );
+  }
+
+  if (!canLogCare(currentUser, aquarium)) {
+    throw new AppServiceError(
+      'אין לך הרשאה לתעד טיפול או האכלה באקווריום זה.',
+      'permission-denied'
+    );
+  }
+
+  const actionType = (input.action_type || aquarium.action_type).trim();
+  if (!actionType) {
+    throw new AppServiceError('יש לבחור סוג פעולה לתיעוד.', 'validation-error');
+  }
+
+  const dateKey = input.date_key?.trim() || getIsraelDateKey();
+  const note = input.note?.trim() ? input.note.trim() : null;
+  const allowAdditional = Boolean(input.allowAdditionalToday);
+
+  const lockKey = allowAdditional
+    ? `${aquarium.id}:${dateKey}:${currentUser.uid}:extra:${input.idempotencyKey ?? 'default'}`
+    : `${aquarium.id}:${dateKey}:primary`;
+
+  return careLogInFlightGuard.runOnce(lockKey, async () => {
+    const firestore = getDbOrThrow();
+    try {
+      const targetDocId = allowAdditional
+        ? input.idempotencyKey
+          ? `${aquarium.id}__${dateKey}__${input.idempotencyKey}`
+          : doc(collection(firestore, CARE_LOGS_COLLECTION)).id
+        : buildDailyCareLogDocId(aquarium.id, dateKey);
+
+      const logRef = doc(firestore, CARE_LOGS_COLLECTION, targetDocId);
+
+      const txResult = await runTransaction(firestore, async (tx) => {
+        const existingSnap = await tx.get(logRef);
+        if (existingSnap.exists()) {
+          const existingLog = mapCareLog(
+            existingSnap.id,
+            existingSnap.data() as Record<string, unknown>
+          );
+          return {
+            log: existingLog,
+            created: false,
+            alreadyLoggedToday: true,
+          } satisfies LogCareResult;
+        }
+
+        const payload = {
+          id: targetDocId,
+          aquarium_id: aquarium.id,
+          user_id: currentUser.uid,
+          user_display_name: currentUser.display_name,
+          action_type: actionType,
+          date_key: dateKey,
+          performed_at: serverTimestamp(),
+          note,
+          updated_by_admin_id: null,
+        };
+
+        tx.set(logRef, payload);
+
+        return {
+          log: {
+            id: targetDocId,
+            aquarium_id: aquarium.id,
+            user_id: currentUser.uid,
+            user_display_name: currentUser.display_name,
+            action_type: actionType,
+            date_key: dateKey,
+            performed_at: null,
+            note,
+            updated_by_admin_id: null,
+          },
+          created: true,
+          alreadyLoggedToday: false,
+        } satisfies LogCareResult;
+      });
+
+      return txResult;
+    } catch (err) {
+      throw new AppServiceError(
+        translateFirestoreError(err, 'שגיאה בשמירת תיעוד הטיפול. נסו שוב.')
+      );
+    }
+  });
+}
+
+export async function updateCareLogByAdmin(
+  logId: string,
+  updates: UpdateCareLogInput,
+  adminUser: User
+): Promise<void> {
+  if (!canEditOrDeleteCareLogs(adminUser)) {
+    throw new AppServiceError(
+      'רק מנהל מערכת יכול לערוך רשומות ביומן הטיפולים.',
+      'permission-denied'
+    );
+  }
+
+  const patch: Record<string, unknown> = {
+    updated_by_admin_id: adminUser.uid,
+    updated_at: serverTimestamp(),
+  };
+
+  if (updates.action_type !== undefined) {
+    const trimmed = updates.action_type.trim();
+    if (!trimmed) {
+      throw new AppServiceError('סוג הפעולה אינו יכול להיות ריק.', 'validation-error');
+    }
+    patch.action_type = trimmed;
+  }
+
+  if (updates.note !== undefined) {
+    patch.note = updates.note && updates.note.trim() ? updates.note.trim() : null;
+  }
+
+  if (updates.date_key !== undefined) {
+    const trimmed = updates.date_key.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      throw new AppServiceError('תאריך הרשומה אינו תקין.', 'validation-error');
+    }
+    patch.date_key = trimmed;
+  }
+
+  const firestore = getDbOrThrow();
+  try {
+    await updateDoc(doc(firestore, CARE_LOGS_COLLECTION, logId), patch);
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בעדכון רשומת הטיפול.')
+    );
+  }
+}
+
+export async function deleteCareLogByAdmin(
+  logId: string,
+  adminUser: User
+): Promise<void> {
+  if (!canEditOrDeleteCareLogs(adminUser)) {
+    throw new AppServiceError(
+      'רק מנהל מערכת יכול למחוק רשומות מיומן הטיפולים.',
+      'permission-denied'
+    );
+  }
+
+  const firestore = getDbOrThrow();
+  try {
+    await deleteDoc(doc(firestore, CARE_LOGS_COLLECTION, logId));
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה במחיקת רשומת הטיפול.')
+    );
+  }
+}

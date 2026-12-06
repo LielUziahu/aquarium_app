@@ -1,0 +1,319 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, relative, resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(__dirname, '..');
+const SRC_DIR = resolve(ROOT, 'src');
+
+function walkFiles(dir: string, exts: string[]): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    const fullPath = resolve(dir, entry);
+    const stat = statSync(fullPath);
+    if (stat.isDirectory()) {
+      results.push(...walkFiles(fullPath, exts));
+    } else if (exts.includes(extname(fullPath))) {
+      results.push(fullPath);
+    }
+  }
+  return results;
+}
+
+const ALLOWED_TECH_TOKENS = new Set([
+  'qr',
+  'csv',
+  'google',
+  'firebase',
+  'github',
+  'pages',
+  'excel',
+  'sheets',
+  'utf',
+  'bom',
+  'rtl',
+  'id',
+  'url',
+  'email',
+  'mevohaki',
+  'gmail',
+  'com',
+  'org',
+  'il',
+  'example',
+  'src',
+  'firebaseconfig',
+  'ts',
+  'js',
+  'http',
+  'https',
+  'kpi',
+  'ok',
+]);
+
+// Common English UI words that must NEVER appear as visible labels/buttons/placeholders/headers
+const FORBIDDEN_ENGLISH_UI_WORDS = new Set([
+  'submit',
+  'cancel',
+  'save',
+  'delete',
+  'edit',
+  'close',
+  'login',
+  'logout',
+  'signin',
+  'signout',
+  'loading',
+  'error',
+  'success',
+  'warning',
+  'dashboard',
+  'settings',
+  'users',
+  'aquariums',
+  'aquarium',
+  'history',
+  'export',
+  'search',
+  'filter',
+  'status',
+  'notes',
+  'confirm',
+  'retry',
+  'pending',
+  'completed',
+  'resolved',
+  'open',
+  'admin',
+  'teacher',
+  'student',
+  'students',
+  'print',
+  'back',
+  'next',
+  'previous',
+  'create',
+  'update',
+  'remove',
+  'name',
+  'description',
+  'purpose',
+  'contents',
+  'schedule',
+  'action',
+  'actions',
+  'role',
+  'roles',
+  'active',
+  'inactive',
+  'closed',
+  'report',
+  'malfunction',
+  'issue',
+  'issues',
+  'feeding',
+  'treatment',
+  'daily',
+  'tracking',
+  'password',
+  'welcome',
+  'unauthorized',
+  'forbidden',
+  'select',
+  'choose',
+  'enter',
+  'click',
+  'please',
+  'today',
+  'date',
+  'time',
+]);
+
+function findForbiddenEnglishWords(text: string): string[] {
+  // Ignore URLs, email addresses, file paths, and placeholders like name@example.com
+  const cleaned = text
+    .replace(/https?:\/\/\S+/gi, ' ')
+    .replace(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/gi, ' ')
+    .replace(/src\/[a-z0-9_./-]+/gi, ' ')
+    .replace(/\/#\/[a-z0-9_/:.-]+/gi, ' ');
+
+  const words = cleaned.match(/[A-Za-z]{2,}/g) ?? [];
+  const offenders: string[] = [];
+  for (const w of words) {
+    const lower = w.toLowerCase();
+    if (ALLOWED_TECH_TOKENS.has(lower)) continue;
+    if (FORBIDDEN_ENGLISH_UI_WORDS.has(lower)) {
+      offenders.push(w);
+    }
+  }
+  return offenders;
+}
+
+describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 3, 6.4, 7)', () => {
+  it('configures index.html with lang="he", dir="rtl", and Hebrew page title', () => {
+    const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
+    expect(html).toMatch(/<html[^>]*lang=["']he["'][^>]*>/i);
+    expect(html).toMatch(/<html[^>]*dir=["']rtl["'][^>]*>/i);
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i);
+    expect(titleMatch, 'Missing <title> in index.html').toBeTruthy();
+    expect(titleMatch![1]).toMatch(/[\u0590-\u05FF]/);
+    expect(titleMatch![1]).not.toMatch(/Vite|React/i);
+  });
+
+  it('configures vite.config.ts with base: "./" for GitHub Pages static assets', () => {
+    const viteConfig = readFileSync(resolve(ROOT, 'vite.config.ts'), 'utf8');
+    expect(viteConfig).toMatch(/base:\s*['"]\.\/['"]/);
+  });
+
+  it('configures src/index.css with RTL direction and @media print rules', () => {
+    const css = readFileSync(resolve(SRC_DIR, 'index.css'), 'utf8');
+    expect(css).toMatch(/direction:\s*rtl/);
+    expect(css).toContain('@media print');
+  });
+
+  it('uses HashRouter (never BrowserRouter) and defines all 8 required Spec §7 routes', () => {
+    const appSource = readFileSync(resolve(SRC_DIR, 'App.tsx'), 'utf8');
+    expect(appSource).toContain('HashRouter');
+    expect(appSource).not.toContain('BrowserRouter');
+
+    const requiredRoutes = [
+      '/login',
+      '/aquariums',
+      '/aquariums/new',
+      '/aquariums/:id/edit',
+      '/aquariums/:id/qr',
+      '/aquariums/:id/history',
+      '/aquariums/:id',
+      '/daily',
+      '/admin',
+    ];
+    for (const route of requiredRoutes) {
+      expect(appSource, `Missing route ${route} in src/App.tsx`).toContain(route);
+    }
+  });
+
+  it('includes all 7 required RTL table columns, pending badge, and unscheduled malfunction banner in DailyTrackingPage', () => {
+    const dailySource = readFileSync(
+      resolve(SRC_DIR, 'pages/DailyTrackingPage.tsx'),
+      'utf8'
+    );
+    const badgesSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/Badges.tsx'),
+      'utf8'
+    );
+
+    const requiredHeaders = [
+      'זיהוי אקווריום',
+      'תיאור קצר',
+      'אחראי / קבוצה',
+      'פעולה נדרשת',
+      'מצב ביצוע',
+      'מבצע ושעה',
+      'תקלות והערות',
+    ];
+    for (const header of requiredHeaders) {
+      expect(dailySource, `Missing column header "${header}"`).toContain(header);
+    }
+
+    // Confirm exact RTL header order in DOM (1..7)
+    let prevIdx = -1;
+    for (const header of requiredHeaders) {
+      const idx = dailySource.indexOf(header);
+      expect(idx).toBeGreaterThan(prevIdx);
+      prevIdx = idx;
+    }
+
+    expect(dailySource).toContain('אקווריומים לא מתוכננים להיום עם תקלה פתוחה');
+    expect(dailySource).toContain('CareStatusBadge');
+    expect(badgesSource).toContain('ממתין לטיפול');
+    expect(badgesSource).toContain('בוצע');
+    expect(badgesSource).toContain('תקלה:');
+  });
+
+  it('implements Spec §§5, 6.2, 6.3, 6.5 UI requirements in AquariumDetailPage, PrintableQrPage, and AdminPortalPage', () => {
+    const detailSource = readFileSync(
+      resolve(SRC_DIR, 'pages/AquariumDetailPage.tsx'),
+      'utf8'
+    );
+    expect(detailSource).toContain('כבר בוצעה');
+    expect(detailSource).toContain('האקווריום סגור');
+    expect(detailSource).toContain('נסה שוב');
+    expect(detailSource).toContain('דיווח על תקלה');
+    expect(detailSource).toContain('סגירת אקווריום');
+
+    const qrSource = readFileSync(
+      resolve(SRC_DIR, 'pages/PrintableQrPage.tsx'),
+      'utf8'
+    );
+    expect(qrSource).toContain('QRCodeSVG');
+    expect(qrSource).toContain('window.print()');
+
+    const adminSource = readFileSync(
+      resolve(SRC_DIR, 'pages/admin/AdminPortalPage.tsx'),
+      'utf8'
+    );
+    expect(adminSource).toContain("role === 'admin'");
+    for (const tabLabel of [
+      'לוח בקרה למנהל',
+      'ניהול משתמשים והרשאות',
+      'ניהול אקווריומים וקבוצות',
+      'יומן פעילות, תקלות ותיקונים',
+      'הגדרות מערכת',
+      'ייצוא נתונים',
+    ]) {
+      expect(adminSource, `Missing Admin tab "${tabLabel}"`).toContain(tabLabel);
+    }
+
+    const bulkQrSource = readFileSync(
+      resolve(SRC_DIR, 'pages/admin/BulkQrPrintView.tsx'),
+      'utf8'
+    );
+    expect(bulkQrSource).toContain('QRCodeSVG');
+    expect(bulkQrSource).toContain('window.print()');
+  });
+
+  it('has ZERO hardcoded English UI labels, buttons, placeholders, aria-labels, or headers across all TSX files', () => {
+    const tsxFiles = walkFiles(SRC_DIR, ['.tsx']);
+    expect(tsxFiles.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+
+    for (const file of tsxFiles) {
+      const rel = relative(ROOT, file).replace(/\\/g, '/');
+      const content = readFileSync(file, 'utf8');
+
+      // Every page file must contain Hebrew UI text
+      if (rel.startsWith('src/pages/')) {
+        expect(content, `Page ${rel} must contain Hebrew text`).toMatch(/[\u0590-\u05FF]/);
+      }
+
+      // 1. Check UI string attributes: placeholder, aria-label, title, alt
+      const attrRegex = /\b(?:placeholder|aria-label|title|alt)=["']([^"']+)["']/g;
+      let match: RegExpExecArray | null;
+      while ((match = attrRegex.exec(content)) !== null) {
+        const value = match[1];
+        const offenders = findForbiddenEnglishWords(value);
+        if (offenders.length > 0) {
+          violations.push(`${rel}: attribute "${value}" contains English UI words: ${offenders.join(', ')}`);
+        }
+      }
+
+      // 2. Check literal JSX text segments between > and < (ignoring JSX expressions {...} and comments)
+      const stripped = content
+        .replace(/\/\*[\s\S]*?\*\//g, '')
+        .replace(/\/\/[^\n]*/g, '');
+      const jsxTextRegex = />([^<>{}]+)</g;
+      while ((match = jsxTextRegex.exec(stripped)) !== null) {
+        const segment = match[1].trim();
+        if (!segment) continue;
+        // Skip TypeScript generic arrows/comparisons (e.g. `> 0 && x <`) that look like code expressions
+        if (/[=;&|()?:]/.test(segment)) continue;
+        const offenders = findForbiddenEnglishWords(segment);
+        if (offenders.length > 0) {
+          violations.push(`${rel}: JSX text "${segment}" contains English UI words: ${offenders.join(', ')}`);
+        }
+      }
+    }
+
+    expect(violations, `Found English UI strings:\n${violations.join('\n')}`).toEqual([]);
+  });
+});

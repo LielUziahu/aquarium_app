@@ -1,0 +1,200 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+
+const ROOT = resolve(__dirname, '..');
+const rulesText = readFileSync(resolve(ROOT, 'firestore.rules'), 'utf8');
+const indexesJson = JSON.parse(
+  readFileSync(resolve(ROOT, 'firestore.indexes.json'), 'utf8')
+) as {
+  indexes: Array<{
+    collectionGroup: string;
+    fields: Array<{ fieldPath: string; order: string }>;
+  }>;
+};
+
+function stripComments(source: string): string {
+  return source.replace(/\/\/[^\n]*/g, '');
+}
+
+function extractBlock(source: string, header: string): string {
+  const start = source.indexOf(header);
+  expect(start, `Missing block: ${header}`).toBeGreaterThan(-1);
+  let depth = 0;
+  let began = false;
+  for (let i = start + header.length; i < source.length; i += 1) {
+    const ch = source[i];
+    if (ch === '{') {
+      depth += 1;
+      began = true;
+    } else if (ch === '}') {
+      depth -= 1;
+      if (began && depth === 0) {
+        return source.slice(start, i + 1);
+      }
+    }
+  }
+  throw new Error(`Unclosed block for ${header}`);
+}
+
+describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', () => {
+  it('uses rules_version 2, enforces default deny-all, and protects bootstrap admin mevohaki@gmail.com with verified email', () => {
+    expect(rulesText).toMatch(/rules_version\s*=\s*'2'/);
+    expect(rulesText).toContain("authEmail() == 'mevohaki@gmail.com'");
+    expect(rulesText).toContain('request.auth.token.email_verified == true');
+    expect(rulesText).toContain('isBootstrapAdmin()');
+    expect(rulesText).toContain('preapproved_admins');
+    expect(rulesText).toContain('preapproved_teachers');
+
+    const denyBlock = extractBlock(rulesText, 'match /{document=**}');
+    expect(denyBlock).toMatch(/allow read, write:\s*if\s*false;/);
+  });
+
+  it('enforces users/{uid} strict schema, non-escalating self-provisioning, self-demote block, and mevohaki@gmail.com protection', () => {
+    const usersBlock = extractBlock(rulesText, 'match /users/{uid}');
+    const validUserFn = extractBlock(rulesText, 'function isValidUser(uid, data)');
+
+    expect(validUserFn).toContain('hasOnlyAllowedFields');
+    expect(validUserFn).toContain('hasRequiredFields');
+
+    // Self-create: strict owner match, lowercase authEmail, active, server timestamp, role check
+    expect(usersBlock).toContain('isOwner(uid)');
+    expect(usersBlock).toContain('isValidUser(uid, request.resource.data)');
+    expect(usersBlock).toContain('request.resource.data.email == authEmail()');
+    expect(usersBlock).toContain('request.resource.data.is_active == true');
+    expect(usersBlock).toContain('request.resource.data.created_at == request.time');
+    expect(usersBlock).toContain('canSelfAssignRole(request.resource.data.role)');
+
+    // Update: immutable uid/email/created_at; only admin updates role/is_active;
+    // mevohaki@gmail.com cannot be demoted/deactivated; admins cannot self-demote/self-deactivate;
+    // non-admins can only update own display_name.
+    expect(usersBlock).toContain("areImmutableFieldsUnchanged(['uid', 'email', 'created_at'])");
+    expect(usersBlock).toContain('isAdmin()');
+    expect(usersBlock).toContain("resource.data.email.lower() == 'mevohaki@gmail.com'");
+    expect(usersBlock).toContain("request.resource.data.role == 'admin'");
+    expect(usersBlock).toContain("affectedKeys().hasOnly(['display_name'])");
+    expect(usersBlock).toMatch(/allow delete:\s*if\s*false;/);
+  });
+
+  it('enforces aquariums/{aquariumId} RBAC across Admin, Teacher, Lead Student, Group Member, and Unassigned Student', () => {
+    const aqBlock = extractBlock(rulesText, 'match /aquariums/{aquariumId}');
+    const transitionFn = extractBlock(rulesText, 'function isValidAquariumStatusTransition()');
+
+    // Read respects admin/teacher, studentsCanViewAll, or membership
+    expect(aqBlock).toContain('isAdminOrTeacher()');
+    expect(aqBlock).toContain('studentsCanViewAll()');
+    expect(aqBlock).toContain('isAquariumMemberData(resource.data)');
+
+    // Create requires valid schema, active status, closed_at == null, server created_at, student creator is lead
+    expect(aqBlock).toContain('isValidAquarium(aquariumId, request.resource.data)');
+    expect(aqBlock).toContain("request.resource.data.status == 'active'");
+    expect(aqBlock).toContain('request.resource.data.closed_at == null');
+    expect(aqBlock).toContain('request.resource.data.created_at == request.time');
+    expect(aqBlock).toContain('request.resource.data.lead_student_id == request.auth.uid');
+
+    // Update enforces status transitions & closed_at server time, plus per-role policies
+    expect(aqBlock).toContain('isValidAquariumStatusTransition()');
+    expect(transitionFn).toContain("resource.data.status == 'active'");
+    expect(transitionFn).toContain("request.resource.data.status == 'closed'");
+    expect(transitionFn).toContain('request.resource.data.closed_at == request.time');
+    expect(transitionFn).toContain("request.resource.data.status == 'active'");
+
+    expect(aqBlock).toContain('isTeacher()');
+    expect(aqBlock).toContain('isAquariumLeadData(resource.data)');
+    expect(aqBlock).toContain('leadStudentCanRemoveMembers()');
+    expect(aqBlock).toContain(
+      'request.resource.data.member_ids.hasAll(resource.data.member_ids)'
+    );
+    expect(aqBlock).toContain('groupMembersCanEdit()');
+    expect(aqBlock).toContain('!isAquariumLeadData(resource.data)');
+    // Non-lead group member cannot touch status, closed_at, lead_student_id, or member_ids
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'status'/);
+
+    // Only Admin can delete aquariums
+    expect(aqBlock).toMatch(/allow delete:\s*if\s*isAdmin\(\);/);
+  });
+
+  it('enforces care_logs/{logId} active-aquarium member-only creation, deterministic ID safety, and admin-only audit edits/deletes', () => {
+    const careBlock = extractBlock(rulesText, 'match /care_logs/{logId}');
+    const activeAuthFn = extractBlock(
+      rulesText,
+      'function isActiveAquariumAuthorized(aquariumId)'
+    );
+    const idFn = extractBlock(rulesText, 'function isValidCareLogId(logId, data)');
+
+    // Allows tx.get on non-existent deterministic daily doc ID (resource == null) for double-feed protection
+    expect(careBlock).toContain('resource == null');
+    expect(careBlock).toContain('isAquariumMemberById(resource.data.aquarium_id)');
+
+    // Create enforces active aquarium, authorized member/teacher/admin, deterministic/valid ID,
+    // server timestamp, display name match, and no updated_at on create
+    expect(careBlock).toContain('isValidCareLog(logId, request.resource.data)');
+    expect(careBlock).toContain('isValidCareLogId(logId, request.resource.data)');
+    expect(idFn).toContain("data.aquarium_id + '__' + data.date_key");
+    expect(careBlock).toContain('request.resource.data.user_id == request.auth.uid');
+    expect(careBlock).toContain('request.resource.data.performed_at == request.time');
+    expect(careBlock).toContain('request.resource.data.updated_by_admin_id == null');
+    expect(careBlock).toContain("!('updated_at' in request.resource.data)");
+    expect(careBlock).toContain(
+      'isActiveAquariumAuthorized(request.resource.data.aquarium_id)'
+    );
+
+    expect(activeAuthFn).toContain("status == 'active'");
+    expect(activeAuthFn).toContain('isAdminOrTeacher()');
+    expect(activeAuthFn).toContain('isAquariumMemberData(');
+
+    // Only Admin can edit (stamping updated_by_admin_id + updated_at) or delete care logs
+    expect(careBlock).toMatch(/allow update:\s*if\s*isAdmin\(\)/);
+    expect(careBlock).toContain('request.resource.data.updated_by_admin_id == request.auth.uid');
+    expect(careBlock).toContain('request.resource.data.updated_at == request.time');
+    expect(careBlock).toMatch(/allow delete:\s*if\s*isAdmin\(\);/);
+  });
+
+  it('enforces independent issue_reports/{issueId} creation and Teacher/Admin resolution', () => {
+    const issuesBlock = extractBlock(rulesText, 'match /issue_reports/{issueId}');
+    const validIssueFn = extractBlock(
+      rulesText,
+      'function isValidIssueReport(issueId, data)'
+    );
+
+    // Create completely decoupled from care_logs and schedule_days
+    expect(issuesBlock).toContain('isValidIssueReport(issueId, request.resource.data)');
+    expect(issuesBlock).toContain('request.resource.data.reported_by_user_id == request.auth.uid');
+    expect(issuesBlock).toContain('request.resource.data.reported_at == request.time');
+    expect(issuesBlock).toContain("request.resource.data.status == 'open'");
+    expect(issuesBlock).toContain(
+      'isActiveAquariumAuthorized(request.resource.data.aquarium_id)'
+    );
+    expect(stripComments(issuesBlock)).not.toContain('care_logs');
+
+    // Only Admin or Teacher can update status (open / in_progress / resolved) and resolution metadata
+    expect(issuesBlock).toMatch(/allow update:\s*if\s*isAdminOrTeacher\(\)/);
+    expect(validIssueFn).toContain("data.status in ['open', 'in_progress', 'resolved']");
+    expect(issuesBlock).toContain('request.resource.data.resolved_by_user_id == request.auth.uid');
+    expect(issuesBlock).toContain('request.resource.data.resolved_at == request.time');
+    expect(issuesBlock).toMatch(/allow delete:\s*if\s*isAdmin\(\);/);
+  });
+
+  it('protects system_settings/default as authenticated readable, admin-only validated writable, non-deletable', () => {
+    const settingsBlock = extractBlock(rulesText, 'match /system_settings/{docId}');
+    const validSettingsFn = extractBlock(rulesText, 'function isValidSystemSettings(data)');
+
+    expect(settingsBlock).toContain("allow read: if isAuthenticated() && docId == 'default';");
+    expect(settingsBlock).toContain('allow create, update: if isAdmin()');
+    expect(settingsBlock).toContain("docId == 'default'");
+    expect(settingsBlock).toContain('isValidSystemSettings(request.resource.data)');
+    expect(settingsBlock).toMatch(/allow delete:\s*if\s*false;/);
+    expect(validSettingsFn).toContain('isValidPreapprovedAdmins(data.preapproved_admins)');
+    expect(validSettingsFn).toContain('isValidPreapprovedTeachers(data.preapproved_teachers)');
+  });
+
+  it('defines composite Firestore indexes covering aquarium_id + date_key and ordering queries', () => {
+    const hasAqDate = indexesJson.indexes.some(
+      (idx) =>
+        idx.collectionGroup === 'care_logs' &&
+        idx.fields.map((f) => f.fieldPath).join(',') === 'aquarium_id,date_key'
+    );
+    expect(hasAqDate).toBe(true);
+    expect(indexesJson.indexes.length).toBeGreaterThanOrEqual(4);
+  });
+});

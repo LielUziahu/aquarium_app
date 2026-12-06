@@ -1,0 +1,55 @@
+import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
+import {
+  getAuth,
+  setPersistence,
+  browserLocalPersistence,
+  GoogleAuthProvider,
+  type Auth,
+} from 'firebase/auth';
+import { getFirestore, type Firestore } from 'firebase/firestore';
+import { firebaseConfig, isFirebaseConfigured } from '../firebaseConfig';
+
+export { firebaseConfig, isFirebaseConfigured };
+
+export const FIREBASE_NOT_CONFIGURED_ERROR_HE =
+  'חיבור Firebase עדיין לא הוגדר. יש להזין את פרטי פרויקט Firebase של mevohaki@gmail.com בקובץ src/firebaseConfig.ts.';
+
+let appInstance: FirebaseApp | null = null;
+let authInstance: Auth | null = null;
+let dbInstance: Firestore | null = null;
+let googleProviderInstance: GoogleAuthProvider | null = null;
+
+if (isFirebaseConfigured()) {
+  appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
+  authInstance = getAuth(appInstance);
+  dbInstance = getFirestore(appInstance);
+
+  // Persist login locally so students remain signed in across QR code scans on mobile.
+  void setPersistence(authInstance, browserLocalPersistence).catch(() => {
+    // Some restricted private browsing modes disallow local persistence; fallback silently.
+  });
+
+  googleProviderInstance = new GoogleAuthProvider();
+  googleProviderInstance.setCustomParameters({
+    prompt: 'select_account',
+  });
+}
+
+export const app = appInstance;
+export const auth = authInstance;
+export const db = dbInstance;
+export const googleProvider = googleProviderInstance;
+
+export function getDbOrThrow(): Firestore {
+  if (!dbInstance) {
+    throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
+  }
+  return dbInstance;
+}
+
+export function getAuthOrThrow(): Auth {
+  if (!authInstance) {
+    throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
+  }
+  return authInstance;
+}

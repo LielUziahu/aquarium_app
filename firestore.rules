@@ -1,0 +1,938 @@
+rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model — Aquaculture Track, Mevo'ot Yam (מגמת חקלאות ימית, מבואות ים)
+// =============================================================================
+//
+// Collection: users/{uid}
+// Document ID: Firebase Auth UID (string, 1..128 chars)
+// Fields (strict schema — 6 required fields, no extraneous keys):
+//   - uid: string (required, immutable, == document ID, 1..128 chars)
+//   - display_name: string (required, trimmed non-empty, 1..120 chars)
+//   - email: string (required, immutable, valid email <= 254 chars; lowercase on create)
+//   - role: string (required, enum: 'admin' | 'teacher' | 'student')
+//   - is_active: bool (required; true on self-create; only admins may toggle)
+//   - created_at: timestamp (required, immutable, == request.time on create)
+// Note on directory reads:
+//   - Unauthenticated users cannot read any user document.
+//   - Deactivated users may only `get` their own users/{uid} doc so the UI can
+//     display the Hebrew deactivated-account notice.
+//   - Active users may read/list users so students creating aquariums can select
+//     group members and resolve member names (matches usersService.ts).
+//     Future hardening: split non-PII public profile fields into users_public/{uid}
+//     so student directory queries do not expose classmates' email addresses.
+//
+// Collection: aquariums/{aquariumId}
+// Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
+// Fields (strict schema — 12 required fields, no extraneous keys):
+//   - id: string (required, immutable, == aquariumId, 1..128 chars)
+//   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
+//   - description: string (required, 0..1000 chars)
+//   - purpose: string (required, 0..100 chars)
+//   - contents: string (required, 0..1500 chars)
+//   - lead_student_id: string (required, 1..128 chars, must be in member_ids; immutable for students)
+//   - member_ids: list<string> (required, 1..30 valid UIDs, must contain lead_student_id)
+//   - schedule_days: list<int> (required, 0..7 items, elements strictly in [0,1,2,3,4,5,6])
+//   - action_type: string (required, trimmed non-empty, 1..100 chars)
+//   - status: string (required, enum: 'active' | 'closed'; 'active' on create)
+//   - created_at: timestamp (required, immutable, == request.time on create)
+//   - closed_at: timestamp | null (required; null when active, == request.time when closing)
+//
+// Collection: care_logs/{logId}
+// Document ID: `${aquarium_id}__${date_key}` (primary daily idempotent log),
+//              `${aquarium_id}__${date_key}__${idempotencyKey}` (additional log),
+//              or 20-char Firestore auto-ID (additional log)
+// Fields (strict schema — 9 required + 1 optional field `updated_at` on admin edit):
+//   - id: string (required, immutable, == logId, 1..160 chars)
+//   - aquarium_id: string (required, immutable, 1..128 chars, must reference active aquarium on create)
+//   - user_id: string (required, immutable, == request.auth.uid on create)
+//   - user_display_name: string (required, immutable, 1..120 chars, matches users/{uid}.display_name on create)
+//   - action_type: string (required, trimmed non-empty, 1..100 chars)
+//   - date_key: string (required, 'YYYY-MM-DD' in Asia/Jerusalem timezone)
+//   - performed_at: timestamp (required, immutable, == request.time on create)
+//   - note: string | null (required, null or <= 1000 chars)
+//   - updated_by_admin_id: string | null (required; null on create, == request.auth.uid on admin update)
+//   - updated_at: timestamp (absent on create; required == request.time on admin update)
+//
+// Collection: issue_reports/{issueId}
+// Document ID: Firestore auto-ID (1..128 chars)
+// Fields (strict schema — 10 required fields, no extraneous keys):
+//   - id: string (required, immutable, == issueId, 1..128 chars)
+//   - aquarium_id: string (required, immutable, 1..128 chars, must reference active aquarium on create)
+//   - reported_by_user_id: string (required, immutable, == request.auth.uid on create)
+//   - reported_by_name: string (required, immutable, 1..120 chars, matches users/{uid}.display_name on create)
+//   - description: string (required, immutable, trimmed non-empty, 1..2000 chars)
+//   - reported_at: timestamp (required, immutable, == request.time on create)
+//   - status: string (required, enum: 'open' | 'in_progress' | 'resolved'; 'open' on create)
+//   - resolved_by_user_id: string | null (required; null unless resolved; == request.auth.uid when resolving)
+//   - resolved_at: timestamp | null (required; null unless resolved; == request.time when resolving)
+//   - resolution_note: string | null (required; null on create; null or <= 2000 chars on update)
+// Note: Completely decoupled from care_logs and schedule_days.
+//
+// Collection: system_settings/default
+// Document ID: strictly 'default'
+// Fields (strict schema — 9 required fields, no extraneous keys):
+//   - students_view_all_aquariums: bool (required)
+//   - group_members_can_edit_aquarium: bool (required)
+//   - lead_student_can_remove_members: bool (required)
+//   - enable_daily_reminder_1300: bool (required)
+//   - preapproved_admins: list<string> (required, 1..15 lowercase emails, must include 'mevohaki@gmail.com')
+//   - preapproved_teachers: list<string> (required, 0..25 lowercase emails, excludes 'mevohaki@gmail.com')
+//   - purposes: list<string> (required, 1..15 non-empty strings <= 80 chars)
+//   - action_types: list<string> (required, 1..15 non-empty strings <= 80 chars)
+//   - malfunction_presets: list<string> (required, 0..20 non-empty strings <= 120 chars)
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Standard Security & Validation Helpers
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data)
+        || request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.trim().size() > 0 && val.size() <= maxLen;
+    }
+
+    function isBoundedString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNullableBoundedString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidUid(val) {
+      return val is string && val.trim().size() > 0 && val.size() <= 128;
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 254
+        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function isValidLowerEmail(email) {
+      return isValidEmail(email) && email == email.lower();
+    }
+
+    function isValidDateKey(dateStr) {
+      return dateStr is string
+        && dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
+    }
+
+    // =========================================================================
+    // Deep Array Inspection Helpers (CEL-safe, bounded, non-recursive)
+    // =========================================================================
+
+    function isValidUidAt(arr, i) {
+      return arr.size() <= i || isValidUid(arr[i]);
+    }
+
+    function isValidUidRange5(arr, start) {
+      return isValidUidAt(arr, start)
+        && isValidUidAt(arr, start + 1)
+        && isValidUidAt(arr, start + 2)
+        && isValidUidAt(arr, start + 3)
+        && isValidUidAt(arr, start + 4);
+    }
+
+    function isValidMemberIdList(arr) {
+      return arr is list
+        && arr.size() >= 1
+        && arr.size() <= 30
+        && isValidUidRange5(arr, 0)
+        && isValidUidRange5(arr, 5)
+        && isValidUidRange5(arr, 10)
+        && isValidUidRange5(arr, 15)
+        && isValidUidRange5(arr, 20)
+        && isValidUidRange5(arr, 25);
+    }
+
+    function isValidScheduleDays(arr) {
+      return arr is list
+        && arr.size() <= 7
+        && arr.hasOnly([0, 1, 2, 3, 4, 5, 6]);
+    }
+
+    function isValidEmailAt(arr, i) {
+      return arr.size() <= i || isValidLowerEmail(arr[i]);
+    }
+
+    function isValidEmailRange5(arr, start) {
+      return isValidEmailAt(arr, start)
+        && isValidEmailAt(arr, start + 1)
+        && isValidEmailAt(arr, start + 2)
+        && isValidEmailAt(arr, start + 3)
+        && isValidEmailAt(arr, start + 4);
+    }
+
+    function isValidPreapprovedAdmins(arr) {
+      return arr is list
+        && arr.size() >= 1
+        && arr.size() <= 15
+        && 'mevohaki@gmail.com' in arr
+        && isValidEmailRange5(arr, 0)
+        && isValidEmailRange5(arr, 5)
+        && isValidEmailRange5(arr, 10);
+    }
+
+    function isValidPreapprovedTeachers(arr) {
+      return arr is list
+        && arr.size() <= 25
+        && !('mevohaki@gmail.com' in arr)
+        && isValidEmailRange5(arr, 0)
+        && isValidEmailRange5(arr, 5)
+        && isValidEmailRange5(arr, 10)
+        && isValidEmailRange5(arr, 15)
+        && isValidEmailRange5(arr, 20);
+    }
+
+    function isValidPresetAt(arr, i, maxLen) {
+      return arr.size() <= i || isNonEmptyString(arr[i], maxLen);
+    }
+
+    function isValidPresetRange5(arr, start, maxLen) {
+      return isValidPresetAt(arr, start, maxLen)
+        && isValidPresetAt(arr, start + 1, maxLen)
+        && isValidPresetAt(arr, start + 2, maxLen)
+        && isValidPresetAt(arr, start + 3, maxLen)
+        && isValidPresetAt(arr, start + 4, maxLen);
+    }
+
+    function isValidPresetList15(arr, minSize, maxLen) {
+      return arr is list
+        && arr.size() >= minSize
+        && arr.size() <= 15
+        && isValidPresetRange5(arr, 0, maxLen)
+        && isValidPresetRange5(arr, 5, maxLen)
+        && isValidPresetRange5(arr, 10, maxLen);
+    }
+
+    function isValidPresetList20(arr, minSize, maxLen) {
+      return arr is list
+        && arr.size() >= minSize
+        && arr.size() <= 20
+        && isValidPresetRange5(arr, 0, maxLen)
+        && isValidPresetRange5(arr, 5, maxLen)
+        && isValidPresetRange5(arr, 10, maxLen)
+        && isValidPresetRange5(arr, 15, maxLen);
+    }
+
+    // =========================================================================
+    // Authentication & Bootstrap Super-Admin Helpers
+    // =========================================================================
+    // Google Sign-In always sets email_verified == true. Requiring email_verified
+    // for bootstrap and preapproved admin/teacher promotion blocks unverified
+    // Email/Password account-takeover attempts while still letting regular
+    // students register via Email/Password fallback as role == 'student'.
+
+    function isEmailVerified() {
+      return isAuthenticated()
+        && 'email_verified' in request.auth.token
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return isAuthenticated()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        ? request.auth.token.email.lower()
+        : '';
+    }
+
+    function isBootstrapAdmin() {
+      return isEmailVerified() && authEmail() == 'mevohaki@gmail.com';
+    }
+
+    // =========================================================================
+    // System Settings Helpers (system_settings/default)
+    // =========================================================================
+
+    function settingsPath() {
+      return /databases/$(database)/documents/system_settings/default;
+    }
+
+    function settingsExist() {
+      return exists(settingsPath());
+    }
+
+    function settingsData() {
+      return get(settingsPath()).data;
+    }
+
+    function studentsCanViewAll() {
+      return settingsExist()
+        && 'students_view_all_aquariums' in settingsData()
+        && settingsData().students_view_all_aquariums == true;
+    }
+
+    function groupMembersCanEdit() {
+      return settingsExist()
+        && 'group_members_can_edit_aquarium' in settingsData()
+        && settingsData().group_members_can_edit_aquarium == true;
+    }
+
+    function leadStudentCanRemoveMembers() {
+      // Defaults to true per specification Section 8
+      return !settingsExist()
+        || !('lead_student_can_remove_members' in settingsData())
+        || settingsData().lead_student_can_remove_members == true;
+    }
+
+    function isPreapprovedAdmin() {
+      return isEmailVerified()
+        && settingsExist()
+        && 'preapproved_admins' in settingsData()
+        && settingsData().preapproved_admins is list
+        && authEmail() in settingsData().preapproved_admins;
+    }
+
+    function isPreapprovedTeacher() {
+      return isEmailVerified()
+        && settingsExist()
+        && 'preapproved_teachers' in settingsData()
+        && settingsData().preapproved_teachers is list
+        && authEmail() in settingsData().preapproved_teachers;
+    }
+
+    // =========================================================================
+    // User & RBAC Helpers (users/{uid})
+    // =========================================================================
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function userExists() {
+      return isAuthenticated() && exists(userPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userPath(request.auth.uid)).data;
+    }
+
+    function isActiveUser() {
+      return userExists() && currentUserData().is_active == true;
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin()
+        || (isActiveUser() && currentUserData().role == 'admin');
+    }
+
+    function isTeacher() {
+      return isActiveUser() && currentUserData().role == 'teacher';
+    }
+
+    function isAdminOrTeacher() {
+      return isAdmin() || isTeacher();
+    }
+
+    function isValidRole(role) {
+      return role in ['admin', 'teacher', 'student'];
+    }
+
+    function canSelfAssignRole(role) {
+      return (role == 'student')
+        || (role == 'admin' && (isBootstrapAdmin() || isPreapprovedAdmin()))
+        || (role == 'teacher' && (isBootstrapAdmin() || isPreapprovedAdmin() || isPreapprovedTeacher()));
+    }
+
+    // =========================================================================
+    // Aquarium Membership & Access Helpers (aquariums/{aquariumId})
+    // =========================================================================
+
+    function aquariumPath(aquariumId) {
+      return /databases/$(database)/documents/aquariums/$(aquariumId);
+    }
+
+    function aquariumExists(aquariumId) {
+      return exists(aquariumPath(aquariumId));
+    }
+
+    function aquariumData(aquariumId) {
+      return get(aquariumPath(aquariumId)).data;
+    }
+
+    function isAquariumLeadData(data) {
+      return isAuthenticated() && data.lead_student_id == request.auth.uid;
+    }
+
+    function isAquariumMemberData(data) {
+      return isAuthenticated()
+        && (data.lead_student_id == request.auth.uid
+            || request.auth.uid in data.member_ids);
+    }
+
+    function isAquariumMemberById(aquariumId) {
+      return aquariumExists(aquariumId)
+        && isAquariumMemberData(aquariumData(aquariumId));
+    }
+
+    function isActiveAquariumAuthorized(aquariumId) {
+      return aquariumExists(aquariumId)
+        && aquariumData(aquariumId).status == 'active'
+        && (isAdminOrTeacher()
+            || isAquariumMemberData(aquariumData(aquariumId)));
+    }
+
+    // =========================================================================
+    // Domain Validators (Invoked in BOTH create and update rules)
+    // =========================================================================
+
+    function isValidUser(uid, data) {
+      return hasOnlyAllowedFields([
+          'uid',
+          'display_name',
+          'email',
+          'role',
+          'is_active',
+          'created_at'
+        ])
+        && hasRequiredFields([
+          'uid',
+          'display_name',
+          'email',
+          'role',
+          'is_active',
+          'created_at'
+        ])
+        && isValidUid(data.uid)
+        && data.uid == uid
+        && isNonEmptyString(data.display_name, 120)
+        && isValidEmail(data.email)
+        && isValidRole(data.role)
+        && data.is_active is bool
+        && data.created_at is timestamp;
+    }
+
+    function isValidAquarium(aquariumId, data) {
+      return hasOnlyAllowedFields([
+          'id',
+          'code_or_name',
+          'description',
+          'purpose',
+          'contents',
+          'lead_student_id',
+          'member_ids',
+          'schedule_days',
+          'action_type',
+          'status',
+          'created_at',
+          'closed_at'
+        ])
+        && hasRequiredFields([
+          'id',
+          'code_or_name',
+          'description',
+          'purpose',
+          'contents',
+          'lead_student_id',
+          'member_ids',
+          'schedule_days',
+          'action_type',
+          'status',
+          'created_at',
+          'closed_at'
+        ])
+        && isValidUid(data.id)
+        && data.id == aquariumId
+        && !data.id.matches('.*__.*')
+        && isNonEmptyString(data.code_or_name, 120)
+        && isBoundedString(data.description, 1000)
+        && isBoundedString(data.purpose, 100)
+        && isBoundedString(data.contents, 1500)
+        && isValidUid(data.lead_student_id)
+        && isValidMemberIdList(data.member_ids)
+        && data.lead_student_id in data.member_ids
+        && isValidScheduleDays(data.schedule_days)
+        && isNonEmptyString(data.action_type, 100)
+        && data.status in ['active', 'closed']
+        && data.created_at is timestamp
+        && (
+          (data.status == 'active' && data.closed_at == null)
+          || (data.status == 'closed' && data.closed_at is timestamp)
+        );
+    }
+
+    function isValidAquariumStatusTransition() {
+      return (
+        // Remains active
+        (resource.data.status == 'active'
+          && request.resource.data.status == 'active'
+          && request.resource.data.closed_at == null)
+        // Closing an active aquarium -> must stamp server time
+        || (resource.data.status == 'active'
+          && request.resource.data.status == 'closed'
+          && request.resource.data.closed_at == request.time)
+        // Editing a closed aquarium without reopening (Admin only) -> closed_at unchanged
+        || (resource.data.status == 'closed'
+          && request.resource.data.status == 'closed'
+          && request.resource.data.closed_at == resource.data.closed_at)
+        // Reopening a closed aquarium (Admin only) -> closed_at cleared
+        || (resource.data.status == 'closed'
+          && request.resource.data.status == 'active'
+          && request.resource.data.closed_at == null)
+      );
+    }
+
+    function isValidCareLog(logId, data) {
+      return hasOnlyAllowedFields([
+          'id',
+          'aquarium_id',
+          'user_id',
+          'user_display_name',
+          'action_type',
+          'date_key',
+          'performed_at',
+          'note',
+          'updated_by_admin_id',
+          'updated_at'
+        ])
+        && hasRequiredFields([
+          'id',
+          'aquarium_id',
+          'user_id',
+          'user_display_name',
+          'action_type',
+          'date_key',
+          'performed_at',
+          'note',
+          'updated_by_admin_id'
+        ])
+        && isNonEmptyString(data.id, 160)
+        && data.id == logId
+        && isValidUid(data.aquarium_id)
+        && isValidUid(data.user_id)
+        && isNonEmptyString(data.user_display_name, 120)
+        && isNonEmptyString(data.action_type, 100)
+        && isValidDateKey(data.date_key)
+        && data.performed_at is timestamp
+        && isNullableBoundedString(data.note, 1000)
+        && (data.updated_by_admin_id == null || isValidUid(data.updated_by_admin_id))
+        && (!('updated_at' in data) || data.updated_at == null || data.updated_at is timestamp);
+    }
+
+    // Prevents cross-aquarium deterministic ID squatting while permitting:
+    // 1. Primary daily log ID: `${aquarium_id}__${date_key}`
+    // 2. Additional idempotent log ID: `${aquarium_id}__${date_key}__${key}`
+    // 3. Additional auto-generated Firestore ID: 20 alphanumeric chars (never contains '__')
+    function isValidCareLogId(logId, data) {
+      return logId == data.aquarium_id + '__' + data.date_key
+        || (logId.split('__').size() == 3
+            && logId.split('__')[0] == data.aquarium_id
+            && logId.split('__')[1] == data.date_key
+            && logId.split('__')[2].size() > 0
+            && logId.split('__')[2].size() <= 64)
+        || logId.matches('^[A-Za-z0-9]{20}$');
+    }
+
+    function isValidIssueReport(issueId, data) {
+      return hasOnlyAllowedFields([
+          'id',
+          'aquarium_id',
+          'reported_by_user_id',
+          'reported_by_name',
+          'description',
+          'reported_at',
+          'status',
+          'resolved_by_user_id',
+          'resolved_at',
+          'resolution_note'
+        ])
+        && hasRequiredFields([
+          'id',
+          'aquarium_id',
+          'reported_by_user_id',
+          'reported_by_name',
+          'description',
+          'reported_at',
+          'status',
+          'resolved_by_user_id',
+          'resolved_at',
+          'resolution_note'
+        ])
+        && isValidUid(data.id)
+        && data.id == issueId
+        && isValidUid(data.aquarium_id)
+        && isValidUid(data.reported_by_user_id)
+        && isNonEmptyString(data.reported_by_name, 120)
+        && isNonEmptyString(data.description, 2000)
+        && data.reported_at is timestamp
+        && data.status in ['open', 'in_progress', 'resolved']
+        && isNullableBoundedString(data.resolution_note, 2000)
+        && (
+          (data.status == 'resolved'
+            && isValidUid(data.resolved_by_user_id)
+            && data.resolved_at is timestamp)
+          || (data.status in ['open', 'in_progress']
+            && data.resolved_by_user_id == null
+            && data.resolved_at == null)
+        );
+    }
+
+    function isValidSystemSettings(data) {
+      return hasOnlyAllowedFields([
+          'students_view_all_aquariums',
+          'group_members_can_edit_aquarium',
+          'lead_student_can_remove_members',
+          'enable_daily_reminder_1300',
+          'preapproved_admins',
+          'preapproved_teachers',
+          'purposes',
+          'action_types',
+          'malfunction_presets'
+        ])
+        && hasRequiredFields([
+          'students_view_all_aquariums',
+          'group_members_can_edit_aquarium',
+          'lead_student_can_remove_members',
+          'enable_daily_reminder_1300',
+          'preapproved_admins',
+          'preapproved_teachers',
+          'purposes',
+          'action_types',
+          'malfunction_presets'
+        ])
+        && data.students_view_all_aquariums is bool
+        && data.group_members_can_edit_aquarium is bool
+        && data.lead_student_can_remove_members is bool
+        && data.enable_daily_reminder_1300 is bool
+        && isValidPreapprovedAdmins(data.preapproved_admins)
+        && isValidPreapprovedTeachers(data.preapproved_teachers)
+        && isValidPresetList15(data.purposes, 1, 80)
+        && isValidPresetList15(data.action_types, 1, 80)
+        && isValidPresetList20(data.malfunction_presets, 0, 120);
+    }
+
+    // =========================================================================
+    // Collection Rules: users/{uid}
+    // =========================================================================
+
+    match /users/{uid} {
+      // Users can always read their own profile (including deactivated accounts
+      // so the UI can render the deactivated-account screen).
+      // Active users (and bootstrap admin) can read/list users for group member
+      // selectors and member name resolution (usersService.ts).
+      allow get: if isAuthenticated()
+        && (isOwner(uid) || isActiveUser() || isBootstrapAdmin());
+
+      allow list: if isActiveUser() || isBootstrapAdmin();
+
+      // Self-provisioning on first sign-in only:
+      // - Must match authenticated UID and lowercase token email
+      // - Must start active (is_active == true) with server timestamp
+      // - Role restricted strictly to 'student' unless verified bootstrap admin
+      //   or verified email listed in preapproved_admins / preapproved_teachers
+      allow create: if isOwner(uid)
+        && uidUnchanged()
+        && isValidUser(uid, request.resource.data)
+        && request.resource.data.email == authEmail()
+        && request.resource.data.is_active == true
+        && request.resource.data.created_at == request.time
+        && canSelfAssignRole(request.resource.data.role);
+
+      // Update rules:
+      // 1. Active Admins may update role, is_active, or display_name — while
+      //    protecting mevohaki@gmail.com from demotion/deactivation and blocking
+      //    admins from demoting or deactivating themselves.
+      // 2. Active non-admin users may update ONLY their own display_name.
+      allow update: if isValidUser(uid, request.resource.data)
+        && uidNotModified()
+        && areImmutableFieldsUnchanged(['uid', 'email', 'created_at'])
+        && (
+          (
+            isAdmin()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'role',
+              'is_active',
+              'display_name'
+            ])
+            && (
+              !(resource.data.email is string
+                && resource.data.email.lower() == 'mevohaki@gmail.com')
+              || (request.resource.data.role == 'admin'
+                  && request.resource.data.is_active == true)
+            )
+            && !(isOwner(uid)
+                 && (request.resource.data.role != 'admin'
+                     || request.resource.data.is_active != true))
+          )
+          || (
+            isActiveUser()
+            && isOwner(uid)
+            && isDocOwner()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['display_name'])
+            && request.resource.data.role == resource.data.role
+            && request.resource.data.is_active == resource.data.is_active
+          )
+        );
+
+      // Preserve referential integrity with historical care_logs and issue_reports.
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection Rules: aquariums/{aquariumId}
+    // =========================================================================
+
+    match /aquariums/{aquariumId} {
+      allow get: if isAdminOrTeacher()
+        || (isActiveUser() && (
+          resource == null
+          || studentsCanViewAll()
+          || isAquariumMemberData(resource.data)
+        ));
+
+      // Aligns with aquariumsService.ts:
+      // - Admin/Teacher or students_view_all_aquariums == true: unfiltered collection query
+      // - Restricted students: where('member_ids', 'array-contains', uid)
+      allow list: if isAdminOrTeacher()
+        || (isActiveUser() && (
+          studentsCanViewAll()
+          || isAquariumMemberData(resource.data)
+        ));
+
+      allow create: if isActiveUser()
+        && isValidAquarium(aquariumId, request.resource.data)
+        && request.resource.data.status == 'active'
+        && request.resource.data.closed_at == null
+        && request.resource.data.created_at == request.time
+        && (
+          isAdminOrTeacher()
+          || (
+            request.resource.data.lead_student_id == request.auth.uid
+            && request.auth.uid in request.resource.data.member_ids
+          )
+        );
+
+      allow update: if isValidAquarium(aquariumId, request.resource.data)
+        && areImmutableFieldsUnchanged(['id', 'created_at'])
+        && isValidAquariumStatusTransition()
+        && (
+          // 1. Admin: full override — edit active/closed, reassign members/lead, close, or reopen
+          isAdmin()
+
+          // 2. Teacher: edit details/members/lead/schedule and close any active aquarium (cannot reopen)
+          || (
+            isTeacher()
+            && resource.data.status == 'active'
+          )
+
+          // 3. Lead Student: edit own active aquarium, manage members (respecting removal policy),
+          //    and close it (cannot transfer lead_student_id or reopen)
+          || (
+            isActiveUser()
+            && resource.data.status == 'active'
+            && isAquariumLeadData(resource.data)
+            && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id'])
+            && (
+              leadStudentCanRemoveMembers()
+              || request.resource.data.member_ids.hasAll(resource.data.member_ids)
+            )
+          )
+
+          // 4. Non-lead Group Member: edit safe metadata/schedule ONLY when policy enables it;
+          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, or member_ids
+          || (
+            isActiveUser()
+            && resource.data.status == 'active'
+            && isAquariumMemberData(resource.data)
+            && !isAquariumLeadData(resource.data)
+            && groupMembersCanEdit()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'code_or_name',
+              'description',
+              'purpose',
+              'contents',
+              'schedule_days',
+              'action_type'
+            ])
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Collection Rules: care_logs/{logId}
+    // =========================================================================
+
+    match /care_logs/{logId} {
+      // resource == null allowed on get for active users so logCareAction's
+      // idempotent runTransaction tx.get(doc) works on first log of the day.
+      allow get: if isAdminOrTeacher()
+        || (isActiveUser() && (
+          resource == null
+          || studentsCanViewAll()
+          || isAquariumMemberById(resource.data.aquarium_id)
+        ));
+
+      // Aligns with careLogsService.ts queries:
+      // - Admin/Teacher or students_view_all_aquariums == true: date_key / global queries
+      // - Restricted students: where('aquarium_id', '==', id) or where('aquarium_id', 'in', chunk)
+      allow list: if isAdminOrTeacher()
+        || (isActiveUser() && (
+          studentsCanViewAll()
+          || isAquariumMemberById(resource.data.aquarium_id)
+        ));
+
+      // Admin, Teacher, or assigned group member can create care logs ONLY on active aquariums.
+      allow create: if isActiveUser()
+        && isValidCareLog(logId, request.resource.data)
+        && isValidCareLogId(logId, request.resource.data)
+        && request.resource.data.user_id == request.auth.uid
+        && request.resource.data.user_display_name == currentUserData().display_name
+        && request.resource.data.performed_at == request.time
+        && request.resource.data.updated_by_admin_id == null
+        && !('updated_at' in request.resource.data)
+        && isActiveAquariumAuthorized(request.resource.data.aquarium_id);
+
+      // Only Admin can correct erroneous care logs and must stamp audit fields.
+      allow update: if isAdmin()
+        && isValidCareLog(logId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'aquarium_id',
+          'user_id',
+          'user_display_name',
+          'performed_at'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'action_type',
+          'note',
+          'date_key',
+          'updated_by_admin_id',
+          'updated_at'
+        ])
+        && request.resource.data.updated_by_admin_id == request.auth.uid
+        && 'updated_at' in request.resource.data
+        && request.resource.data.updated_at == request.time;
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Collection Rules: issue_reports/{issueId}
+    // =========================================================================
+
+    match /issue_reports/{issueId} {
+      allow get: if isAdminOrTeacher()
+        || (isActiveUser() && (
+          resource == null
+          || studentsCanViewAll()
+          || isAquariumMemberById(resource.data.aquarium_id)
+        ));
+
+      allow list: if isAdminOrTeacher()
+        || (isActiveUser() && (
+          studentsCanViewAll()
+          || isAquariumMemberById(resource.data.aquarium_id)
+        ));
+
+      // Independent malfunction reporting: completely decoupled from care_logs
+      // and schedule_days; allowed for Admin, Teacher, or assigned group member
+      // on any active aquarium.
+      allow create: if isActiveUser()
+        && isValidIssueReport(issueId, request.resource.data)
+        && request.resource.data.reported_by_user_id == request.auth.uid
+        && request.resource.data.reported_by_name == currentUserData().display_name
+        && request.resource.data.reported_at == request.time
+        && request.resource.data.status == 'open'
+        && request.resource.data.resolved_by_user_id == null
+        && request.resource.data.resolved_at == null
+        && request.resource.data.resolution_note == null
+        && isActiveAquariumAuthorized(request.resource.data.aquarium_id);
+
+      // Only Admin and Teacher may update status and resolution metadata;
+      // original report metadata remains strictly immutable.
+      allow update: if isAdminOrTeacher()
+        && isValidIssueReport(issueId, request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'id',
+          'aquarium_id',
+          'reported_by_user_id',
+          'reported_by_name',
+          'description',
+          'reported_at'
+        ])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status',
+          'resolved_by_user_id',
+          'resolved_at',
+          'resolution_note'
+        ])
+        && (
+          (request.resource.data.status == 'resolved'
+            && request.resource.data.resolved_by_user_id == request.auth.uid
+            && request.resource.data.resolved_at == request.time)
+          || (request.resource.data.status in ['open', 'in_progress']
+            && request.resource.data.resolved_by_user_id == null
+            && request.resource.data.resolved_at == null)
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // =========================================================================
+    // Collection Rules: system_settings/default
+    // =========================================================================
+
+    match /system_settings/{docId} {
+      // Authenticated users read policy toggles, preset lists, and preapproved
+      // role bootstrap lists upon sign-in (AuthContext.tsx / settingsService.ts).
+      allow read: if isAuthenticated() && docId == 'default';
+
+      // Only Admins (including bootstrap admin mevohaki@gmail.com prior to or
+      // after profile provisioning) may create or update validated settings.
+      allow create, update: if isAdmin()
+        && docId == 'default'
+        && isValidSystemSettings(request.resource.data);
+
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // Default Deny-All Fallback
+    // =========================================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

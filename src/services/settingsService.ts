@@ -1,0 +1,217 @@
+import {
+  doc,
+  getDoc,
+  onSnapshot,
+  setDoc,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import { db, getDbOrThrow } from '../lib/firebase';
+import {
+  BOOTSTRAP_ADMIN_EMAIL,
+  DEFAULT_SYSTEM_SETTINGS,
+  type SystemSettings,
+} from '../types/models';
+import { AppServiceError, translateFirestoreError } from './errors';
+import { normalizeEmail, normalizeEmailList } from './permissions';
+
+export const SYSTEM_SETTINGS_COLLECTION = 'system_settings';
+export const SYSTEM_SETTINGS_DOC_ID = 'default';
+
+function normalizePresetList(values: string[] | undefined | null, fallback: string[]): string[] {
+  if (!Array.isArray(values)) return [...fallback];
+  const cleaned = Array.from(
+    new Set(
+      values
+        .map((item) => (typeof item === 'string' ? item.trim() : ''))
+        .filter((item) => item.length > 0)
+    )
+  );
+  return cleaned;
+}
+
+export function mergeWithDefaultSettings(
+  raw?: Partial<SystemSettings> | null
+): SystemSettings {
+  if (!raw) {
+    return {
+      ...DEFAULT_SYSTEM_SETTINGS,
+      preapproved_admins: [...DEFAULT_SYSTEM_SETTINGS.preapproved_admins],
+      preapproved_teachers: [...DEFAULT_SYSTEM_SETTINGS.preapproved_teachers],
+      purposes: [...DEFAULT_SYSTEM_SETTINGS.purposes],
+      action_types: [...DEFAULT_SYSTEM_SETTINGS.action_types],
+      malfunction_presets: [...DEFAULT_SYSTEM_SETTINGS.malfunction_presets],
+    };
+  }
+
+  const preapprovedAdmins = normalizeEmailList([
+    BOOTSTRAP_ADMIN_EMAIL,
+    ...(raw.preapproved_admins ?? DEFAULT_SYSTEM_SETTINGS.preapproved_admins),
+  ]);
+
+  const preapprovedTeachers = normalizeEmailList(
+    raw.preapproved_teachers ?? DEFAULT_SYSTEM_SETTINGS.preapproved_teachers
+  ).filter((email) => !preapprovedAdmins.includes(email));
+
+  return {
+    students_view_all_aquariums:
+      typeof raw.students_view_all_aquariums === 'boolean'
+        ? raw.students_view_all_aquariums
+        : DEFAULT_SYSTEM_SETTINGS.students_view_all_aquariums,
+    group_members_can_edit_aquarium:
+      typeof raw.group_members_can_edit_aquarium === 'boolean'
+        ? raw.group_members_can_edit_aquarium
+        : DEFAULT_SYSTEM_SETTINGS.group_members_can_edit_aquarium,
+    lead_student_can_remove_members:
+      typeof raw.lead_student_can_remove_members === 'boolean'
+        ? raw.lead_student_can_remove_members
+        : DEFAULT_SYSTEM_SETTINGS.lead_student_can_remove_members,
+    enable_daily_reminder_1300:
+      typeof raw.enable_daily_reminder_1300 === 'boolean'
+        ? raw.enable_daily_reminder_1300
+        : DEFAULT_SYSTEM_SETTINGS.enable_daily_reminder_1300,
+    preapproved_admins: preapprovedAdmins,
+    preapproved_teachers: preapprovedTeachers,
+    purposes: normalizePresetList(raw.purposes, DEFAULT_SYSTEM_SETTINGS.purposes),
+    action_types: normalizePresetList(raw.action_types, DEFAULT_SYSTEM_SETTINGS.action_types),
+    malfunction_presets: normalizePresetList(
+      raw.malfunction_presets,
+      DEFAULT_SYSTEM_SETTINGS.malfunction_presets
+    ),
+  };
+}
+
+export async function getSystemSettings(): Promise<SystemSettings> {
+  if (!db) return mergeWithDefaultSettings(null);
+  try {
+    const snap = await getDoc(
+      doc(db, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID)
+    );
+    if (!snap.exists()) {
+      return mergeWithDefaultSettings(null);
+    }
+    return mergeWithDefaultSettings(snap.data() as Partial<SystemSettings>);
+  } catch {
+    return mergeWithDefaultSettings(null);
+  }
+}
+
+export function subscribeSystemSettings(
+  onData: (settings: SystemSettings) => void,
+  onError?: (error: Error) => void
+): Unsubscribe {
+  if (!db) {
+    onData(mergeWithDefaultSettings(null));
+    return () => {};
+  }
+
+  const ref = doc(db, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID);
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(mergeWithDefaultSettings(null));
+      } else {
+        onData(mergeWithDefaultSettings(snap.data() as Partial<SystemSettings>));
+      }
+    },
+    (err) => {
+      onData(mergeWithDefaultSettings(null));
+      if (onError) {
+        onError(new Error(translateFirestoreError(err, 'שגיאה בטעינת הגדרות המערכת.')));
+      }
+    }
+  );
+}
+
+export async function ensureDefaultSystemSettings(): Promise<void> {
+  if (!db) return;
+  const ref = doc(db, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID);
+  const snap = await getDoc(ref);
+  if (!snap.exists()) {
+    await setDoc(ref, mergeWithDefaultSettings(null));
+  }
+}
+
+export async function updateSystemSettings(
+  updates: Partial<SystemSettings>
+): Promise<SystemSettings> {
+  const firestore = getDbOrThrow();
+  try {
+    const current = await getSystemSettings();
+    const merged = mergeWithDefaultSettings({
+      ...current,
+      ...updates,
+    });
+
+    if (merged.purposes.length === 0) {
+      throw new AppServiceError('יש להשאיר לפחות ייעוד אקווריום אחד ברשימה.', 'validation-error');
+    }
+    if (merged.action_types.length === 0) {
+      throw new AppServiceError('יש להשאיר לפחות סוג פעולה אחד ברשימה.', 'validation-error');
+    }
+
+    await setDoc(
+      doc(firestore, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID),
+      merged,
+      { merge: true }
+    );
+    return merged;
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בשמירת הגדרות המערכת.')
+    );
+  }
+}
+
+export async function addPreapprovedEmail(
+  list: 'preapproved_admins' | 'preapproved_teachers',
+  email: string
+): Promise<SystemSettings> {
+  const normalized = normalizeEmail(email);
+  if (!normalized || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) {
+    throw new AppServiceError('יש להזין כתובת דוא״ל תקינה.', 'validation-error');
+  }
+
+  const current = await getSystemSettings();
+  if (list === 'preapproved_admins') {
+    const preapproved_admins = normalizeEmailList([
+      ...current.preapproved_admins,
+      normalized,
+    ]);
+    const preapproved_teachers = current.preapproved_teachers.filter(
+      (e) => e !== normalized
+    );
+    return updateSystemSettings({ preapproved_admins, preapproved_teachers });
+  }
+
+  if (normalized === BOOTSTRAP_ADMIN_EMAIL) {
+    throw new AppServiceError(
+      'כתובת מנהל העל קבועה ברשימת מנהלי המערכת ולא ניתן להעביר אותה לרשימת מורים.',
+      'validation-error'
+    );
+  }
+
+  const preapproved_teachers = normalizeEmailList([
+    ...current.preapproved_teachers,
+    normalized,
+  ]);
+  const preapproved_admins = current.preapproved_admins.filter((e) => e !== normalized);
+  return updateSystemSettings({ preapproved_admins, preapproved_teachers });
+}
+
+export async function removePreapprovedEmail(
+  list: 'preapproved_admins' | 'preapproved_teachers',
+  email: string
+): Promise<SystemSettings> {
+  const normalized = normalizeEmail(email);
+  if (list === 'preapproved_admins' && normalized === BOOTSTRAP_ADMIN_EMAIL) {
+    throw new AppServiceError(
+      `לא ניתן להסיר את מנהל המערכת הראשי (${BOOTSTRAP_ADMIN_EMAIL}).`,
+      'validation-error'
+    );
+  }
+
+  const current = await getSystemSettings();
+  const nextList = current[list].filter((e) => e !== normalized);
+  return updateSystemSettings({ [list]: nextList });
+}
