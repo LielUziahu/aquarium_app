@@ -8,6 +8,7 @@ import {
   Mail,
   QrCode,
   ShieldAlert,
+  UserPlus,
 } from 'lucide-react';
 import schoolLogo from '../assets/logo_white.jpg';
 import { useAuth } from '../contexts/AuthContext';
@@ -60,11 +61,15 @@ export function LoginPage() {
 
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
+  const [showGoogleNameForm, setShowGoogleNameForm] = useState(false);
+  const [googleFirstName, setGoogleFirstName] = useState('');
+  const [googleLastName, setGoogleLastName] = useState('');
   const [showEmailForm, setShowEmailForm] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
+  const [regFirstName, setRegFirstName] = useState('');
+  const [regLastName, setRegLastName] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const pendingReturnPath = peekReturnPath();
@@ -83,9 +88,23 @@ export function LoginPage() {
   const handleGoogleSignIn = async () => {
     setLocalError(null);
     clearError();
+
+    const cleanFirst = googleFirstName.trim();
+    const cleanLast = googleLastName.trim();
+    if ((cleanFirst && !cleanLast) || (!cleanFirst && cleanLast)) {
+      setLocalError(
+        'יש להזין גם שם פרטי וגם שם משפחה, או להשאיר את שני השדות ריקים למשתמש קיים.'
+      );
+      return;
+    }
+
     setSubmitting(true);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle(
+        cleanFirst && cleanLast
+          ? { firstName: cleanFirst, lastName: cleanLast }
+          : undefined
+      );
     } catch {
       // Error is handled via AuthContext error state
     } finally {
@@ -103,15 +122,20 @@ export function LoginPage() {
       return;
     }
 
-    if (authMode === 'register' && !displayName.trim()) {
-      setLocalError('יש להזין שם מלא לצורך הרשמה.');
+    if (authMode === 'register' && (!regFirstName.trim() || !regLastName.trim())) {
+      setLocalError('יש להזין שם פרטי ושם משפחה לצורך הרשמה.');
       return;
     }
 
     setSubmitting(true);
     try {
       if (authMode === 'register') {
-        await registerWithEmail(email, password, displayName);
+        await registerWithEmail(
+          email,
+          password,
+          regFirstName.trim(),
+          regLastName.trim()
+        );
       } else {
         await signInWithEmail(email, password);
       }
@@ -244,6 +268,72 @@ export function LoginPage() {
             </div>
           )}
 
+          {/* Pre-Google First-Time Registration Name Section */}
+          <div className="mb-4 rounded-2xl border border-teal-100 bg-teal-50/50 p-3 text-right">
+            <button
+              type="button"
+              onClick={() => {
+                setShowGoogleNameForm((prev) => !prev);
+                setLocalError(null);
+              }}
+              aria-expanded={showGoogleNameForm}
+              className="flex w-full items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-xs font-bold text-teal-900 transition hover:text-teal-700"
+            >
+              <span className="inline-flex items-center gap-1.5">
+                <UserPlus className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+                נרשמים לראשונה? הזנת שם פרטי ושם משפחה
+              </span>
+              {showGoogleNameForm ? (
+                <ChevronUp className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+              ) : (
+                <ChevronDown className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
+              )}
+            </button>
+
+            {showGoogleNameForm && (
+              <div className="mt-3 space-y-3 border-t border-teal-100 pt-3">
+                <p className="text-xs leading-relaxed text-teal-900/80">
+                  הזנת השם כאן קובעת את שמכם המלא בעברית במערכת במקום שם חשבון הגוגל.
+                  משתמשים שכבר רשומים יכולים להשאיר ריק ולהתחבר ישירות.
+                </p>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="google-first-name" className="label-field text-xs">
+                      שם פרטי
+                    </label>
+                    <input
+                      id="google-first-name"
+                      type="text"
+                      maxLength={60}
+                      value={googleFirstName}
+                      onChange={(e) => setGoogleFirstName(e.target.value)}
+                      placeholder="הזינו שם פרטי"
+                      autoComplete="given-name"
+                      className="input-field py-2 text-sm"
+                      disabled={submitting || !isConfigured}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="google-last-name" className="label-field text-xs">
+                      שם משפחה
+                    </label>
+                    <input
+                      id="google-last-name"
+                      type="text"
+                      maxLength={60}
+                      value={googleLastName}
+                      onChange={(e) => setGoogleLastName(e.target.value)}
+                      placeholder="הזינו שם משפחה"
+                      autoComplete="family-name"
+                      className="input-field py-2 text-sm"
+                      disabled={submitting || !isConfigured}
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Primary 1-Tap Google Sign-In Button */}
           <button
             type="button"
@@ -317,20 +407,41 @@ export function LoginPage() {
                 </div>
 
                 {authMode === 'register' && (
-                  <div>
-                    <label htmlFor="login-name" className="label-field">
-                      שם מלא
-                    </label>
-                    <input
-                      id="login-name"
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="הזינו שם פרטי ושם משפחה"
-                      autoComplete="name"
-                      className="input-field"
-                      disabled={submitting || !isConfigured}
-                    />
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label htmlFor="register-first-name" className="label-field">
+                        שם פרטי <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        id="register-first-name"
+                        type="text"
+                        required
+                        maxLength={60}
+                        value={regFirstName}
+                        onChange={(e) => setRegFirstName(e.target.value)}
+                        placeholder="הזינו שם פרטי"
+                        autoComplete="given-name"
+                        className="input-field"
+                        disabled={submitting || !isConfigured}
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="register-last-name" className="label-field">
+                        שם משפחה <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        id="register-last-name"
+                        type="text"
+                        required
+                        maxLength={60}
+                        value={regLastName}
+                        onChange={(e) => setRegLastName(e.target.value)}
+                        placeholder="הזינו שם משפחה"
+                        autoComplete="family-name"
+                        className="input-field"
+                        disabled={submitting || !isConfigured}
+                      />
+                    </div>
                   </div>
                 )}
 

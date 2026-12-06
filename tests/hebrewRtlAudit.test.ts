@@ -269,6 +269,24 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     );
     expect(bulkQrSource).toContain('QRCodeSVG');
     expect(bulkQrSource).toContain('window.print()');
+
+    // First & last name registration, profile completion, and name update flows
+    const loginSource = readFileSync(resolve(SRC_DIR, 'pages/LoginPage.tsx'), 'utf8');
+    expect(loginSource).toContain('שם פרטי');
+    expect(loginSource).toContain('שם משפחה');
+    expect(loginSource).toContain('נרשמים לראשונה? הזנת שם פרטי ושם משפחה');
+
+    const appSource = readFileSync(resolve(SRC_DIR, 'App.tsx'), 'utf8');
+    expect(appSource).toContain('השלמת פרטים להרשמה');
+    expect(appSource).toContain('needsProfileCompletion');
+
+    const layoutSource = readFileSync(
+      resolve(SRC_DIR, 'components/layout/AppLayout.tsx'),
+      'utf8'
+    );
+    expect(layoutSource).toContain('עדכון שם');
+    expect(layoutSource).toContain('שם פרטי');
+    expect(layoutSource).toContain('שם משפחה');
   });
 
   it('has ZERO hardcoded English UI labels, buttons, placeholders, aria-labels, or headers across all TSX files', () => {

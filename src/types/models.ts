@@ -32,6 +32,9 @@ export const ISSUE_STATUS_LABELS_HE: Record<IssueStatus, string> = {
 export interface User {
   uid: string;
   display_name: string;
+  first_name?: string;
+  last_name?: string;
+  profile_completed?: boolean;
   email: string;
   role: UserRole;
   is_active: boolean;

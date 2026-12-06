@@ -8,9 +8,12 @@ rules_version = '2';
 //
 // Collection: users/{uid}
 // Document ID: Firebase Auth UID (string, 1..128 chars)
-// Fields (strict schema — 6 required fields, no extraneous keys):
+// Fields (strict schema — 6 required + 3 optional fields, no extraneous keys):
 //   - uid: string (required, immutable, == document ID, 1..128 chars)
 //   - display_name: string (required, trimmed non-empty, 1..120 chars)
+//   - first_name: string (optional, 0..60 chars)
+//   - last_name: string (optional, 0..60 chars)
+//   - profile_completed: bool (optional)
 //   - email: string (required, immutable, valid email <= 254 chars; lowercase on create)
 //   - role: string (required, enum: 'admin' | 'teacher' | 'student')
 //   - is_active: bool (required; true on self-create; only admins may toggle)
@@ -421,6 +424,9 @@ service cloud.firestore {
       return hasOnlyAllowedFields([
           'uid',
           'display_name',
+          'first_name',
+          'last_name',
+          'profile_completed',
           'email',
           'role',
           'is_active',
@@ -437,6 +443,9 @@ service cloud.firestore {
         && isValidUid(data.uid)
         && data.uid == uid
         && isNonEmptyString(data.display_name, 120)
+        && (!('first_name' in data) || isBoundedString(data.first_name, 60))
+        && (!('last_name' in data) || isBoundedString(data.last_name, 60))
+        && (!('profile_completed' in data) || data.profile_completed is bool)
         && isValidEmail(data.email)
         && isValidRole(data.role)
         && data.is_active is bool
@@ -670,11 +679,14 @@ service cloud.firestore {
         && canSelfAssignRole(request.resource.data.role);
 
       // Update rules:
-      // 1. Active Admins may update role, is_active, or display_name — while
-      //    protecting all 3 bootstrap super-admins (mevohaki@gmail.com,
-      //    rafaely@gmail.com, liel245@gmail.com) from demotion/deactivation
-      //    and blocking admins from demoting or deactivating themselves.
-      // 2. Active non-admin users may update ONLY their own display_name.
+      // 1. Active Admins may update role, is_active, display_name, first_name,
+      //    last_name, or profile_completed — while protecting all 3 bootstrap
+      //    super-admins (mevohaki@gmail.com, rafaely@gmail.com, liel245@gmail.com)
+      //    from demotion/deactivation and blocking admins from demoting or
+      //    deactivating themselves.
+      // 2. Any active owner (Admin, Teacher, or Student) may update ONLY their
+      //    own display_name, first_name, last_name, or profile_completed
+      //    (keeping role, is_active, uid, email, and created_at unchanged).
       // 3. Active owners with a verified email matching their stored email may
       //    self-upgrade ONLY 'role' (keeping is_active and display_name
       //    unchanged) strictly when qualifying as bootstrap/preapproved admin
@@ -688,7 +700,10 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
               'role',
               'is_active',
-              'display_name'
+              'display_name',
+              'first_name',
+              'last_name',
+              'profile_completed'
             ])
             && (
               !(resource.data.email is string
@@ -708,7 +723,12 @@ service cloud.firestore {
             isActiveUser()
             && isOwner(uid)
             && isDocOwner()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['display_name'])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'display_name',
+              'first_name',
+              'last_name',
+              'profile_completed'
+            ])
             && request.resource.data.role == resource.data.role
             && request.resource.data.is_active == resource.data.is_active
           )

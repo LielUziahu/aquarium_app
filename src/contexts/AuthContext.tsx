@@ -52,6 +52,14 @@ import {
   getSystemSettings,
   subscribeSystemSettings,
 } from '../services/settingsService';
+import { updateUserFullName } from '../services/usersService';
+
+export interface PendingNameInput {
+  firstName: string;
+  lastName: string;
+}
+
+export const PENDING_REG_NAME_STORAGE_KEY = 'aquarium_pending_reg_name';
 
 export interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
@@ -65,18 +73,52 @@ export interface AuthContextValue {
   isTeacherOrAdmin: boolean;
   isStudent: boolean;
   isDeactivated: boolean;
-  signInWithGoogle: () => Promise<void>;
+  needsProfileCompletion: boolean;
+  signInWithGoogle: (nameInput?: PendingNameInput) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (
     email: string,
     password: string,
-    displayName: string
+    firstName: string,
+    lastName: string
   ) => Promise<void>;
+  completeProfileName: (firstName: string, lastName: string) => Promise<void>;
   signOut: () => Promise<void>;
   clearError: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
+
+function readPendingNameFromStorage(): PendingNameInput | null {
+  try {
+    const raw = window.sessionStorage.getItem(PENDING_REG_NAME_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PendingNameInput> | null;
+    const firstName =
+      typeof parsed?.firstName === 'string' ? parsed.firstName.trim() : '';
+    const lastName =
+      typeof parsed?.lastName === 'string' ? parsed.lastName.trim() : '';
+    if (!firstName || !lastName) return null;
+    return { firstName: firstName.slice(0, 60), lastName: lastName.slice(0, 60) };
+  } catch {
+    return null;
+  }
+}
+
+function writePendingNameToStorage(input: PendingNameInput | null): void {
+  try {
+    if (!input) {
+      window.sessionStorage.removeItem(PENDING_REG_NAME_STORAGE_KEY);
+    } else {
+      window.sessionStorage.setItem(
+        PENDING_REG_NAME_STORAGE_KEY,
+        JSON.stringify(input)
+      );
+    }
+  } catch {
+    // Ignore storage quota/privacy mode errors; ref still holds in-memory copy.
+  }
+}
 
 function mapUserDoc(uid: string, data: Record<string, unknown>): User {
   const role =
@@ -84,12 +126,26 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): User {
       ? data.role
       : 'student';
 
+  const firstName =
+    typeof data.first_name === 'string' && data.first_name.trim()
+      ? data.first_name.trim()
+      : undefined;
+  const lastName =
+    typeof data.last_name === 'string' && data.last_name.trim()
+      ? data.last_name.trim()
+      : undefined;
+  const profileCompleted =
+    typeof data.profile_completed === 'boolean' ? data.profile_completed : true;
+
   return {
     uid,
     display_name:
       typeof data.display_name === 'string' && data.display_name.trim()
         ? data.display_name
         : 'משתמש',
+    ...(firstName !== undefined ? { first_name: firstName } : {}),
+    ...(lastName !== undefined ? { last_name: lastName } : {}),
+    profile_completed: profileCompleted,
     email: typeof data.email === 'string' ? data.email : '',
     role,
     is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
@@ -107,72 +163,111 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState<boolean>(configured);
   const [error, setError] = useState<string | null>(null);
 
-  const pendingDisplayNameRef = useRef<string | null>(null);
+  const pendingNameRef = useRef<PendingNameInput | null>(null);
 
-  const ensureUserProfile = useCallback(async (fbUser: FirebaseUser): Promise<void> => {
-    if (!db) return;
-    const userRef = doc(db, 'users', fbUser.uid);
-    const existingSnap = await getDoc(userRef);
+  const setPendingRegistrationName = useCallback(
+    (input: PendingNameInput | null) => {
+      pendingNameRef.current = input;
+      writePendingNameToStorage(input);
+    },
+    []
+  );
 
-    if (existingSnap.exists()) {
-      const existing = mapUserDoc(
-        existingSnap.id,
-        existingSnap.data() as Record<string, unknown>
-      );
-      let effectiveRole = existing.role;
+  const consumePendingRegistrationName = useCallback((): PendingNameInput | null => {
+    const fromRef = pendingNameRef.current;
+    const resolved = fromRef ?? readPendingNameFromStorage();
+    pendingNameRef.current = null;
+    writePendingNameToStorage(null);
+    return resolved;
+  }, []);
 
-      if (fbUser.emailVerified && existing.is_active) {
-        const email = normalizeEmail(fbUser.email ?? existing.email);
-        const settings = await getSystemSettings();
-        const upgradedRole = resolveEffectiveUpgradeRole(
-          existing.role,
-          email,
-          settings
+  const ensureUserProfile = useCallback(
+    async (fbUser: FirebaseUser): Promise<void> => {
+      if (!db) return;
+      const userRef = doc(db, 'users', fbUser.uid);
+      const existingSnap = await getDoc(userRef);
+
+      if (existingSnap.exists()) {
+        // Clear any leftover pending registration name so it doesn't leak on shared devices.
+        setPendingRegistrationName(null);
+
+        const existing = mapUserDoc(
+          existingSnap.id,
+          existingSnap.data() as Record<string, unknown>
         );
-        if (upgradedRole !== existing.role) {
-          await updateDoc(userRef, { role: upgradedRole });
-          effectiveRole = upgradedRole;
+        let effectiveRole = existing.role;
+
+        if (fbUser.emailVerified && existing.is_active) {
+          const email = normalizeEmail(fbUser.email ?? existing.email);
+          const settings = await getSystemSettings();
+          const upgradedRole = resolveEffectiveUpgradeRole(
+            existing.role,
+            email,
+            settings
+          );
+          if (upgradedRole !== existing.role) {
+            await updateDoc(userRef, { role: upgradedRole });
+            effectiveRole = upgradedRole;
+          }
         }
+
+        if (effectiveRole === 'admin') {
+          void ensureDefaultSystemSettings().catch(() => {
+            // Non-fatal if settings already exist or offline
+          });
+        }
+        return;
       }
 
-      if (effectiveRole === 'admin') {
-        void ensureDefaultSystemSettings().catch(() => {
-          // Non-fatal if settings already exist or offline
+      const settings = await getSystemSettings();
+      const email = normalizeEmail(fbUser.email ?? '');
+      // Match firestore.rules: only verified emails (e.g. Google Sign-In) auto-elevate
+      // to admin/teacher; unverified Email/Password signups start safely as 'student'.
+      const initialRole = fbUser.emailVerified
+        ? resolveInitialUserRole(email, settings)
+        : 'student';
+
+      const pendingName = consumePendingRegistrationName();
+      if (pendingName) {
+        const fullName = `${pendingName.firstName} ${pendingName.lastName}`.slice(
+          0,
+          120
+        );
+        await setDoc(userRef, {
+          uid: fbUser.uid,
+          display_name: fullName,
+          first_name: pendingName.firstName,
+          last_name: pendingName.lastName,
+          profile_completed: true,
+          email,
+          role: initialRole,
+          is_active: true,
+          created_at: serverTimestamp(),
+        });
+      } else {
+        const fallbackName = email ? email.split('@')[0] : 'משתמש';
+        const displayName = (fbUser.displayName || fallbackName)
+          .trim()
+          .slice(0, 120);
+        await setDoc(userRef, {
+          uid: fbUser.uid,
+          display_name: displayName || 'משתמש',
+          profile_completed: false,
+          email,
+          role: initialRole,
+          is_active: true,
+          created_at: serverTimestamp(),
         });
       }
-      return;
-    }
 
-    const settings = await getSystemSettings();
-    const email = normalizeEmail(fbUser.email ?? '');
-    // Match firestore.rules: only verified emails (e.g. Google Sign-In) auto-elevate
-    // to admin/teacher; unverified Email/Password signups start safely as 'student'.
-    const initialRole = fbUser.emailVerified
-      ? resolveInitialUserRole(email, settings)
-      : 'student';
-    const fallbackName = email ? email.split('@')[0] : 'משתמש';
-    const displayName = (
-      pendingDisplayNameRef.current ||
-      fbUser.displayName ||
-      fallbackName
-    ).trim();
-    pendingDisplayNameRef.current = null;
-
-    await setDoc(userRef, {
-      uid: fbUser.uid,
-      display_name: displayName || 'משתמש',
-      email,
-      role: initialRole,
-      is_active: true,
-      created_at: serverTimestamp(),
-    });
-
-    if (initialRole === 'admin') {
-      void ensureDefaultSystemSettings().catch(() => {
-        // Ignore if already initialized
-      });
-    }
-  }, []);
+      if (initialRole === 'admin') {
+        void ensureDefaultSystemSettings().catch(() => {
+          // Ignore if already initialized
+        });
+      }
+    },
+    [consumePendingRegistrationName, setPendingRegistrationName]
+  );
 
   useEffect(() => {
     if (!configured || !auth || !db) {
@@ -269,34 +364,69 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [configured, ensureUserProfile]);
 
-  const signInWithGoogle = useCallback(async () => {
-    if (!configured || !auth || !googleProvider) {
-      setError(FIREBASE_NOT_CONFIGURED_ERROR_HE);
-      throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
-    }
-
-    setError(null);
-    try {
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code?: unknown }).code)
-          : '';
-
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        await signInWithRedirect(auth, googleProvider);
-        return;
+  const signInWithGoogle = useCallback(
+    async (nameInput?: PendingNameInput) => {
+      if (!configured || !auth || !googleProvider) {
+        setError(FIREBASE_NOT_CONFIGURED_ERROR_HE);
+        throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
       }
 
-      const hebrewMsg = translateAuthError(err);
-      setError(hebrewMsg);
-      throw new Error(hebrewMsg);
-    }
-  }, [configured]);
+      setError(null);
+
+      if (nameInput) {
+        const cleanFirst = nameInput.firstName.trim();
+        const cleanLast = nameInput.lastName.trim();
+        if ((cleanFirst && !cleanLast) || (!cleanFirst && cleanLast)) {
+          const msg = 'יש להזין גם שם פרטי וגם שם משפחה.';
+          setError(msg);
+          throw new Error(msg);
+        }
+        if (cleanFirst && cleanLast) {
+          if (
+            cleanFirst.length > 60 ||
+            cleanLast.length > 60 ||
+            cleanFirst.length + cleanLast.length + 1 > 120
+          ) {
+            const msg =
+              'השם הפרטי ושם המשפחה ארוכים מדי (עד 60 תווים לכל שדה ו-120 תווים יחד).';
+            setError(msg);
+            throw new Error(msg);
+          }
+          setPendingRegistrationName({
+            firstName: cleanFirst,
+            lastName: cleanLast,
+          });
+        } else {
+          setPendingRegistrationName(null);
+        }
+      } else {
+        setPendingRegistrationName(null);
+      }
+
+      try {
+        await signInWithPopup(auth, googleProvider);
+      } catch (err) {
+        const code =
+          typeof err === 'object' && err !== null && 'code' in err
+            ? String((err as { code?: unknown }).code)
+            : '';
+
+        if (
+          code === 'auth/popup-blocked' ||
+          code === 'auth/operation-not-supported-in-this-environment'
+        ) {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        }
+
+        setPendingRegistrationName(null);
+        const hebrewMsg = translateAuthError(err);
+        setError(hebrewMsg);
+        throw new Error(hebrewMsg);
+      }
+    },
+    [configured, setPendingRegistrationName]
+  );
 
   const signInWithEmail = useCallback(
     async (email: string, password: string) => {
@@ -306,6 +436,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       setError(null);
+      setPendingRegistrationName(null);
       try {
         await signInWithEmailAndPassword(auth, email.trim(), password);
       } catch (err) {
@@ -314,41 +445,88 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(hebrewMsg);
       }
     },
-    [configured]
+    [configured, setPendingRegistrationName]
   );
 
   const registerWithEmail = useCallback(
-    async (email: string, password: string, displayName: string) => {
+    async (
+      email: string,
+      password: string,
+      firstName: string,
+      lastName: string
+    ) => {
       if (!configured || !auth) {
         setError(FIREBASE_NOT_CONFIGURED_ERROR_HE);
         throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
       }
 
-      const cleanName = displayName.trim();
-      if (!cleanName) {
-        const msg = 'יש להזין שם מלא.';
+      const cleanFirst = firstName.trim();
+      const cleanLast = lastName.trim();
+      if (!cleanFirst || !cleanLast) {
+        const msg = 'יש להזין שם פרטי ושם משפחה.';
+        setError(msg);
+        throw new Error(msg);
+      }
+      if (
+        cleanFirst.length > 60 ||
+        cleanLast.length > 60 ||
+        cleanFirst.length + cleanLast.length + 1 > 120
+      ) {
+        const msg =
+          'השם הפרטי ושם המשפחה ארוכים מדי (עד 60 תווים לכל שדה ו-120 תווים יחד).';
         setError(msg);
         throw new Error(msg);
       }
 
+      const displayName = `${cleanFirst} ${cleanLast}`;
       setError(null);
-      pendingDisplayNameRef.current = cleanName;
+      setPendingRegistrationName({ firstName: cleanFirst, lastName: cleanLast });
       try {
         const credential = await createUserWithEmailAndPassword(
           auth,
           email.trim(),
           password
         );
-        await updateProfile(credential.user, { displayName: cleanName });
+        await updateProfile(credential.user, { displayName });
         await ensureUserProfile(credential.user);
       } catch (err) {
-        pendingDisplayNameRef.current = null;
+        setPendingRegistrationName(null);
         const hebrewMsg = translateAuthError(err);
         setError(hebrewMsg);
         throw new Error(hebrewMsg);
       }
     },
-    [configured, ensureUserProfile]
+    [configured, ensureUserProfile, setPendingRegistrationName]
+  );
+
+  const completeProfileName = useCallback(
+    async (firstName: string, lastName: string) => {
+      const targetUid = auth?.currentUser?.uid ?? firebaseUser?.uid;
+      if (!targetUid) {
+        const msg = 'יש להתחבר למערכת כדי לעדכן את פרטי השם.';
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      const cleanFirst = firstName.trim();
+      const cleanLast = lastName.trim();
+      if (!cleanFirst || !cleanLast) {
+        const msg = 'יש להזין שם פרטי ושם משפחה.';
+        setError(msg);
+        throw new Error(msg);
+      }
+
+      setError(null);
+      await updateUserFullName(targetUid, cleanFirst, cleanLast);
+      if (auth?.currentUser) {
+        void updateProfile(auth.currentUser, {
+          displayName: `${cleanFirst} ${cleanLast}`,
+        }).catch(() => {
+          // Best-effort sync to Firebase Auth profile
+        });
+      }
+    },
+    [firebaseUser]
   );
 
   const signOut = useCallback(async () => {
@@ -375,6 +553,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const isTeacher = active && userProfile?.role === 'teacher';
     const isStudent = active && userProfile?.role === 'student';
     const isDeactivated = Boolean(userProfile && !userProfile.is_active);
+    const needsProfileCompletion = Boolean(
+      userProfile && userProfile.is_active && userProfile.profile_completed === false
+    );
 
     return {
       firebaseUser,
@@ -388,9 +569,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isTeacherOrAdmin: isAdmin || isTeacher,
       isStudent,
       isDeactivated,
+      needsProfileCompletion,
       signInWithGoogle,
       signInWithEmail,
       registerWithEmail,
+      completeProfileName,
       signOut,
       clearError,
     };
@@ -404,6 +587,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
+    completeProfileName,
     signOut,
     clearError,
   ]);

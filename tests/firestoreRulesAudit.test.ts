@@ -61,6 +61,9 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
 
     expect(validUserFn).toContain('hasOnlyAllowedFields');
     expect(validUserFn).toContain('hasRequiredFields');
+    expect(validUserFn).toContain("'first_name'");
+    expect(validUserFn).toContain("'last_name'");
+    expect(validUserFn).toContain("'profile_completed'");
 
     // Self-create: strict owner match, lowercase authEmail, active, server timestamp, role check
     expect(usersBlock).toContain('isOwner(uid)');
@@ -72,14 +75,16 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
 
     // Update: immutable uid/email/created_at; only admin updates role/is_active;
     // all 3 bootstrap super-admins cannot be demoted/deactivated; admins cannot self-demote/self-deactivate;
-    // non-admins can only update own display_name OR self-upgrade role strictly when verified & qualifying.
+    // active owners can update own name/profile_completed OR self-upgrade role strictly when verified & qualifying.
     expect(usersBlock).toContain("areImmutableFieldsUnchanged(['uid', 'email', 'created_at'])");
     expect(usersBlock).toContain('isAdmin()');
     expect(usersBlock).toContain("'mevohaki@gmail.com'");
     expect(usersBlock).toContain("'rafaely@gmail.com'");
     expect(usersBlock).toContain("'liel245@gmail.com'");
     expect(usersBlock).toContain("request.resource.data.role == 'admin'");
-    expect(usersBlock).toContain("affectedKeys().hasOnly(['display_name'])");
+    expect(usersBlock).toMatch(
+      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed'\s*\]\)/
+    );
     expect(usersBlock).toContain("affectedKeys().hasOnly(['role'])");
     expect(usersBlock).toContain('isBootstrapAdmin() || isPreapprovedAdmin()');
     expect(usersBlock).toContain('isPreapprovedTeacher()');

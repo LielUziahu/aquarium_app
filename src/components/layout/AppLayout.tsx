@@ -5,24 +5,77 @@ import {
   Fish,
   LogOut,
   Menu,
+  Pencil,
   Plus,
   Shield,
   X,
 } from 'lucide-react';
 import schoolLogo from '../../assets/logo_white.jpg';
 import { useAuth } from '../../contexts/AuthContext';
-import { RoleBadge, useToast } from '../common';
+import { ErrorAlert, Modal, RoleBadge, useToast } from '../common';
 
 interface AppLayoutProps {
   children: React.ReactNode;
 }
 
 export function AppLayout({ children }: AppLayoutProps) {
-  const { userProfile, isAdmin, isTeacherOrAdmin, signOut } = useAuth();
+  const {
+    userProfile,
+    isAdmin,
+    isTeacherOrAdmin,
+    completeProfileName,
+    signOut,
+  } = useAuth();
   const { showToast } = useToast();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+
+  // Edit user first/last name modal state
+  const [nameModalOpen, setNameModalOpen] = useState(false);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState<string | null>(null);
+
+  const openEditNameModal = () => {
+    if (!userProfile) return;
+    if (userProfile.first_name || userProfile.last_name) {
+      setEditFirstName(userProfile.first_name ?? '');
+      setEditLastName(userProfile.last_name ?? '');
+    } else {
+      const parts = userProfile.display_name.trim().split(/\s+/).filter(Boolean);
+      setEditFirstName(parts[0] ?? '');
+      setEditLastName(parts.slice(1).join(' '));
+    }
+    setNameError(null);
+    setMobileMenuOpen(false);
+    setNameModalOpen(true);
+  };
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setNameError(null);
+    const cleanFirst = editFirstName.trim();
+    const cleanLast = editLastName.trim();
+    if (!cleanFirst || !cleanLast) {
+      setNameError('יש להזין שם פרטי ושם משפחה.');
+      return;
+    }
+
+    setSavingName(true);
+    try {
+      await completeProfileName(cleanFirst, cleanLast);
+      setNameModalOpen(false);
+      showToast('השם עודכן בהצלחה', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בעדכון השם. נסו שוב.';
+      setNameError(msg);
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   const handleSignOut = async () => {
     setSigningOut(true);
@@ -111,13 +164,22 @@ export function AppLayout({ children }: AppLayoutProps) {
           {/* Desktop User Info & Logout */}
           <div className="hidden md:flex items-center gap-3">
             {userProfile && (
-              <div className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5">
+              <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5">
                 <div className="text-right">
                   <div className="text-sm font-bold text-slate-800 leading-tight">
                     {userProfile.display_name}
                   </div>
                 </div>
                 <RoleBadge role={userProfile.role} />
+                <button
+                  type="button"
+                  onClick={openEditNameModal}
+                  title="עדכון שם"
+                  aria-label="עדכון שם פרטי ושם משפחה"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 transition hover:bg-white hover:text-teal-700"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
               </div>
             )}
 
@@ -155,14 +217,26 @@ export function AppLayout({ children }: AppLayoutProps) {
         {mobileMenuOpen && (
           <div className="border-t border-slate-200 bg-white px-4 py-4 shadow-lg md:hidden">
             {userProfile && (
-              <div className="mb-3 flex items-center justify-between rounded-xl bg-slate-50 px-3.5 py-2.5">
-                <div>
-                  <div className="text-sm font-bold text-slate-900">
-                    {userProfile.display_name}
+              <div className="mb-3 rounded-xl bg-slate-50 px-3.5 py-2.5 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-slate-900">
+                      {userProfile.display_name}
+                    </div>
+                    <div className="truncate text-xs text-slate-500">
+                      {userProfile.email}
+                    </div>
                   </div>
-                  <div className="text-xs text-slate-500">{userProfile.email}</div>
+                  <RoleBadge role={userProfile.role} />
                 </div>
-                <RoleBadge role={userProfile.role} />
+                <button
+                  type="button"
+                  onClick={openEditNameModal}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-bold text-teal-800 shadow-sm transition hover:bg-teal-50"
+                >
+                  <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                  עדכון שם
+                </button>
               </div>
             )}
 
@@ -279,6 +353,80 @@ export function AppLayout({ children }: AppLayoutProps) {
           )}
         </div>
       </nav>
+      {/* Edit User Name Modal */}
+      <Modal
+        isOpen={nameModalOpen}
+        onClose={() => !savingName && setNameModalOpen(false)}
+        title="עדכון שם פרטי ושם משפחה"
+        subtitle="השם שיוגדר כאן יוצג בתיעוד הטיפולים, בטבלת המעקב היומי ובקבוצות האקווריומים."
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setNameModalOpen(false)}
+              disabled={savingName}
+              className="btn-secondary"
+            >
+              ביטול
+            </button>
+            <button
+              type="submit"
+              form="edit-user-name-form"
+              disabled={savingName}
+              className="btn-primary"
+            >
+              {savingName ? 'שומר...' : 'שמירת שם'}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="edit-user-name-form"
+          onSubmit={handleSaveName}
+          className="space-y-4"
+        >
+          {nameError && (
+            <ErrorAlert title="שגיאה בעדכון השם" message={nameError} />
+          )}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label htmlFor="edit-profile-first-name" className="label-field">
+                שם פרטי <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="edit-profile-first-name"
+                type="text"
+                required
+                maxLength={60}
+                value={editFirstName}
+                onChange={(e) => setEditFirstName(e.target.value)}
+                placeholder="הזינו שם פרטי"
+                autoComplete="given-name"
+                disabled={savingName}
+                className="input-field"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-profile-last-name" className="label-field">
+                שם משפחה <span className="text-rose-600">*</span>
+              </label>
+              <input
+                id="edit-profile-last-name"
+                type="text"
+                required
+                maxLength={60}
+                value={editLastName}
+                onChange={(e) => setEditLastName(e.target.value)}
+                placeholder="הזינו שם משפחה"
+                autoComplete="family-name"
+                disabled={savingName}
+                className="input-field"
+              />
+            </div>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

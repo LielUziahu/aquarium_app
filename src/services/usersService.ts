@@ -21,12 +21,26 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
       ? data.role
       : 'student';
 
+  const firstName =
+    typeof data.first_name === 'string' && data.first_name.trim()
+      ? data.first_name.trim()
+      : undefined;
+  const lastName =
+    typeof data.last_name === 'string' && data.last_name.trim()
+      ? data.last_name.trim()
+      : undefined;
+  const profileCompleted =
+    typeof data.profile_completed === 'boolean' ? data.profile_completed : true;
+
   return {
     uid,
     display_name:
       typeof data.display_name === 'string' && data.display_name.trim()
         ? data.display_name
         : 'משתמש',
+    ...(firstName !== undefined ? { first_name: firstName } : {}),
+    ...(lastName !== undefined ? { last_name: lastName } : {}),
+    profile_completed: profileCompleted,
     email: typeof data.email === 'string' ? data.email : '',
     role,
     is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
@@ -191,6 +205,45 @@ export async function setUserActiveStatus(
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון סטטוס הפעילות של המשתמש.')
+    );
+  }
+}
+
+export async function updateUserFullName(
+  uid: string,
+  firstName: string,
+  lastName: string
+): Promise<void> {
+  const firestore = getDbOrThrow();
+  const cleanFirst = firstName.trim();
+  const cleanLast = lastName.trim();
+  if (!cleanFirst || !cleanLast) {
+    throw new AppServiceError(
+      'יש להזין שם פרטי ושם משפחה.',
+      'validation-error'
+    );
+  }
+  if (
+    cleanFirst.length > 60 ||
+    cleanLast.length > 60 ||
+    cleanFirst.length + cleanLast.length + 1 > 120
+  ) {
+    throw new AppServiceError(
+      'השם הפרטי ושם המשפחה ארוכים מדי (עד 60 תווים לכל שדה ו-120 תווים יחד).',
+      'validation-error'
+    );
+  }
+  const displayName = `${cleanFirst} ${cleanLast}`;
+  try {
+    await updateDoc(doc(firestore, USERS_COLLECTION, uid), {
+      display_name: displayName,
+      first_name: cleanFirst,
+      last_name: cleanLast,
+      profile_completed: true,
+    });
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.')
     );
   }
 }
