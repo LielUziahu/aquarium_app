@@ -3,6 +3,7 @@ import { ArrowRight, Printer, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Aquarium, User } from '../../types/models';
 import { formatScheduleDaysHebrew } from '../../utils/israelTime';
+import schoolLogo from '../../assets/logo_white.jpg';
 import { buildAquariumQrUrl } from './adminTypes';
 
 interface BulkQrPrintViewProps {
@@ -111,9 +112,16 @@ export function BulkQrPrintView({
                 className="qr-print-card flex flex-col items-center justify-between rounded-2xl border-2 border-slate-800 bg-white p-5 text-center shadow-sm print:rounded-xl print:p-3.5 print:shadow-none"
               >
                 <div className="w-full border-b border-slate-200 pb-2.5 text-center">
-                  <p className="text-[11px] font-bold text-teal-800">
-                    מגמת חקלאות ימית • מבואות ים
-                  </p>
+                  <div className="flex items-center justify-center gap-2">
+                    <img
+                      src={schoolLogo}
+                      alt="סמל מגמת חקלאות ימית מבואות ים"
+                      className="h-9 w-9 shrink-0 rounded-full border border-slate-200 bg-white p-0.5 object-contain"
+                    />
+                    <p className="text-[11px] font-bold text-teal-800">
+                      מגמת חקלאות ימית • מבואות ים
+                    </p>
+                  </div>
                   <h2 className="mt-1 text-xl font-extrabold text-slate-950 print:text-lg">
                     {aq.code_or_name}
                   </h2>

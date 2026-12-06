@@ -8,8 +8,8 @@ import {
   Copy,
   ExternalLink,
   Printer,
-  Waves,
 } from 'lucide-react';
+import schoolLogo from '../assets/logo_white.jpg';
 import { subscribeAquarium, subscribeUsers } from '../services';
 import type { Aquarium, User } from '../types/models';
 import {
@@ -179,9 +179,11 @@ export function PrintableQrPage() {
         {/* School & Track Header */}
         <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-teal-800 text-white">
-              <Waves className="h-6 w-6" aria-hidden="true" />
-            </div>
+            <img
+              src={schoolLogo}
+              alt="סמל מגמת חקלאות ימית מבואות ים"
+              className="h-14 w-14 shrink-0 rounded-full border border-slate-300 bg-white p-0.5 object-contain"
+            />
             <div>
               <div className="text-sm font-extrabold text-teal-900">
                 מגמת חקלאות ימית • מבואות ים

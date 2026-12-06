@@ -7,9 +7,9 @@ import {
   Menu,
   Plus,
   Shield,
-  Waves,
   X,
 } from 'lucide-react';
+import schoolLogo from '../../assets/logo_white.jpg';
 import { useAuth } from '../../contexts/AuthContext';
 import { RoleBadge, useToast } from '../common';
 
@@ -70,9 +70,11 @@ export function AppLayout({ children }: AppLayoutProps) {
               to={isTeacherOrAdmin ? '/daily' : '/aquariums'}
               className="flex items-center gap-2.5 group"
             >
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-teal-700 to-cyan-700 text-white shadow-sm transition group-hover:from-teal-800 group-hover:to-cyan-800">
-                <Waves className="h-5 w-5" aria-hidden="true" />
-              </div>
+              <img
+                src={schoolLogo}
+                alt="סמל מגמת חקלאות ימית מבואות ים"
+                className="h-11 w-11 shrink-0 rounded-full bg-white p-0.5 shadow-sm ring-1 ring-slate-200 object-contain transition group-hover:ring-teal-400"
+              />
               <div className="leading-tight">
                 <div className="text-base font-extrabold tracking-tight text-slate-900">
                   אקווריומים • מבואות ים

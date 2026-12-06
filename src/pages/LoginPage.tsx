@@ -8,8 +8,8 @@ import {
   Mail,
   QrCode,
   ShieldAlert,
-  Waves,
 } from 'lucide-react';
+import schoolLogo from '../assets/logo_white.jpg';
 import { useAuth } from '../contexts/AuthContext';
 import { FIREBASE_NOT_CONFIGURED_ERROR_HE } from '../lib/firebase';
 import {
@@ -186,9 +186,11 @@ export function LoginPage() {
         <div className="rounded-3xl border border-white/15 bg-white p-6 shadow-2xl sm:p-8">
           {/* Header Branding */}
           <div className="mb-6 flex flex-col items-center text-center">
-            <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-teal-700 to-cyan-600 text-white shadow-md">
-              <Waves className="h-9 w-9" aria-hidden="true" />
-            </div>
+            <img
+              src={schoolLogo}
+              alt="סמל מגמת חקלאות ימית מבואות ים"
+              className="mb-3 h-28 w-28 rounded-full bg-white p-1.5 shadow-md ring-1 ring-slate-200/90 object-contain"
+            />
             <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800 ring-1 ring-inset ring-teal-200">
               מגמת חקלאות ימית • מבואות ים
             </span>
