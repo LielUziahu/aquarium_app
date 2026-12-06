@@ -38,9 +38,14 @@ function extractBlock(source: string, header: string): string {
 }
 
 describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', () => {
-  it('uses rules_version 2, enforces default deny-all, and protects bootstrap admin mevohaki@gmail.com with verified email', () => {
+  it('uses rules_version 2, enforces default deny-all, and protects all 3 bootstrap admins with verified email', () => {
     expect(rulesText).toMatch(/rules_version\s*=\s*'2'/);
-    expect(rulesText).toContain("authEmail() == 'mevohaki@gmail.com'");
+    expect(rulesText).toContain("'mevohaki@gmail.com'");
+    expect(rulesText).toContain("'rafaely@gmail.com'");
+    expect(rulesText).toContain("'liel245@gmail.com'");
+    expect(rulesText).toContain(
+      "authEmail() in ['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com']"
+    );
     expect(rulesText).toContain('request.auth.token.email_verified == true');
     expect(rulesText).toContain('isBootstrapAdmin()');
     expect(rulesText).toContain('preapproved_admins');
@@ -50,7 +55,7 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(denyBlock).toMatch(/allow read, write:\s*if\s*false;/);
   });
 
-  it('enforces users/{uid} strict schema, non-escalating self-provisioning, self-demote block, and mevohaki@gmail.com protection', () => {
+  it('enforces users/{uid} strict schema, non-escalating self-provisioning, verified self-upgrade, and 3-admin protection', () => {
     const usersBlock = extractBlock(rulesText, 'match /users/{uid}');
     const validUserFn = extractBlock(rulesText, 'function isValidUser(uid, data)');
 
@@ -66,13 +71,18 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(usersBlock).toContain('canSelfAssignRole(request.resource.data.role)');
 
     // Update: immutable uid/email/created_at; only admin updates role/is_active;
-    // mevohaki@gmail.com cannot be demoted/deactivated; admins cannot self-demote/self-deactivate;
-    // non-admins can only update own display_name.
+    // all 3 bootstrap super-admins cannot be demoted/deactivated; admins cannot self-demote/self-deactivate;
+    // non-admins can only update own display_name OR self-upgrade role strictly when verified & qualifying.
     expect(usersBlock).toContain("areImmutableFieldsUnchanged(['uid', 'email', 'created_at'])");
     expect(usersBlock).toContain('isAdmin()');
-    expect(usersBlock).toContain("resource.data.email.lower() == 'mevohaki@gmail.com'");
+    expect(usersBlock).toContain("'mevohaki@gmail.com'");
+    expect(usersBlock).toContain("'rafaely@gmail.com'");
+    expect(usersBlock).toContain("'liel245@gmail.com'");
     expect(usersBlock).toContain("request.resource.data.role == 'admin'");
     expect(usersBlock).toContain("affectedKeys().hasOnly(['display_name'])");
+    expect(usersBlock).toContain("affectedKeys().hasOnly(['role'])");
+    expect(usersBlock).toContain('isBootstrapAdmin() || isPreapprovedAdmin()');
+    expect(usersBlock).toContain('isPreapprovedTeacher()');
     expect(usersBlock).toMatch(/allow delete:\s*if\s*false;/);
   });
 

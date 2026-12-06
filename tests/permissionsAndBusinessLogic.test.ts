@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_EMAILS,
   DEFAULT_SYSTEM_SETTINGS,
   type Aquarium,
   type IssueReport,
@@ -22,7 +23,9 @@ import {
   canReportIssue,
   canViewAquarium,
   getUnscheduledAquariumsWithOpenIssues,
+  isBootstrapAdminEmail,
   resolveAquariumMembers,
+  resolveEffectiveUpgradeRole,
   resolveInitialUserRole,
 } from '../src/services/permissions';
 import {
@@ -108,24 +111,51 @@ const closedTank: Aquarium = {
 };
 
 describe('RBAC permissions & bootstrap role resolution (Spec §§4, 5, 6, 10)', () => {
-  it('auto-assigns admin to mevohaki@gmail.com and preapproved admins/teachers, defaulting others to student', () => {
+  it('auto-assigns admin to all 3 bootstrap super-admins and preapproved admins/teachers, and upgrades existing docs cleanly', () => {
+    expect(BOOTSTRAP_ADMIN_EMAILS).toEqual([
+      'mevohaki@gmail.com',
+      'rafaely@gmail.com',
+      'liel245@gmail.com',
+    ]);
+    expect(isBootstrapAdminEmail('MEVOHAKI@GMAIL.COM ')).toBe(true);
+    expect(isBootstrapAdminEmail('rafaely@gmail.com')).toBe(true);
+    expect(isBootstrapAdminEmail('Liel245@gmail.com')).toBe(true);
+    expect(isBootstrapAdminEmail('student@mevootyam.org.il')).toBe(false);
+
     const customSettings: SystemSettings = {
       ...DEFAULT_SYSTEM_SETTINGS,
-      preapproved_admins: [BOOTSTRAP_ADMIN_EMAIL, 'rafi@mevootyam.org.il'],
+      preapproved_admins: [...BOOTSTRAP_ADMIN_EMAILS, 'extra.admin@mevootyam.org.il'],
       preapproved_teachers: ['morah@mevootyam.org.il'],
     };
 
     expect(resolveInitialUserRole('MEVOHAKI@GMAIL.COM ', customSettings)).toBe('admin');
-    expect(resolveInitialUserRole('rafi@mevootyam.org.il', customSettings)).toBe('admin');
+    expect(resolveInitialUserRole('rafaely@gmail.com', customSettings)).toBe('admin');
+    expect(resolveInitialUserRole('liel245@gmail.com', customSettings)).toBe('admin');
+    expect(resolveInitialUserRole('extra.admin@mevootyam.org.il', customSettings)).toBe('admin');
     expect(resolveInitialUserRole('morah@mevootyam.org.il', customSettings)).toBe('teacher');
     expect(resolveInitialUserRole('student@mevootyam.org.il', customSettings)).toBe('student');
-    // mevohaki@gmail.com stays admin even if omitted from settings
-    expect(
-      resolveInitialUserRole('mevohaki@gmail.com', {
-        preapproved_admins: [],
-        preapproved_teachers: [],
-      })
-    ).toBe('admin');
+
+    // All 3 bootstrap admins stay admin even if omitted from settings
+    for (const rootEmail of BOOTSTRAP_ADMIN_EMAILS) {
+      expect(
+        resolveInitialUserRole(rootEmail, {
+          preapproved_admins: [],
+          preapproved_teachers: [],
+        })
+      ).toBe('admin');
+      // Existing student/teacher docs auto-upgrade to admin on sign-in
+      expect(
+        resolveEffectiveUpgradeRole('student', rootEmail, {
+          preapproved_admins: [],
+          preapproved_teachers: [],
+        })
+      ).toBe('admin');
+    }
+
+    // Preapproved teacher upgrades student -> teacher, never demotes admin/teacher
+    expect(resolveEffectiveUpgradeRole('student', 'morah@mevootyam.org.il', customSettings)).toBe('teacher');
+    expect(resolveEffectiveUpgradeRole('admin', 'morah@mevootyam.org.il', customSettings)).toBe('admin');
+    expect(resolveEffectiveUpgradeRole('student', 'student@mevootyam.org.il', customSettings)).toBe('student');
   });
 
   it('enforces aquarium view permissions respecting students_view_all_aquariums setting', () => {
@@ -246,14 +276,17 @@ describe('RBAC permissions & bootstrap role resolution (Spec §§4, 5, 6, 10)', 
     expect(normalizeScheduleDays([4, 0, -1, 7, 2, 0, 2.5])).toEqual([0, 2, 4]);
   });
 
-  it('always preserves mevohaki@gmail.com in merged system settings preapproved_admins', () => {
+  it('always preserves all 3 bootstrap super-admins in merged system settings preapproved_admins', () => {
     const merged = mergeWithDefaultSettings({
-      preapproved_admins: ['RAFI@mevootyam.org.il'],
-      preapproved_teachers: ['rafi@mevootyam.org.il', 'teacher@mevootyam.org.il'],
+      preapproved_admins: ['EXTRA@mevootyam.org.il'],
+      preapproved_teachers: ['rafaely@gmail.com', 'extra@mevootyam.org.il', 'teacher@mevootyam.org.il'],
     });
-    expect(merged.preapproved_admins).toContain(BOOTSTRAP_ADMIN_EMAIL);
-    expect(merged.preapproved_admins).toContain('rafi@mevootyam.org.il');
-    // Admin email should not duplicate in preapproved_teachers
+    for (const rootEmail of BOOTSTRAP_ADMIN_EMAILS) {
+      expect(merged.preapproved_admins).toContain(rootEmail);
+      expect(merged.preapproved_teachers).not.toContain(rootEmail);
+    }
+    expect(merged.preapproved_admins).toContain('extra@mevootyam.org.il');
+    // Admin emails should not duplicate in preapproved_teachers
     expect(merged.preapproved_teachers).toEqual(['teacher@mevootyam.org.il']);
   });
 });

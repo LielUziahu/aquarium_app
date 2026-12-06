@@ -12,7 +12,6 @@ import {
   Users,
 } from 'lucide-react';
 import {
-  BOOTSTRAP_ADMIN_EMAIL,
   ROLE_LABELS_HE,
   type Aquarium,
   type SystemSettings,
@@ -21,7 +20,7 @@ import {
 } from '../../types/models';
 import {
   addPreapprovedEmail,
-  normalizeEmail,
+  isBootstrapAdminEmail,
   removePreapprovedEmail,
   setUserActiveStatus,
   translateFirestoreError,
@@ -325,8 +324,7 @@ export function AdminUsersTab({
               <tbody className="divide-y divide-slate-100 bg-white">
                 {filteredUsers.map((user) => {
                   const isSelf = user.uid === currentAdmin.uid;
-                  const isBootstrapAdmin =
-                    normalizeEmail(user.email) === BOOTSTRAP_ADMIN_EMAIL;
+                  const isBootstrapAdmin = isBootstrapAdminEmail(user.email);
                   const isProtected = isSelf || isBootstrapAdmin;
                   const isBusy = Boolean(busyUserIds[user.uid]);
                   const assigned = aquariumsByUserId[user.uid];
@@ -529,7 +527,7 @@ export function AdminUsersTab({
 
             <ul className="space-y-1.5">
               {settings.preapproved_admins.map((email) => {
-                const isRoot = normalizeEmail(email) === BOOTSTRAP_ADMIN_EMAIL;
+                const isRoot = isBootstrapAdminEmail(email);
                 return (
                   <li
                     key={email}

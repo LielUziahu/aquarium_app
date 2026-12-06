@@ -25,6 +25,7 @@ import {
   onSnapshot,
   serverTimestamp,
   setDoc,
+  updateDoc,
   type Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -41,7 +42,11 @@ import {
   type User,
 } from '../types/models';
 import { translateAuthError, translateFirestoreError } from '../services/errors';
-import { normalizeEmail, resolveInitialUserRole } from '../services/permissions';
+import {
+  normalizeEmail,
+  resolveEffectiveUpgradeRole,
+  resolveInitialUserRole,
+} from '../services/permissions';
 import {
   ensureDefaultSystemSettings,
   getSystemSettings,
@@ -114,7 +119,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         existingSnap.id,
         existingSnap.data() as Record<string, unknown>
       );
-      if (existing.role === 'admin') {
+      let effectiveRole = existing.role;
+
+      if (fbUser.emailVerified && existing.is_active) {
+        const email = normalizeEmail(fbUser.email ?? existing.email);
+        const settings = await getSystemSettings();
+        const upgradedRole = resolveEffectiveUpgradeRole(
+          existing.role,
+          email,
+          settings
+        );
+        if (upgradedRole !== existing.role) {
+          await updateDoc(userRef, { role: upgradedRole });
+          effectiveRole = upgradedRole;
+        }
+      }
+
+      if (effectiveRole === 'admin') {
         void ensureDefaultSystemSettings().catch(() => {
           // Non-fatal if settings already exist or offline
         });

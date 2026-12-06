@@ -2,6 +2,8 @@ rules_version = '2';
 
 // =============================================================================
 // Assumed Data Model — Aquaculture Track, Mevo'ot Yam (מגמת חקלאות ימית, מבואות ים)
+// Permanent Bootstrap Super-Admins:
+//   mevohaki@gmail.com, rafaely@gmail.com, liel245@gmail.com
 // =============================================================================
 //
 // Collection: users/{uid}
@@ -76,8 +78,8 @@ rules_version = '2';
 //   - group_members_can_edit_aquarium: bool (required)
 //   - lead_student_can_remove_members: bool (required)
 //   - enable_daily_reminder_1300: bool (required)
-//   - preapproved_admins: list<string> (required, 1..15 lowercase emails, must include 'mevohaki@gmail.com')
-//   - preapproved_teachers: list<string> (required, 0..25 lowercase emails, excludes 'mevohaki@gmail.com')
+//   - preapproved_admins: list<string> (required, 3..15 lowercase emails, must include 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
+//   - preapproved_teachers: list<string> (required, 0..25 lowercase emails, excludes 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
 //   - purposes: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - action_types: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - malfunction_presets: list<string> (required, 0..20 non-empty strings <= 120 chars)
@@ -203,9 +205,9 @@ service cloud.firestore {
 
     function isValidPreapprovedAdmins(arr) {
       return arr is list
-        && arr.size() >= 1
+        && arr.size() >= 3
         && arr.size() <= 15
-        && 'mevohaki@gmail.com' in arr
+        && arr.hasAll(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'])
         && isValidEmailRange5(arr, 0)
         && isValidEmailRange5(arr, 5)
         && isValidEmailRange5(arr, 10);
@@ -214,7 +216,7 @@ service cloud.firestore {
     function isValidPreapprovedTeachers(arr) {
       return arr is list
         && arr.size() <= 25
-        && !('mevohaki@gmail.com' in arr)
+        && !arr.hasAny(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'])
         && isValidEmailRange5(arr, 0)
         && isValidEmailRange5(arr, 5)
         && isValidEmailRange5(arr, 10)
@@ -276,7 +278,7 @@ service cloud.firestore {
     }
 
     function isBootstrapAdmin() {
-      return isEmailVerified() && authEmail() == 'mevohaki@gmail.com';
+      return isEmailVerified() && authEmail() in ['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'];
     }
 
     // =========================================================================
@@ -669,9 +671,14 @@ service cloud.firestore {
 
       // Update rules:
       // 1. Active Admins may update role, is_active, or display_name — while
-      //    protecting mevohaki@gmail.com from demotion/deactivation and blocking
-      //    admins from demoting or deactivating themselves.
+      //    protecting all 3 bootstrap super-admins (mevohaki@gmail.com,
+      //    rafaely@gmail.com, liel245@gmail.com) from demotion/deactivation
+      //    and blocking admins from demoting or deactivating themselves.
       // 2. Active non-admin users may update ONLY their own display_name.
+      // 3. Active owners with a verified email matching their stored email may
+      //    self-upgrade ONLY 'role' (keeping is_active and display_name
+      //    unchanged) strictly when qualifying as bootstrap/preapproved admin
+      //    or preapproved teacher (student -> teacher).
       allow update: if isValidUser(uid, request.resource.data)
         && uidNotModified()
         && areImmutableFieldsUnchanged(['uid', 'email', 'created_at'])
@@ -685,7 +692,11 @@ service cloud.firestore {
             ])
             && (
               !(resource.data.email is string
-                && resource.data.email.lower() == 'mevohaki@gmail.com')
+                && resource.data.email.lower() in [
+                  'mevohaki@gmail.com',
+                  'rafaely@gmail.com',
+                  'liel245@gmail.com'
+                ])
               || (request.resource.data.role == 'admin'
                   && request.resource.data.is_active == true)
             )
@@ -700,6 +711,23 @@ service cloud.firestore {
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['display_name'])
             && request.resource.data.role == resource.data.role
             && request.resource.data.is_active == resource.data.is_active
+          )
+          || (
+            isActiveUser()
+            && isOwner(uid)
+            && isDocOwner()
+            && resource.data.email is string
+            && resource.data.email.lower() == authEmail()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role'])
+            && request.resource.data.is_active == resource.data.is_active
+            && request.resource.data.display_name == resource.data.display_name
+            && (
+              (request.resource.data.role == 'admin'
+                && (isBootstrapAdmin() || isPreapprovedAdmin()))
+              || (resource.data.role == 'student'
+                  && request.resource.data.role == 'teacher'
+                  && isPreapprovedTeacher())
+            )
           )
         );
 
@@ -918,8 +946,9 @@ service cloud.firestore {
       // role bootstrap lists upon sign-in (AuthContext.tsx / settingsService.ts).
       allow read: if isAuthenticated() && docId == 'default';
 
-      // Only Admins (including bootstrap admin mevohaki@gmail.com prior to or
-      // after profile provisioning) may create or update validated settings.
+      // Only Admins (including bootstrap super-admins mevohaki@gmail.com,
+      // rafaely@gmail.com, and liel245@gmail.com prior to or after profile
+      // provisioning) may create or update validated settings.
       allow create, update: if isAdmin()
         && docId == 'default'
         && isValidSystemSettings(request.resource.data);

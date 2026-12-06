@@ -1,6 +1,11 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export const BOOTSTRAP_ADMIN_EMAIL = 'mevohaki@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAILS: readonly string[] = [
+  'mevohaki@gmail.com',
+  'rafaely@gmail.com',
+  'liel245@gmail.com',
+];
 
 export type UserRole = 'admin' | 'teacher' | 'student';
 export type AquariumStatus = 'active' | 'closed';
@@ -103,7 +108,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   group_members_can_edit_aquarium: false,
   lead_student_can_remove_members: true,
   enable_daily_reminder_1300: false,
-  preapproved_admins: [BOOTSTRAP_ADMIN_EMAIL],
+  preapproved_admins: [...BOOTSTRAP_ADMIN_EMAILS],
   preapproved_teachers: [],
   purposes: ['ניסוי', 'תצוגה'],
   action_types: ['האכלה', 'טיפול'],

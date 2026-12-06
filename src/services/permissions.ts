@@ -1,5 +1,5 @@
 import {
-  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_EMAILS,
   DEFAULT_SYSTEM_SETTINGS,
   type Aquarium,
   type AquariumMember,
@@ -26,6 +26,11 @@ export function normalizeEmailList(emails: string[] | undefined | null): string[
   );
 }
 
+export function isBootstrapAdminEmail(email: string): boolean {
+  const normalized = normalizeEmail(email);
+  return normalized.length > 0 && BOOTSTRAP_ADMIN_EMAILS.includes(normalized);
+}
+
 /**
  * Resolves the initial role assigned to a user upon first sign-in.
  */
@@ -36,7 +41,7 @@ export function resolveInitialUserRole(
   const normalized = normalizeEmail(email);
   if (!normalized) return 'student';
 
-  if (normalized === BOOTSTRAP_ADMIN_EMAIL) {
+  if (isBootstrapAdminEmail(normalized)) {
     return 'admin';
   }
 
@@ -55,6 +60,37 @@ export function resolveInitialUserRole(
   }
 
   return 'student';
+}
+
+/**
+ * Computes the effective upgraded role for an existing user profile on sign-in.
+ * Only elevates (never demotes) when email is a bootstrap admin or listed in preapproved lists.
+ */
+export function resolveEffectiveUpgradeRole(
+  currentRole: UserRole,
+  email: string,
+  settings?: Pick<SystemSettings, 'preapproved_admins' | 'preapproved_teachers'> | null
+): UserRole {
+  const normalized = normalizeEmail(email);
+  if (!normalized) return currentRole;
+
+  const admins = normalizeEmailList(
+    settings?.preapproved_admins ?? DEFAULT_SYSTEM_SETTINGS.preapproved_admins
+  );
+  if (isBootstrapAdminEmail(normalized) || admins.includes(normalized)) {
+    return 'admin';
+  }
+
+  if (currentRole === 'student') {
+    const teachers = normalizeEmailList(
+      settings?.preapproved_teachers ?? DEFAULT_SYSTEM_SETTINGS.preapproved_teachers
+    );
+    if (teachers.includes(normalized)) {
+      return 'teacher';
+    }
+  }
+
+  return currentRole;
 }
 
 export function isActiveUser(user: User | null | undefined): user is User {

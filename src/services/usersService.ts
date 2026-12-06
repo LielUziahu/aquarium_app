@@ -9,9 +9,9 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
-import { BOOTSTRAP_ADMIN_EMAIL, type User, type UserRole } from '../types/models';
+import type { User, UserRole } from '../types/models';
 import { AppServiceError, translateFirestoreError } from './errors';
-import { normalizeEmail } from './permissions';
+import { isBootstrapAdminEmail, normalizeEmail } from './permissions';
 
 export const USERS_COLLECTION = 'users';
 
@@ -143,9 +143,9 @@ export async function updateUserRole(
     }
 
     const target = mapUser(snap.id, snap.data() as Record<string, unknown>);
-    if (normalizeEmail(target.email) === BOOTSTRAP_ADMIN_EMAIL && newRole !== 'admin') {
+    if (isBootstrapAdminEmail(target.email) && newRole !== 'admin') {
       throw new AppServiceError(
-        `לא ניתן להסיר הרשאות מנהל מערכת מהחשבון הראשי (${BOOTSTRAP_ADMIN_EMAIL}).`,
+        `לא ניתן להסיר הרשאות מנהל מערכת ממנהל ראשי קבוע (${normalizeEmail(target.email)}).`,
         'bootstrap-admin-protected'
       );
     }
@@ -180,9 +180,9 @@ export async function setUserActiveStatus(
     }
 
     const target = mapUser(snap.id, snap.data() as Record<string, unknown>);
-    if (normalizeEmail(target.email) === BOOTSTRAP_ADMIN_EMAIL && !isActive) {
+    if (isBootstrapAdminEmail(target.email) && !isActive) {
       throw new AppServiceError(
-        `לא ניתן להשבית את חשבון המנהל הראשי (${BOOTSTRAP_ADMIN_EMAIL}).`,
+        `לא ניתן להשבית חשבון של מנהל ראשי קבוע (${normalizeEmail(target.email)}).`,
         'bootstrap-admin-protected'
       );
     }

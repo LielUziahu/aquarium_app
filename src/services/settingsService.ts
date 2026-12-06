@@ -7,12 +7,16 @@ import {
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
 import {
-  BOOTSTRAP_ADMIN_EMAIL,
+  BOOTSTRAP_ADMIN_EMAILS,
   DEFAULT_SYSTEM_SETTINGS,
   type SystemSettings,
 } from '../types/models';
 import { AppServiceError, translateFirestoreError } from './errors';
-import { normalizeEmail, normalizeEmailList } from './permissions';
+import {
+  isBootstrapAdminEmail,
+  normalizeEmail,
+  normalizeEmailList,
+} from './permissions';
 
 export const SYSTEM_SETTINGS_COLLECTION = 'system_settings';
 export const SYSTEM_SETTINGS_DOC_ID = 'default';
@@ -44,7 +48,7 @@ export function mergeWithDefaultSettings(
   }
 
   const preapprovedAdmins = normalizeEmailList([
-    BOOTSTRAP_ADMIN_EMAIL,
+    ...BOOTSTRAP_ADMIN_EMAILS,
     ...(raw.preapproved_admins ?? DEFAULT_SYSTEM_SETTINGS.preapproved_admins),
   ]);
 
@@ -129,6 +133,16 @@ export async function ensureDefaultSystemSettings(): Promise<void> {
   const snap = await getDoc(ref);
   if (!snap.exists()) {
     await setDoc(ref, mergeWithDefaultSettings(null));
+    return;
+  }
+
+  const data = snap.data() as Partial<SystemSettings>;
+  const existingAdmins = normalizeEmailList(data.preapproved_admins);
+  const missingBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.some(
+    (email) => !existingAdmins.includes(email)
+  );
+  if (missingBootstrapAdmin) {
+    await setDoc(ref, mergeWithDefaultSettings(data), { merge: true });
   }
 }
 
@@ -184,9 +198,9 @@ export async function addPreapprovedEmail(
     return updateSystemSettings({ preapproved_admins, preapproved_teachers });
   }
 
-  if (normalized === BOOTSTRAP_ADMIN_EMAIL) {
+  if (isBootstrapAdminEmail(normalized)) {
     throw new AppServiceError(
-      'כתובת מנהל העל קבועה ברשימת מנהלי המערכת ולא ניתן להעביר אותה לרשימת מורים.',
+      `כתובת המנהל הראשי (${normalized}) קבועה ברשימת מנהלי המערכת ולא ניתן להעביר אותה לרשימת מורים.`,
       'validation-error'
     );
   }
@@ -204,9 +218,9 @@ export async function removePreapprovedEmail(
   email: string
 ): Promise<SystemSettings> {
   const normalized = normalizeEmail(email);
-  if (list === 'preapproved_admins' && normalized === BOOTSTRAP_ADMIN_EMAIL) {
+  if (list === 'preapproved_admins' && isBootstrapAdminEmail(normalized)) {
     throw new AppServiceError(
-      `לא ניתן להסיר את מנהל המערכת הראשי (${BOOTSTRAP_ADMIN_EMAIL}).`,
+      `לא ניתן להסיר מנהל מערכת ראשי קבוע (${normalized}).`,
       'validation-error'
     );
   }
