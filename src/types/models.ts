@@ -93,9 +93,11 @@ export interface Aquarium {
   member_ids: string[];
   /** Optional supervising teachers / admins assigned to this aquarium */
   teacher_ids?: string[];
-  /** Scheduled treatment days: 0 = Sunday .. 6 = Saturday */
+  /** Scheduled feeding/treatment days: 0 = Sunday .. 6 = Saturday */
   schedule_days: number[];
-  /** True when the aquarium requires feeding/care during holidays (visible to duty users) */
+  /** Optional scheduled cleaning days: 0 = Sunday .. 6 = Saturday */
+  cleaning_days?: DayOfWeek[];
+  /** True when the aquarium requires feeding/care during weekends & holidays (visible to duty users) */
   needs_holiday_care?: boolean;
   /** Required number of daily feedings/treatments (1..5, default 1; admin-configurable) */
   daily_feedings_count?: number;
@@ -184,6 +186,7 @@ export interface CreateAquariumInput {
   member_ids: string[];
   teacher_ids?: string[];
   schedule_days: number[];
+  cleaning_days?: DayOfWeek[];
   needs_holiday_care?: boolean;
   daily_feedings_count?: number;
   action_type?: string;
@@ -201,6 +204,7 @@ export interface UpdateAquariumInput {
   member_ids?: string[];
   teacher_ids?: string[];
   schedule_days?: number[];
+  cleaning_days?: DayOfWeek[];
   needs_holiday_care?: boolean;
   daily_feedings_count?: number;
   action_type?: string;

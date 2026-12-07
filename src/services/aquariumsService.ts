@@ -19,6 +19,7 @@ import {
   type Aquarium,
   type AquariumStatus,
   type CreateAquariumInput,
+  type DayOfWeek,
   type FeedingPlanItem,
   type SystemSettings,
   type UpdateAquariumInput,
@@ -138,11 +139,13 @@ export function normalizeFeedingPlan(
   return normalized;
 }
 
-export function normalizeScheduleDays(days: number[]): number[] {
+export function normalizeScheduleDays(
+  days: number[] | undefined | null
+): DayOfWeek[] {
   return Array.from(
     new Set(
       (Array.isArray(days) ? days : []).filter(
-        (d) => Number.isInteger(d) && d >= 0 && d <= 6
+        (d): d is DayOfWeek => Number.isInteger(d) && d >= 0 && d <= 6
       )
     )
   ).sort((a, b) => a - b);
@@ -179,6 +182,9 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     : [];
   const rawSchedule = Array.isArray(data.schedule_days)
     ? data.schedule_days.filter((d): d is number => typeof d === 'number')
+    : [];
+  const rawCleaningDays = Array.isArray(data.cleaning_days)
+    ? data.cleaning_days.filter((d): d is number => typeof d === 'number')
     : [];
   const rawFeedingPlan: FeedingPlanItem[] = Array.isArray(data.feeding_plan)
     ? data.feeding_plan
@@ -221,6 +227,7 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     member_ids: normalizeMemberIds(leadId, rawMembers),
     teacher_ids: rawTeachers,
     schedule_days: normalizeScheduleDays(rawSchedule),
+    cleaning_days: normalizeScheduleDays(rawCleaningDays),
     needs_holiday_care: Boolean(data.needs_holiday_care),
     daily_feedings_count: dailyFeedingsCount,
     action_type:
@@ -444,6 +451,7 @@ export async function createAquarium(
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
   const teacherIds = normalizeTeacherIds(input.teacher_ids);
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
+  const cleaningDays = normalizeScheduleDays(input.cleaning_days);
   const needsHolidayCare = Boolean(input.needs_holiday_care);
   const feedingPlan = normalizeFeedingPlan(input.feeding_plan);
   const location = (input.location ?? '').trim();
@@ -470,6 +478,7 @@ export async function createAquarium(
       member_ids: memberIds,
       teacher_ids: teacherIds,
       schedule_days: scheduleDays,
+      cleaning_days: cleaningDays,
       needs_holiday_care: needsHolidayCare,
       daily_feedings_count: dailyFeedingsCount,
       action_type: actionType,
@@ -508,6 +517,7 @@ export async function createAquarium(
       member_ids: payload.member_ids,
       teacher_ids: payload.teacher_ids,
       schedule_days: payload.schedule_days,
+      cleaning_days: payload.cleaning_days,
       needs_holiday_care: payload.needs_holiday_care,
       daily_feedings_count: payload.daily_feedings_count,
       action_type: payload.action_type,
@@ -614,6 +624,10 @@ export async function updateAquarium(
 
   if (updates.schedule_days !== undefined) {
     patch.schedule_days = normalizeScheduleDays(updates.schedule_days);
+  }
+
+  if (updates.cleaning_days !== undefined) {
+    patch.cleaning_days = normalizeScheduleDays(updates.cleaning_days);
   }
 
   if (updates.needs_holiday_care !== undefined) {

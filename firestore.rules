@@ -30,7 +30,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 7 optional fields, no extraneous keys):
+// Fields (strict schema — 12 required + 8 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -41,6 +41,7 @@ rules_version = '2';
 //   - member_ids: list<string> (required, 1..30 valid UIDs, must contain lead_student_id)
 //   - teacher_ids: list<string> (optional, 0..10 valid UIDs; supervising teachers; editable by admin/teacher/lead student; blocked for non-lead members)
 //   - schedule_days: list<int> (required, 0..7 items, elements strictly in [0,1,2,3,4,5,6])
+//   - cleaning_days: list<int> (optional, 0..7 items, elements strictly in [0,1,2,3,4,5,6])
 //   - action_type: string (required, trimmed non-empty, 1..100 chars)
 //   - status: string (required, enum: 'active' | 'closed'; 'active' on create)
 //   - created_at: timestamp (required, immutable, == request.time on create)
@@ -485,6 +486,7 @@ service cloud.firestore {
           'member_ids',
           'teacher_ids',
           'schedule_days',
+          'cleaning_days',
           'action_type',
           'status',
           'created_at',
@@ -522,6 +524,7 @@ service cloud.firestore {
         && data.lead_student_id in data.member_ids
         && (!('teacher_ids' in data) || isValidTeacherIdList(data.teacher_ids))
         && isValidScheduleDays(data.schedule_days)
+        && (!('cleaning_days' in data) || isValidScheduleDays(data.cleaning_days))
         && isNonEmptyString(data.action_type, 100)
         && data.status in ['active', 'closed']
         && data.created_at is timestamp
@@ -897,6 +900,7 @@ service cloud.firestore {
               'contents',
               'location',
               'schedule_days',
+              'cleaning_days',
               'action_type',
               'needs_holiday_care',
               'photo_data_url'
