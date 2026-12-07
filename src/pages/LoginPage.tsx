@@ -214,7 +214,7 @@ export function LoginPage() {
               {userProfile?.email || firebaseUser.email}
             </span>{' '}
             הושבתה על ידי מנהל המערכת. לצורך הפעלה מחדש, יש לפנות למורה או למנהל
-            המערכת במגמת חקלאות ימית.
+            המערכת במגמה לחקלאות ימית.
           </p>
           <button
             type="button"
@@ -252,11 +252,11 @@ export function LoginPage() {
           <div className="mb-6 flex flex-col items-center text-center">
             <img
               src={schoolLogo}
-              alt="סמל מגמת חקלאות ימית מבואות ים"
+              alt="סמל המגמה לחקלאות ימית מבואות ים"
               className="mb-3 h-28 w-28 rounded-full bg-white p-1.5 shadow-md ring-1 ring-slate-200/90 object-contain"
             />
             <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800 ring-1 ring-inset ring-teal-200">
-              מגמת חקלאות ימית • מבואות ים
+              המגמה לחקלאות ימית • מבואות ים
             </span>
             <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
               מערכת ניהול אקווריומים
@@ -563,7 +563,7 @@ export function LoginPage() {
         </div>
 
         <p className="mt-5 text-center text-xs text-teal-100/80">
-          מערכת חקלאות ימית • בית הספר מבואות ים
+          המגמה לחקלאות ימית • בית הספר מבואות ים
         </p>
       </div>
     </div>

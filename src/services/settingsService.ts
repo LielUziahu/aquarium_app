@@ -8,6 +8,7 @@ import {
 import { db, getDbOrThrow } from '../lib/firebase';
 import {
   BOOTSTRAP_ADMIN_EMAILS,
+  DEFAULT_AQUARIUM_LOCATIONS,
   DEFAULT_SYSTEM_SETTINGS,
   type SystemSettings,
 } from '../types/models';
@@ -44,6 +45,7 @@ export function mergeWithDefaultSettings(
       purposes: [...DEFAULT_SYSTEM_SETTINGS.purposes],
       action_types: [...DEFAULT_SYSTEM_SETTINGS.action_types],
       malfunction_presets: [...DEFAULT_SYSTEM_SETTINGS.malfunction_presets],
+      locations: [...DEFAULT_AQUARIUM_LOCATIONS],
     };
   }
 
@@ -81,6 +83,7 @@ export function mergeWithDefaultSettings(
       raw.malfunction_presets,
       DEFAULT_SYSTEM_SETTINGS.malfunction_presets
     ),
+    locations: normalizePresetList(raw.locations, [...DEFAULT_AQUARIUM_LOCATIONS]),
   };
 }
 
@@ -141,7 +144,8 @@ export async function ensureDefaultSystemSettings(): Promise<void> {
   const missingBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.some(
     (email) => !existingAdmins.includes(email)
   );
-  if (missingBootstrapAdmin) {
+  const missingLocations = !Array.isArray(data.locations);
+  if (missingBootstrapAdmin || missingLocations) {
     await setDoc(ref, mergeWithDefaultSettings(data), { merge: true });
   }
 }

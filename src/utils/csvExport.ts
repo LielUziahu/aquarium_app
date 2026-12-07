@@ -11,6 +11,10 @@ import {
   type AquariumStatus,
   type IssueStatus,
 } from '../types/models';
+import type {
+  AquariumComplianceRow,
+  ComplianceWindowDays,
+} from './complianceReport';
 
 export const UTF8_BOM = '\uFEFF';
 
@@ -25,6 +29,7 @@ export interface CsvUserRef {
 export interface CsvAquariumRef {
   id: string;
   code_or_name: string;
+  location?: string;
   description?: string;
   purpose?: string;
   contents?: string;
@@ -55,6 +60,7 @@ export interface CsvIssueReportRef {
   reported_by_user_id?: string;
   reported_by_name?: string;
   description: string;
+  photo_data_url?: string | null;
   reported_at?: DateInput;
   status: IssueStatus | string;
   resolved_by_user_id?: string | null;
@@ -190,6 +196,7 @@ export function buildAquariumsCsv(
   const headers = [
     'מזהה',
     'שם / קוד אקווריום',
+    'מיקום / חממה',
     'ייעוד',
     'תיאור קצר',
     'תכולה',
@@ -212,6 +219,7 @@ export function buildAquariumsCsv(
     return [
       aq.id,
       aq.code_or_name,
+      aq.location ?? '',
       aq.purpose ?? '',
       aq.description ?? '',
       aq.contents ?? '',
@@ -276,6 +284,7 @@ export function buildIssueReportsCsv(
     'מזהה תקלה',
     'שם אקווריום',
     'תיאור תקלה',
+    'צילום מצורף',
     'סטטוס',
     'דווח על ידי',
     'תאריך ושעת דיווח',
@@ -288,6 +297,7 @@ export function buildIssueReportsCsv(
     issue.id,
     resolveAquariumName(issue.aquarium_id, aquariumsById),
     issue.description,
+    issue.photo_data_url ? 'כן' : 'לא',
     getIssueStatusHebrew(issue.status),
     issue.reported_by_name || resolveUserName(issue.reported_by_user_id, usersById),
     formatCsvIsraelDateTime(issue.reported_at),
@@ -299,6 +309,43 @@ export function buildIssueReportsCsv(
   ]);
 
   return buildCsvDocument(headers, rows);
+}
+
+/**
+ * Generates a UTF-8 BOM Hebrew CSV string for Weekly (7-day) or Monthly (30-day) Compliance Reports.
+ */
+export function buildComplianceCsv(
+  rows: readonly AquariumComplianceRow[],
+  windowDays: ComplianceWindowDays = 7
+): string {
+  void windowDays;
+  const headers = [
+    'אקווריום',
+    'מיקום / חממה',
+    'תלמיד אחראי',
+    'חברי קבוצה',
+    'ימים מתוכננים',
+    'בוצעו',
+    'הוחמצו',
+    'אחוז עמידה (%)',
+    'רצף אי-ביצוע',
+    'תקלות פתוחות',
+  ];
+
+  const dataRows = rows.map((row) => [
+    row.codeOrName,
+    row.location || '',
+    row.leadName,
+    row.memberNames.join(', '),
+    row.scheduledDaysCount,
+    row.completedDaysCount,
+    row.missedDaysCount,
+    row.completionRate !== null ? row.completionRate : '',
+    row.currentMissedStreak,
+    row.openIssuesCount,
+  ]);
+
+  return buildCsvDocument(headers, dataRows);
 }
 
 /**

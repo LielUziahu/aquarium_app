@@ -4,6 +4,7 @@ import {
   Activity,
   AlertTriangle,
   ArrowLeft,
+  BarChart3,
   CheckCircle2,
   Clock,
   Fish,
@@ -116,6 +117,14 @@ export function AdminOverviewTab({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/compliance"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-800 shadow-sm transition hover:bg-indigo-50"
+          >
+            <BarChart3 className="h-3.5 w-3.5" aria-hidden="true" />
+            דוח עמידה בטיפולים (7 / 30 יום)
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
           <Link
             to="/daily"
             className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-white px-3 py-1.5 text-xs font-bold text-teal-800 shadow-sm transition hover:bg-teal-50"

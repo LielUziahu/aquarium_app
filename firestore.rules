@@ -29,12 +29,13 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required fields, no extraneous keys):
+// Fields (strict schema — 12 required + 1 optional field, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
 //   - purpose: string (required, 0..100 chars)
 //   - contents: string (required, 0..1500 chars)
+//   - location: string (optional, 0..100 chars)
 //   - lead_student_id: string (required, 1..128 chars, must be in member_ids; immutable for students)
 //   - member_ids: list<string> (required, 1..30 valid UIDs, must contain lead_student_id)
 //   - schedule_days: list<int> (required, 0..7 items, elements strictly in [0,1,2,3,4,5,6])
@@ -61,12 +62,13 @@ rules_version = '2';
 //
 // Collection: issue_reports/{issueId}
 // Document ID: Firestore auto-ID (1..128 chars)
-// Fields (strict schema — 10 required fields, no extraneous keys):
+// Fields (strict schema — 10 required + 1 optional field, no extraneous keys):
 //   - id: string (required, immutable, == issueId, 1..128 chars)
 //   - aquarium_id: string (required, immutable, 1..128 chars, must reference active aquarium on create)
 //   - reported_by_user_id: string (required, immutable, == request.auth.uid on create)
 //   - reported_by_name: string (required, immutable, 1..120 chars, matches users/{uid}.display_name on create)
 //   - description: string (required, immutable, trimmed non-empty, 1..2000 chars)
+//   - photo_data_url: string | null (optional, immutable, <= 280000 chars, data:image/(jpeg|jpg|png|webp);base64,...)
 //   - reported_at: timestamp (required, immutable, == request.time on create)
 //   - status: string (required, enum: 'open' | 'in_progress' | 'resolved'; 'open' on create)
 //   - resolved_by_user_id: string | null (required; null unless resolved; == request.auth.uid when resolving)
@@ -76,7 +78,7 @@ rules_version = '2';
 //
 // Collection: system_settings/default
 // Document ID: strictly 'default'
-// Fields (strict schema — 9 required fields, no extraneous keys):
+// Fields (strict schema — 9 required + 1 optional field, no extraneous keys):
 //   - students_view_all_aquariums: bool (required)
 //   - group_members_can_edit_aquarium: bool (required)
 //   - lead_student_can_remove_members: bool (required)
@@ -86,6 +88,7 @@ rules_version = '2';
 //   - purposes: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - action_types: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - malfunction_presets: list<string> (required, 0..20 non-empty strings <= 120 chars)
+//   - locations: list<string> (optional, 0..20 non-empty strings <= 100 chars)
 // =============================================================================
 
 service cloud.firestore {
@@ -467,6 +470,7 @@ service cloud.firestore {
           'description',
           'purpose',
           'contents',
+          'location',
           'lead_student_id',
           'member_ids',
           'schedule_days',
@@ -496,6 +500,7 @@ service cloud.firestore {
         && isBoundedString(data.description, 1000)
         && isBoundedString(data.purpose, 100)
         && isBoundedString(data.contents, 1500)
+        && (!('location' in data) || isBoundedString(data.location, 100))
         && isValidUid(data.lead_student_id)
         && isValidMemberIdList(data.member_ids)
         && data.lead_student_id in data.member_ids
@@ -588,6 +593,7 @@ service cloud.firestore {
           'reported_by_user_id',
           'reported_by_name',
           'description',
+          'photo_data_url',
           'reported_at',
           'status',
           'resolved_by_user_id',
@@ -612,6 +618,11 @@ service cloud.firestore {
         && isValidUid(data.reported_by_user_id)
         && isNonEmptyString(data.reported_by_name, 120)
         && isNonEmptyString(data.description, 2000)
+        && (!('photo_data_url' in data)
+          || data.photo_data_url == null
+          || (data.photo_data_url is string
+            && data.photo_data_url.size() <= 280000
+            && data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')))
         && data.reported_at is timestamp
         && data.status in ['open', 'in_progress', 'resolved']
         && isNullableBoundedString(data.resolution_note, 2000)
@@ -635,7 +646,8 @@ service cloud.firestore {
           'preapproved_teachers',
           'purposes',
           'action_types',
-          'malfunction_presets'
+          'malfunction_presets',
+          'locations'
         ])
         && hasRequiredFields([
           'students_view_all_aquariums',
@@ -656,7 +668,8 @@ service cloud.firestore {
         && isValidPreapprovedTeachers(data.preapproved_teachers)
         && isValidPresetList15(data.purposes, 1, 80)
         && isValidPresetList15(data.action_types, 1, 80)
-        && isValidPresetList20(data.malfunction_presets, 0, 120);
+        && isValidPresetList20(data.malfunction_presets, 0, 120)
+        && (!('locations' in data) || isValidPresetList20(data.locations, 0, 100));
     }
 
     // =========================================================================
@@ -836,6 +849,7 @@ service cloud.firestore {
               'description',
               'purpose',
               'contents',
+              'location',
               'schedule_days',
               'action_type'
             ])
@@ -945,6 +959,7 @@ service cloud.firestore {
           'reported_by_user_id',
           'reported_by_name',
           'description',
+          'photo_data_url',
           'reported_at'
         ])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([

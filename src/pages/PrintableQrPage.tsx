@@ -20,6 +20,7 @@ import {
   buildAquariumQrUrl,
   ErrorAlert,
   LoadingSpinner,
+  LocationBadge,
   useToast,
 } from '../components/common';
 
@@ -181,12 +182,12 @@ export function PrintableQrPage() {
           <div className="flex items-center gap-2.5">
             <img
               src={schoolLogo}
-              alt="סמל מגמת חקלאות ימית מבואות ים"
+              alt="סמל המגמה לחקלאות ימית מבואות ים"
               className="h-14 w-14 shrink-0 rounded-full border border-slate-300 bg-white p-0.5 object-contain"
             />
             <div>
               <div className="text-sm font-extrabold text-teal-900">
-                מגמת חקלאות ימית • מבואות ים
+                המגמה לחקלאות ימית • מבואות ים
               </div>
               <div className="text-xs font-semibold text-slate-600">
                 תווית זיהוי ומעקב אקווריום
@@ -214,6 +215,11 @@ export function PrintableQrPage() {
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">
             {aquarium.code_or_name}
           </h1>
+          {aquarium.location?.trim() && (
+            <div className="mt-2 flex justify-center">
+              <LocationBadge location={aquarium.location} />
+            </div>
+          )}
           {aquarium.description && (
             <p className="mt-1 text-sm font-medium text-slate-600">
               {aquarium.description}

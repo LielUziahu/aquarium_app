@@ -263,7 +263,7 @@ export function InstallAppPrompt({
           <div className="flex items-start gap-3">
             <img
               src={schoolLogo}
-              alt="סמל מגמת חקלאות ימית מבואות ים"
+              alt="סמל המגמה לחקלאות ימית מבואות ים"
               className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm object-contain"
             />
             <div className="min-w-0 flex-1 space-y-2">
@@ -296,7 +296,7 @@ export function InstallAppPrompt({
         isOpen={manualOpen && !installed}
         onClose={() => onManualClose?.()}
         title="התקנת האפליקציה במסך הבית"
-        subtitle="מערכת ניהול אקווריומים • מגמת חקלאות ימית, מבואות ים"
+        subtitle="מערכת ניהול אקווריומים • המגמה לחקלאות ימית, מבואות ים"
         footer={
           <button
             type="button"
@@ -311,7 +311,7 @@ export function InstallAppPrompt({
           <div className="flex items-center gap-3 rounded-2xl border border-teal-100 bg-teal-50/50 p-3">
             <img
               src={schoolLogo}
-              alt="סמל מגמת חקלאות ימית מבואות ים"
+              alt="סמל המגמה לחקלאות ימית מבואות ים"
               className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm object-contain"
             />
             <div>

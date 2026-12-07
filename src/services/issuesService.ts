@@ -16,6 +16,7 @@ import { db, getDbOrThrow } from '../lib/firebase';
 import type {
   Aquarium,
   CreateIssueReportInput,
+  CreateIssueResult,
   IssueReport,
   IssueStatus,
   SystemSettings,
@@ -23,7 +24,7 @@ import type {
   User,
 } from '../types/models';
 import { toMillis } from '../utils/israelTime';
-import { InFlightActionGuard } from './careLogsService';
+import { InFlightActionGuard, isBrowserOffline } from './careLogsService';
 import { AppServiceError, translateFirestoreError } from './errors';
 import {
   canEditOrDeleteCareLogs,
@@ -32,6 +33,31 @@ import {
 } from './permissions';
 
 export const ISSUES_COLLECTION = 'issue_reports';
+export const MAX_ISSUE_PHOTO_DATA_URL_LENGTH = 280_000;
+
+const VALID_ISSUE_PHOTO_PATTERN =
+  /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
+
+export function validateIssuePhotoDataUrl(
+  photo: string | null | undefined
+): string | null {
+  if (photo === null || photo === undefined) return null;
+  const trimmed = photo.trim();
+  if (!trimmed) return null;
+  if (!VALID_ISSUE_PHOTO_PATTERN.test(trimmed)) {
+    throw new AppServiceError(
+      'פורמט התמונה אינו נתמך. יש לבחור תמונה תקינה בפורמט JPEG, PNG או WebP.',
+      'validation-error'
+    );
+  }
+  if (trimmed.length > MAX_ISSUE_PHOTO_DATA_URL_LENGTH) {
+    throw new AppServiceError(
+      'התמונה גדולה מדי לשמירה. נסו לצלם או לבחור תמונה קטנה יותר.',
+      'validation-error'
+    );
+  }
+  return trimmed;
+}
 
 export const issueReportInFlightGuard = new InFlightActionGuard();
 
@@ -40,6 +66,12 @@ function mapIssueReport(id: string, data: Record<string, unknown>): IssueReport 
     data.status === 'resolved' || data.status === 'in_progress' || data.status === 'open'
       ? data.status
       : 'open';
+
+  const photoDataUrl =
+    typeof data.photo_data_url === 'string' &&
+    data.photo_data_url.startsWith('data:image/')
+      ? data.photo_data_url
+      : null;
 
   return {
     id,
@@ -51,6 +83,7 @@ function mapIssueReport(id: string, data: Record<string, unknown>): IssueReport 
         ? data.reported_by_name
         : 'משתמש',
     description: typeof data.description === 'string' ? data.description : '',
+    photo_data_url: photoDataUrl,
     reported_at: (data.reported_at as Timestamp | null) ?? null,
     status,
     resolved_by_user_id:
@@ -250,7 +283,7 @@ export async function createIssueReport(
   input: CreateIssueReportInput,
   currentUser: User,
   aquarium: Aquarium
-): Promise<IssueReport> {
+): Promise<CreateIssueResult> {
   if (aquarium.status !== 'active') {
     throw new AppServiceError(
       'לא ניתן לדווח על תקלה באקווריום סגור.',
@@ -273,7 +306,9 @@ export async function createIssueReport(
     );
   }
 
-  const lockKey = `${aquarium.id}:${currentUser.uid}:${description}`;
+  const cleanPhoto = validateIssuePhotoDataUrl(input.photo_data_url);
+
+  const lockKey = `${aquarium.id}:${currentUser.uid}:${description}:${cleanPhoto ? 'photo' : 'text'}`;
   return issueReportInFlightGuard.runOnce(lockKey, async () => {
     const firestore = getDbOrThrow();
     try {
@@ -284,6 +319,7 @@ export async function createIssueReport(
         reported_by_user_id: currentUser.uid,
         reported_by_name: currentUser.display_name,
         description,
+        photo_data_url: cleanPhoto,
         reported_at: serverTimestamp(),
         status: 'open' as const,
         resolved_by_user_id: null,
@@ -291,20 +327,42 @@ export async function createIssueReport(
         resolution_note: null,
       };
 
-      await setDoc(newRef, payload);
-
-      return {
+      const createdIssue: IssueReport = {
         id: newRef.id,
         aquarium_id: aquarium.id,
         reported_by_user_id: currentUser.uid,
         reported_by_name: currentUser.display_name,
         description,
+        photo_data_url: cleanPhoto,
         reported_at: null,
         status: 'open',
         resolved_by_user_id: null,
         resolved_at: null,
         resolution_note: null,
       };
+
+      if (isBrowserOffline()) {
+        // Queue locally in Firestore persistent cache without hanging on server ack.
+        void setDoc(newRef, payload).catch(() => {
+          // Firestore automatically syncs queued writes when connectivity returns.
+        });
+        return { ...createdIssue, queuedOffline: true };
+      }
+
+      try {
+        await setDoc(newRef, payload);
+        return createdIssue;
+      } catch (writeErr) {
+        const code =
+          typeof writeErr === 'object' && writeErr !== null && 'code' in writeErr
+            ? String((writeErr as { code?: unknown }).code)
+            : '';
+        if (code === 'unavailable' || isBrowserOffline()) {
+          void setDoc(newRef, payload).catch(() => {});
+          return { ...createdIssue, queuedOffline: true };
+        }
+        throw writeErr;
+      }
     } catch (err) {
       throw new AppServiceError(
         translateFirestoreError(err, 'שגיאה בשליחת דיווח התקלה. נסו שוב.')

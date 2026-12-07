@@ -3,6 +3,7 @@ import {
   UTF8_BOM,
   buildAquariumsCsv,
   buildCareLogsCsv,
+  buildComplianceCsv,
   buildCsvDocument,
   buildIssueReportsCsv,
   escapeCsvCell,
@@ -75,6 +76,7 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
         {
           id: 'aq-1',
           code_or_name: 'אקווריום "אלמוגים"',
+          location: 'חדר אקולוגיה (אקווריומים)',
           purpose: 'ניסוי',
           description: 'ניסוי מליחות, שלב א׳',
           contents: 'שושנונים\nואצות',
@@ -92,6 +94,8 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
 
     expect(csv.startsWith(UTF8_BOM)).toBe(true);
     expect(csv).toContain('שם / קוד אקווריום');
+    expect(csv).toContain('מיקום / חממה');
+    expect(csv).toContain('חדר אקולוגיה (אקווריומים)');
     expect(csv).toContain('"אקווריום ""אלמוגים"""');
     expect(csv).toContain('"ניסוי מליחות, שלב א׳"');
     expect(csv).toContain('"שושנונים\nואצות"');
@@ -152,11 +156,25 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
           reported_by_user_id: 'u1',
           reported_by_name: 'דנה כהן',
           description: 'אין אוויר, צינור מנותק',
+          photo_data_url: 'data:image/jpeg;base64,/9j/4AAQSkZJRg==',
           reported_at: new Date('2026-12-06T07:00:00Z'), // 09:00 IST
           status: 'resolved',
           resolved_by_user_id: 'teacher-1',
           resolved_at: new Date('2026-12-06T08:30:00Z'), // 10:30 IST
           resolution_note: 'חובר מחדש ונבדק',
+        },
+        {
+          id: 'iss-2',
+          aquarium_id: 'aq-2',
+          reported_by_user_id: 'u1',
+          reported_by_name: 'דנה כהן',
+          description: 'מד חום תקול',
+          photo_data_url: null,
+          reported_at: new Date('2026-12-06T08:00:00Z'),
+          status: 'open',
+          resolved_by_user_id: null,
+          resolved_at: null,
+          resolution_note: null,
         },
       ],
       aquariums,
@@ -165,11 +183,68 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
 
     expect(csv.startsWith(UTF8_BOM)).toBe(true);
     expect(csv).toContain('תיאור תקלה');
-    expect(csv).toContain('"אין אוויר, צינור מנותק"');
-    expect(csv).toContain('טופלה');
+    expect(csv).toContain('צילום מצורף');
+    expect(csv).toContain('"אין אוויר, צינור מנותק",כן,טופלה');
+    expect(csv).toContain('מד חום תקול,לא,פתוחה');
     expect(csv).toContain('המורה נועה');
     expect(csv).toContain('06/12/2026 09:00');
     expect(csv).toContain('06/12/2026 10:30');
     expect(csv).toContain('חובר מחדש ונבדק');
+  });
+
+  it('builds Compliance Report CSV (7/30-day) with UTF-8 BOM, Hebrew headers, and escaped fields', () => {
+    const csv = buildComplianceCsv(
+      [
+        {
+          aquariumId: 'aq-1',
+          codeOrName: 'אקווריום "שונית", 1',
+          location: 'חממת אלמוגים',
+          purpose: 'ניסוי',
+          actionType: 'האכלה',
+          status: 'active',
+          leadStudentId: 'u1',
+          leadName: 'דנה כהן',
+          memberNames: ['דנה כהן', 'יואב לוי'],
+          scheduleDays: [0, 2, 4],
+          scheduledDaysCount: 6,
+          completedDaysCount: 5,
+          missedDaysCount: 1,
+          completionRate: 83,
+          currentMissedStreak: 1,
+          openIssuesCount: 2,
+          lastCareDateKey: '2026-12-06',
+        },
+        {
+          aquariumId: 'aq-2',
+          codeOrName: 'אקווריום תצוגה',
+          location: '',
+          purpose: 'תצוגה',
+          actionType: 'טיפול',
+          status: 'active',
+          leadStudentId: 'u3',
+          leadName: 'נועה מזרחי',
+          memberNames: ['נועה מזרחי'],
+          scheduleDays: [],
+          scheduledDaysCount: 0,
+          completedDaysCount: 0,
+          missedDaysCount: 0,
+          completionRate: null,
+          currentMissedStreak: 0,
+          openIssuesCount: 0,
+          lastCareDateKey: null,
+        },
+      ],
+      30
+    );
+
+    expect(csv.startsWith(UTF8_BOM)).toBe(true);
+    const lines = csv.slice(1).split('\r\n');
+    expect(lines[0]).toBe(
+      'אקווריום,מיקום / חממה,תלמיד אחראי,חברי קבוצה,ימים מתוכננים,בוצעו,הוחמצו,אחוז עמידה (%),רצף אי-ביצוע,תקלות פתוחות'
+    );
+    expect(lines[1]).toBe(
+      '"אקווריום ""שונית"", 1",חממת אלמוגים,דנה כהן,"דנה כהן, יואב לוי",6,5,1,83,1,2'
+    );
+    expect(lines[2]).toBe('אקווריום תצוגה,,נועה מזרחי,נועה מזרחי,0,0,0,,0,0');
   });
 });

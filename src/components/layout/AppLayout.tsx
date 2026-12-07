@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
+  BarChart3,
   ClipboardCheck,
   Download,
   Fish,
@@ -8,6 +9,7 @@ import {
   Menu,
   Pencil,
   Plus,
+  QrCode,
   Shield,
   X,
 } from 'lucide-react';
@@ -20,6 +22,8 @@ import {
   InstallAppPrompt,
   isPwaMarkedInstalled,
   Modal,
+  OfflineBanner,
+  QrScannerModal,
   RoleBadge,
   subscribeInstallPrompt,
   useToast,
@@ -51,6 +55,7 @@ export function AppLayout({ children }: AppLayoutProps) {
 
   // PWA install prompt state
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(
     () => getCurrentInstallPlatform() === 'standalone' || isPwaMarkedInstalled()
   );
@@ -136,6 +141,12 @@ export function AppLayout({ children }: AppLayoutProps) {
       visible: isTeacherOrAdmin,
     },
     {
+      to: '/compliance',
+      label: 'דוח עמידה',
+      icon: BarChart3,
+      visible: isTeacherOrAdmin,
+    },
+    {
       to: '/admin',
       label: 'לוח מנהל',
       icon: Shield,
@@ -156,7 +167,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             >
               <img
                 src={schoolLogo}
-                alt="סמל מגמת חקלאות ימית מבואות ים"
+                alt="סמל המגמה לחקלאות ימית מבואות ים"
                 className="h-11 w-11 shrink-0 rounded-full bg-white p-0.5 shadow-sm ring-1 ring-slate-200 object-contain transition group-hover:ring-teal-400"
               />
               <div className="leading-tight">
@@ -164,7 +175,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                   אקווריומים • מבואות ים
                 </div>
                 <div className="text-xs font-medium text-teal-700">
-                  מגמת חקלאות ימית
+                  המגמה לחקלאות ימית
                 </div>
               </div>
             </Link>
@@ -193,7 +204,16 @@ export function AppLayout({ children }: AppLayoutProps) {
           </div>
 
           {/* Desktop User Info & Logout */}
-          <div className="hidden md:flex items-center gap-3">
+          <div className="hidden md:flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-teal-700 px-3.5 py-2 text-sm font-bold text-white shadow-sm transition hover:bg-teal-800"
+            >
+              <QrCode className="h-4 w-4" aria-hidden="true" />
+              <span>סריקת QR</span>
+            </button>
+
             {!isInstalledPwa && hasNativeInstallPrompt && (
               <button
                 type="button"
@@ -304,10 +324,22 @@ export function AppLayout({ children }: AppLayoutProps) {
                 );
               })}
 
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setScannerOpen(true);
+                }}
+                className="mt-1 flex items-center gap-2.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-sm font-bold text-white"
+              >
+                <QrCode className="h-4 w-4" aria-hidden="true" />
+                סריקת QR לאקווריום
+              </button>
+
               <Link
                 to="/aquariums/new"
                 onClick={() => setMobileMenuOpen(false)}
-                className="mt-1 flex items-center gap-2.5 rounded-xl bg-teal-700 px-3.5 py-2.5 text-sm font-semibold text-white"
+                className="mt-1 flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-sm font-semibold text-teal-800"
               >
                 <Plus className="h-4 w-4" aria-hidden="true" />
                 אקווריום חדש
@@ -344,6 +376,9 @@ export function AppLayout({ children }: AppLayoutProps) {
         )}
       </header>
 
+      {/* Sticky Offline Banner */}
+      <OfflineBanner />
+
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 sm:px-6 md:py-7 md:pb-10">
         <InstallAppPrompt
@@ -358,12 +393,12 @@ export function AppLayout({ children }: AppLayoutProps) {
         aria-label="ניווט מהיר בתחתית המסך"
         className="no-print pb-safe fixed bottom-0 left-0 right-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-md md:hidden"
       >
-        <div className="mx-auto flex max-w-lg items-center justify-around px-2 pt-2">
+        <div className="mx-auto flex max-w-lg items-center justify-around px-1 pt-2">
           <NavLink
             to="/aquariums"
             end
             className={({ isActive }) =>
-              `flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+              `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
                 isActive ? 'text-teal-700' : 'text-slate-500'
               }`
             }
@@ -372,23 +407,34 @@ export function AppLayout({ children }: AppLayoutProps) {
             <span>אקווריומים</span>
           </NavLink>
 
-          <NavLink
-            to="/aquariums/new"
-            className={({ isActive }) =>
-              `flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
-                isActive ? 'text-teal-700' : 'text-slate-500'
-              }`
-            }
+          <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            className="flex flex-col items-center gap-1 rounded-2xl bg-teal-700 px-3.5 py-1.5 text-[11px] font-bold text-white shadow-sm transition active:scale-95"
           >
-            <Plus className="h-5 w-5" aria-hidden="true" />
-            <span>חדש</span>
-          </NavLink>
+            <QrCode className="h-5 w-5" aria-hidden="true" />
+            <span>סריקת QR</span>
+          </button>
+
+          {!isTeacherOrAdmin && (
+            <NavLink
+              to="/aquariums/new"
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  isActive ? 'text-teal-700' : 'text-slate-500'
+                }`
+              }
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+              <span>חדש</span>
+            </NavLink>
+          )}
 
           {isTeacherOrAdmin && (
             <NavLink
               to="/daily"
               className={({ isActive }) =>
-                `flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   isActive ? 'text-teal-700' : 'text-slate-500'
                 }`
               }
@@ -398,11 +444,25 @@ export function AppLayout({ children }: AppLayoutProps) {
             </NavLink>
           )}
 
+          {isTeacherOrAdmin && (
+            <NavLink
+              to="/compliance"
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  isActive ? 'text-teal-700' : 'text-slate-500'
+                }`
+              }
+            >
+              <BarChart3 className="h-5 w-5" aria-hidden="true" />
+              <span>דוח עמידה</span>
+            </NavLink>
+          )}
+
           {isAdmin && (
             <NavLink
               to="/admin"
               className={({ isActive }) =>
-                `flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
                   isActive ? 'text-teal-700' : 'text-slate-500'
                 }`
               }
@@ -413,6 +473,15 @@ export function AppLayout({ children }: AppLayoutProps) {
           )}
         </div>
       </nav>
+      {/* Built-in Camera QR Scanner Modal */}
+      <QrScannerModal
+        isOpen={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={(aquariumId) => {
+          navigate(`/aquariums/${encodeURIComponent(aquariumId)}`);
+        }}
+      />
+
       {/* Edit User Name Modal */}
       <Modal
         isOpen={nameModalOpen}

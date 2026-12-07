@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest';
+import {
+  DEFAULT_AQUARIUM_LOCATIONS,
+  DEFAULT_SYSTEM_SETTINGS,
+  type Aquarium,
+  type CareLog,
+  type IssueReport,
+  type User,
+} from '../src/types/models';
+import { extractAquariumIdFromQr } from '../src/utils/qrParse';
+import { buildComplianceReport } from '../src/utils/complianceReport';
+import { computeScaledDimensions } from '../src/utils/imageCompress';
+import {
+  MAX_ISSUE_PHOTO_DATA_URL_LENGTH,
+  validateIssuePhotoDataUrl,
+} from '../src/services/issuesService';
+import { mergeWithDefaultSettings } from '../src/services/settingsService';
+
+describe('Feature #1: qrParse (extractAquariumIdFromQr)', () => {
+  it('extracts aquarium IDs from GitHub Pages hash URLs, subpaths, paths, and raw IDs', () => {
+    expect(
+      extractAquariumIdFromQr(
+        'https://lieluziahu.github.io/aquarium_app/#/aquariums/tank101ABC'
+      )
+    ).toBe('tank101ABC');
+    expect(
+      extractAquariumIdFromQr(
+        'https://lieluziahu.github.io/aquarium_app/#/aquariums/tank-42/qr?created=1'
+      )
+    ).toBe('tank-42');
+    expect(extractAquariumIdFromQr('#/aquariums/aq_99/history')).toBe('aq_99');
+    expect(extractAquariumIdFromQr('/aquariums/aq-55/edit')).toBe('aq-55');
+    expect(extractAquariumIdFromQr('abc123XYZ789')).toBe('abc123XYZ789');
+  });
+
+  it('rejects reserved routes, double-underscore IDs, invalid URLs, and empty values', () => {
+    expect(extractAquariumIdFromQr('')).toBeNull();
+    expect(extractAquariumIdFromQr('   ')).toBeNull();
+    expect(extractAquariumIdFromQr('#/aquariums/new')).toBeNull();
+    expect(extractAquariumIdFromQr('https://lieluziahu.github.io/aquarium_app/#/aquariums/new')).toBeNull();
+    expect(extractAquariumIdFromQr('https://example.com/other/path')).toBeNull();
+    expect(extractAquariumIdFromQr('aq__bad')).toBeNull();
+    expect(extractAquariumIdFromQr('ab')).toBeNull();
+  });
+});
+
+describe('Feature #4: Mevo\'ot Yam room/zone locations presets', () => {
+  it('defines all 11 official Mevo\'ot Yam rooms and preserves locations in merged settings', () => {
+    expect(DEFAULT_AQUARIUM_LOCATIONS).toEqual([
+      'אולם מספר 1',
+      'אולם ים תיכון',
+      'אולם טרופי',
+      'חדר ניסויי אלמוגים',
+      'חוות אלמוגים',
+      'חדר מדוזות',
+      'חממת אלמוגים',
+      'חדר ניסויים 1',
+      'חדר ניסויים 2',
+      'חצר מזרחית',
+      'חצר מערבית',
+    ]);
+    expect(DEFAULT_SYSTEM_SETTINGS.locations).toHaveLength(11);
+
+    // Pre-existing Firestore settings doc without `locations` falls back to 11 rooms
+    const mergedFallback = mergeWithDefaultSettings({
+      students_view_all_aquariums: true,
+    });
+    expect(mergedFallback.locations).toEqual([...DEFAULT_AQUARIUM_LOCATIONS]);
+
+    // Explicitly saved custom list is preserved
+    const mergedCustom = mergeWithDefaultSettings({
+      locations: ['אולם טרופי', 'חדר מדוזות', 'אולם טרופי'],
+    });
+    expect(mergedCustom.locations).toEqual(['אולם טרופי', 'חדר מדוזות']);
+  });
+});
+
+describe('Feature #5: buildComplianceReport (7-day & 30-day Israel Time window)', () => {
+  const users: User[] = [
+    {
+      uid: 'stu-1',
+      display_name: 'דנה כהן',
+      email: 'dana@school.il',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    },
+    {
+      uid: 'stu-2',
+      display_name: 'יואב לוי',
+      email: 'yoav@school.il',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    },
+  ];
+
+  // Window: 7 days ending 2026-12-06 (Sunday) -> 2026-11-30 (Mon) .. 2026-12-06 (Sun)
+  // Mon=1 (11-30), Tue=2 (12-01), Wed=3 (12-02), Thu=4 (12-03), Fri=5 (12-04), Sat=6 (12-05), Sun=0 (12-06)
+  it('computes accurate scheduled/completed/missed counts, completion %, streaks, and respects created_at', () => {
+    const olderTank: Aquarium = {
+      id: 'aq-old',
+      code_or_name: 'אקווריום 1',
+      location: 'אולם טרופי',
+      description: '',
+      purpose: 'ניסוי',
+      contents: '',
+      lead_student_id: 'stu-1',
+      member_ids: ['stu-1', 'stu-2'],
+      schedule_days: [0, 2, 4], // Sun(12-06), Tue(12-01), Thu(12-03) -> 3 scheduled days
+      action_type: 'האכלה',
+      status: 'active',
+      created_at: { toDate: () => new Date('2026-11-01T08:00:00Z') } as unknown as Aquarium['created_at'],
+      closed_at: null,
+    };
+
+    // Brand-new tank created on 2026-12-04 (Fri) -> only Sun 12-06 falls on/after created_at!
+    const brandNewTank: Aquarium = {
+      ...olderTank,
+      id: 'aq-new',
+      code_or_name: 'אקווריום חדש',
+      location: 'חדר מדוזות',
+      created_at: { toDate: () => new Date('2026-12-04T08:00:00Z') } as unknown as Aquarium['created_at'],
+    };
+
+    const closedTank: Aquarium = {
+      ...olderTank,
+      id: 'aq-closed',
+      code_or_name: 'אקווריום סגור',
+      status: 'closed',
+    };
+
+    const careLogs: CareLog[] = [
+      // olderTank completed ONLY Tue 12-01 (missed Thu 12-03 and Sun 12-06 -> 1/3 = 33%, streak 2)
+      {
+        id: 'aq-old__2026-12-01',
+        aquarium_id: 'aq-old',
+        user_id: 'stu-1',
+        user_display_name: 'דנה כהן',
+        action_type: 'האכלה',
+        date_key: '2026-12-01',
+        performed_at: null,
+        note: null,
+        updated_by_admin_id: null,
+      },
+      // brandNewTank completed Sun 12-06 -> 1/1 = 100%, streak 0
+      {
+        id: 'aq-new__2026-12-06',
+        aquarium_id: 'aq-new',
+        user_id: 'stu-2',
+        user_display_name: 'יואב לוי',
+        action_type: 'האכלה',
+        date_key: '2026-12-06',
+        performed_at: null,
+        note: null,
+        updated_by_admin_id: null,
+      },
+    ];
+
+    const issues: IssueReport[] = [
+      {
+        id: 'iss-1',
+        aquarium_id: 'aq-old',
+        reported_by_user_id: 'stu-1',
+        reported_by_name: 'דנה כהן',
+        description: 'אין אוויר',
+        reported_at: null,
+        status: 'open',
+        resolved_by_user_id: null,
+        resolved_at: null,
+        resolution_note: null,
+      },
+    ];
+
+    const report = buildComplianceReport({
+      aquariums: [olderTank, brandNewTank, closedTank],
+      careLogs,
+      issues,
+      users,
+      windowDays: 7,
+      endDateKey: '2026-12-06',
+    });
+
+    // Excludes closed tank by default; sorted lowest compliance first
+    expect(report.summary.startDateKey).toBe('2026-11-30');
+    expect(report.summary.endDateKey).toBe('2026-12-06');
+    expect(report.summary.totalAquariums).toBe(2);
+    expect(report.summary.totalScheduled).toBe(4);
+    expect(report.summary.totalCompleted).toBe(2);
+    expect(report.summary.totalMissed).toBe(2);
+    expect(report.summary.averageCompletionRate).toBe(50);
+    expect(report.summary.belowThresholdCount).toBe(1);
+    expect(report.summary.totalOpenIssues).toBe(1);
+
+    const [rowLow, rowHigh] = report.rows;
+    expect(rowLow.aquariumId).toBe('aq-old');
+    expect(rowLow.location).toBe('אולם טרופי');
+    expect(rowLow.scheduledDaysCount).toBe(3);
+    expect(rowLow.completedDaysCount).toBe(1);
+    expect(rowLow.missedDaysCount).toBe(2);
+    expect(rowLow.completionRate).toBe(33);
+    expect(rowLow.currentMissedStreak).toBe(2);
+    expect(rowLow.openIssuesCount).toBe(1);
+
+    // Brand-new tank is NOT penalized for days before 2026-12-04
+    expect(rowHigh.aquariumId).toBe('aq-new');
+    expect(rowHigh.scheduledDaysCount).toBe(1);
+    expect(rowHigh.completedDaysCount).toBe(1);
+    expect(rowHigh.completionRate).toBe(100);
+    expect(rowHigh.currentMissedStreak).toBe(0);
+  });
+
+  it('returns null completionRate when an aquarium has zero scheduled days in window', () => {
+    const unschedTank: Aquarium = {
+      id: 'aq-none',
+      code_or_name: 'ללא ימים',
+      description: '',
+      purpose: 'תצוגה',
+      contents: '',
+      lead_student_id: 'stu-1',
+      member_ids: ['stu-1'],
+      schedule_days: [],
+      action_type: 'טיפול',
+      status: 'active',
+      created_at: null,
+      closed_at: null,
+    };
+
+    const report = buildComplianceReport({
+      aquariums: [unschedTank],
+      careLogs: [],
+      issues: [],
+      users,
+      windowDays: 30,
+      endDateKey: '2026-12-06',
+    });
+
+    expect(report.rows[0].completionRate).toBeNull();
+    expect(report.summary.averageCompletionRate).toBeNull();
+    expect(report.summary.belowThresholdCount).toBe(0);
+  });
+});
+
+describe('Feature #6: imageCompress scaling & issue photo Data URL validation', () => {
+  it('preserves aspect ratio and caps longest edge to maxDimension', () => {
+    expect(computeScaledDimensions(1800, 900, 900)).toEqual({ width: 900, height: 450 });
+    expect(computeScaledDimensions(1200, 2400, 900)).toEqual({ width: 450, height: 900 });
+    expect(computeScaledDimensions(640, 480, 900)).toEqual({ width: 640, height: 480 });
+  });
+
+  it('accepts valid JPEG/PNG/WebP base64 Data URLs and rejects invalid MIME or oversized payloads in Hebrew', () => {
+    expect(validateIssuePhotoDataUrl(null)).toBeNull();
+    expect(validateIssuePhotoDataUrl('')).toBeNull();
+    const validJpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD=';
+    expect(validateIssuePhotoDataUrl(validJpeg)).toBe(validJpeg);
+
+    // Reject SVG / non-raster XSS payloads
+    expect(() =>
+      validateIssuePhotoDataUrl('data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=')
+    ).toThrow(/פורמט התמונה/);
+    expect(() => validateIssuePhotoDataUrl('javascript:alert(1)')).toThrow(/פורמט התמונה/);
+
+    // Reject oversized > 280,000 chars
+    const oversized =
+      'data:image/jpeg;base64,' + 'A'.repeat(MAX_ISSUE_PHOTO_DATA_URL_LENGTH);
+    expect(() => validateIssuePhotoDataUrl(oversized)).toThrow(/גדולה מדי/);
+  });
+});

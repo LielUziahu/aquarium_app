@@ -4,6 +4,7 @@ import {
   Archive,
   CheckCircle2,
   Clock,
+  MapPin,
   Shield,
   User,
   UserCheck,
@@ -133,6 +134,17 @@ export function PurposeBadge({ purpose }: { purpose: string }) {
   return (
     <span className="inline-flex items-center rounded-full border border-cyan-200 bg-cyan-50 px-2.5 py-0.5 text-xs font-semibold text-cyan-900">
       {purpose}
+    </span>
+  );
+}
+
+export function LocationBadge({ location }: { location?: string | null }) {
+  const trimmed = location?.trim();
+  if (!trimmed) return null;
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+      <MapPin className="h-3 w-3 shrink-0 text-teal-700" aria-hidden="true" />
+      <span>{trimmed}</span>
     </span>
   );
 }

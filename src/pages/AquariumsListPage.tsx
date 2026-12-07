@@ -35,6 +35,7 @@ import {
   ErrorAlert,
   IssueStatusBadge,
   LoadingSpinner,
+  LocationBadge,
   PurposeBadge,
 } from '../components/common';
 
@@ -52,6 +53,7 @@ export function AquariumsListPage() {
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
+  const [locationFilter, setLocationFilter] = useState<string>('all');
 
   const todayKey = getIsraelDateKey();
 
@@ -144,6 +146,14 @@ export function AquariumsListPage() {
     return Array.from(set);
   }, [systemSettings.purposes, aquariums]);
 
+  const availableLocations = useMemo(() => {
+    const set = new Set<string>(systemSettings.locations ?? []);
+    aquariums.forEach((a) => {
+      if (a.location?.trim()) set.add(a.location.trim());
+    });
+    return Array.from(set);
+  }, [systemSettings.locations, aquariums]);
+
   const counts = useMemo(() => {
     let active = 0;
     let closed = 0;
@@ -159,6 +169,9 @@ export function AquariumsListPage() {
     return aquariums.filter((aq) => {
       if (statusFilter !== 'all' && aq.status !== statusFilter) return false;
       if (purposeFilter !== 'all' && aq.purpose !== purposeFilter) return false;
+      if (locationFilter !== 'all' && (aq.location?.trim() ?? '') !== locationFilter) {
+        return false;
+      }
       if (!q) return true;
 
       const leadName = usersById.get(aq.lead_student_id)?.display_name ?? '';
@@ -167,6 +180,7 @@ export function AquariumsListPage() {
         aq.description,
         aq.contents,
         aq.purpose,
+        aq.location ?? '',
         aq.action_type,
         leadName,
       ]
@@ -174,7 +188,7 @@ export function AquariumsListPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [aquariums, statusFilter, purposeFilter, searchQuery, usersById]);
+  }, [aquariums, statusFilter, purposeFilter, locationFilter, searchQuery, usersById]);
 
   if (!userProfile) return null;
 
@@ -188,7 +202,7 @@ export function AquariumsListPage() {
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {userProfile.role === 'student' && !systemSettings.students_view_all_aquariums
-              ? 'האקווריומים שאליהם הנך משויך/ת במגמת חקלאות ימית'
+              ? 'האקווריומים שאליהם הנך משויך/ת במגמה לחקלאות ימית'
               : 'צפייה, ניהול ומעקב אחר כלל האקווריומים במערכת'}
           </p>
         </div>
@@ -203,7 +217,7 @@ export function AquariumsListPage() {
       <div className="card p-4 space-y-3.5">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
           {/* Search Input */}
-          <div className="relative md:col-span-6">
+          <div className="relative md:col-span-4">
             <Search
               className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
               aria-hidden="true"
@@ -212,14 +226,31 @@ export function AquariumsListPage() {
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="חיפוש לפי שם אקווריום, תיאור, תכולה או אחראי..."
+              placeholder="חיפוש לפי שם, מיקום, תכולה או אחראי..."
               aria-label="חיפוש אקווריומים"
               className="input-field pr-10"
             />
           </div>
 
-          {/* Purpose Filter */}
+          {/* Room / Location Filter */}
           <div className="md:col-span-3">
+            <select
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              aria-label="סינון לפי מיקום או חממה"
+              className="input-field"
+            >
+              <option value="all">כל המיקומים</option>
+              {availableLocations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Purpose Filter */}
+          <div className="md:col-span-2">
             <select
               value={purposeFilter}
               onChange={(e) => setPurposeFilter(e.target.value)}
@@ -298,6 +329,7 @@ export function AquariumsListPage() {
                 onClick={() => {
                   setSearchQuery('');
                   setPurposeFilter('all');
+                  setLocationFilter('all');
                   setStatusFilter('all');
                 }}
                 className="btn-secondary"
@@ -350,9 +382,10 @@ export function AquariumsListPage() {
                     <AquariumStatusBadge status={aq.status} />
                   </div>
 
-                  {/* Independent Status Badges: Purpose, Role, Today's Care, Open Malfunctions */}
+                  {/* Independent Status Badges: Purpose, Location, Role, Today's Care, Open Malfunctions */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+                    <LocationBadge location={aq.location} />
 
                     {userProfile.role === 'student' && (
                       <span

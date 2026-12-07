@@ -3,12 +3,14 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Calendar,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
   Clock,
   ExternalLink,
+  MapPin,
   Search,
   Wrench,
 } from 'lucide-react';
@@ -43,7 +45,9 @@ import {
   ErrorAlert,
   IssueStatusBadge,
   LoadingSpinner,
+  LocationBadge,
   Modal,
+  PhotoLightboxModal,
   PurposeBadge,
   useToast,
 } from '../components/common';
@@ -51,11 +55,12 @@ import {
 type TableFilter = 'all' | 'pending' | 'done' | 'issues';
 
 export function DailyTrackingPage() {
-  const { userProfile } = useAuth();
+  const { userProfile, systemSettings } = useAuth();
   const { showToast } = useToast();
 
   const todayKey = getIsraelDateKey();
   const [selectedDateKey, setSelectedDateKey] = useState<string>(todayKey);
+  const [locationFilter, setLocationFilter] = useState<string>('all');
 
   const [aquariums, setAquariums] = useState<Aquarium[]>([]);
   const [careLogs, setCareLogs] = useState<CareLog[]>([]);
@@ -67,6 +72,13 @@ export function DailyTrackingPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [tableFilter, setTableFilter] = useState<TableFilter>('all');
+
+  // Photo lightbox modal state
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
 
   // Quick issue resolution modal state
   const [selectedIssue, setSelectedIssue] = useState<{
@@ -153,17 +165,32 @@ export function DailyTrackingPage() {
     [aquariums]
   );
 
-  // Active aquariums scheduled for selectedDateKey's Israel day-of-week
+  const availableLocations = useMemo(() => {
+    const set = new Set<string>(systemSettings.locations ?? []);
+    activeAquariums.forEach((aq) => {
+      if (aq.location?.trim()) set.add(aq.location.trim());
+    });
+    return Array.from(set);
+  }, [systemSettings.locations, activeAquariums]);
+
+  const locationScopedAquariums = useMemo(() => {
+    if (locationFilter === 'all') return activeAquariums;
+    return activeAquariums.filter(
+      (aq) => (aq.location?.trim() ?? '') === locationFilter
+    );
+  }, [activeAquariums, locationFilter]);
+
+  // Active aquariums scheduled for selectedDateKey's Israel day-of-week (scoped by Room filter)
   const scheduledAquariums = useMemo(
     () =>
-      activeAquariums.filter((aq) =>
+      locationScopedAquariums.filter((aq) =>
         isScheduledForDate(aq.schedule_days, selectedDateKey)
       ),
-    [activeAquariums, selectedDateKey]
+    [locationScopedAquariums, selectedDateKey]
   );
 
   // Spec Section 6.4: Active aquariums NOT scheduled for selectedDateKey that have open/in_progress issues
-  const unscheduledWithOpenIssues = useMemo(
+  const allUnscheduledWithOpenIssues = useMemo(
     () =>
       getUnscheduledAquariumsWithOpenIssues(
         aquariums,
@@ -173,15 +200,22 @@ export function DailyTrackingPage() {
     [aquariums, openIssues, selectedDateKey]
   );
 
-  // Active open issues across all active aquariums
-  const activeAquariumIdsSet = useMemo(
-    () => new Set(activeAquariums.map((a) => a.id)),
-    [activeAquariums]
+  const unscheduledWithOpenIssues = useMemo(() => {
+    if (locationFilter === 'all') return allUnscheduledWithOpenIssues;
+    return allUnscheduledWithOpenIssues.filter(
+      (group) => (group.aquarium.location?.trim() ?? '') === locationFilter
+    );
+  }, [allUnscheduledWithOpenIssues, locationFilter]);
+
+  // Active open issues across scoped active aquariums
+  const scopedAquariumIdsSet = useMemo(
+    () => new Set(locationScopedAquariums.map((a) => a.id)),
+    [locationScopedAquariums]
   );
 
   const totalOpenIssuesOnActiveTanks = useMemo(
-    () => openIssues.filter((i) => activeAquariumIdsSet.has(i.aquarium_id)).length,
-    [openIssues, activeAquariumIdsSet]
+    () => openIssues.filter((i) => scopedAquariumIdsSet.has(i.aquarium_id)).length,
+    [openIssues, scopedAquariumIdsSet]
   );
 
   const summary = useMemo(() => {
@@ -213,6 +247,7 @@ export function DailyTrackingPage() {
       const haystack = [
         aq.code_or_name,
         aq.description,
+        aq.location ?? '',
         aq.action_type,
         aq.purpose,
         ...members.map((m) => m.display_name),
@@ -282,8 +317,28 @@ export function DailyTrackingPage() {
           </p>
         </div>
 
-        {/* Date Picker Controls (Asia/Jerusalem) */}
+        {/* Room Filter + Date Picker Controls (Asia/Jerusalem) */}
         <div className="flex flex-wrap items-center gap-2">
+          <div className="relative min-w-[180px]">
+            <MapPin
+              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-700"
+              aria-hidden="true"
+            />
+            <select
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              aria-label="סינון לפי מיקום או חדר"
+              className="input-field py-2 pr-9 pl-3 text-sm font-semibold"
+            >
+              <option value="all">כל המיקומים / חדרים</option>
+              {availableLocations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={() =>
@@ -453,13 +508,16 @@ export function DailyTrackingPage() {
                   className="rounded-xl border border-rose-200 bg-white p-3.5 shadow-sm space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <Link
-                        to={`/aquariums/${aquarium.id}`}
-                        className="text-sm font-extrabold text-slate-900 hover:text-teal-700"
-                      >
-                        {aquarium.code_or_name}
-                      </Link>
+                    <div className="space-y-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Link
+                          to={`/aquariums/${aquarium.id}`}
+                          className="text-sm font-extrabold text-slate-900 hover:text-teal-700"
+                        >
+                          {aquarium.code_or_name}
+                        </Link>
+                        <LocationBadge location={aquarium.location} />
+                      </div>
                       <div className="text-xs text-slate-500">
                         אחראי: {leadName}
                         {aquarium.description ? ` • ${aquarium.description}` : ''}
@@ -480,7 +538,7 @@ export function DailyTrackingPage() {
                         key={issue.id}
                         className="flex flex-wrap items-center justify-between gap-2 text-xs"
                       >
-                        <div className="min-w-0 flex-1 space-y-0.5">
+                        <div className="min-w-0 flex-1 space-y-1">
                           <IssueStatusBadge
                             status={issue.status}
                             description={issue.description}
@@ -491,6 +549,27 @@ export function DailyTrackingPage() {
                               ? ` • ${formatIsraelDateTime(issue.reported_at)}`
                               : ''}
                           </div>
+                          {issue.photo_data_url && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLightboxPhoto({
+                                  url: issue.photo_data_url!,
+                                  title: `${aquarium.code_or_name} • ${issue.description}`,
+                                  subtitle: `דווח ע״י ${issue.reported_by_name}`,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/50 p-1 pl-2 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                            >
+                              <img
+                                src={issue.photo_data_url}
+                                alt={`צילום תקלה: ${issue.description}`}
+                                className="h-8 w-8 rounded object-cover"
+                              />
+                              <Camera className="h-3 w-3" aria-hidden="true" />
+                              צפייה בצילום
+                            </button>
+                          )}
                         </div>
                         <button
                           type="button"
@@ -650,11 +729,10 @@ export function DailyTrackingPage() {
                           >
                             {aq.code_or_name}
                           </Link>
-                          {aq.purpose && (
-                            <div className="mt-1">
-                              <PurposeBadge purpose={aq.purpose} />
-                            </div>
-                          )}
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+                            <LocationBadge location={aq.location} />
+                          </div>
                         </td>
 
                         {/* 2. תיאור קצר */}
@@ -711,22 +789,45 @@ export function DailyTrackingPage() {
                           {aqIssues.map((issue) => (
                             <div
                               key={issue.id}
-                              className="flex flex-wrap items-center justify-between gap-1.5 rounded-xl border border-rose-200 bg-rose-50/70 p-2"
+                              className="space-y-1.5 rounded-xl border border-rose-200 bg-rose-50/70 p-2"
                             >
-                              <IssueStatusBadge
-                                status={issue.status}
-                                description={issue.description}
-                              />
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  openResolveModal(issue, aq.code_or_name)
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-rose-800 shadow-sm ring-1 ring-inset ring-rose-200 hover:bg-rose-100"
-                              >
-                                <Wrench className="h-3 w-3" aria-hidden="true" />
-                                טיפול
-                              </button>
+                              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                                <IssueStatusBadge
+                                  status={issue.status}
+                                  description={issue.description}
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    openResolveModal(issue, aq.code_or_name)
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-rose-800 shadow-sm ring-1 ring-inset ring-rose-200 hover:bg-rose-100"
+                                >
+                                  <Wrench className="h-3 w-3" aria-hidden="true" />
+                                  טיפול
+                                </button>
+                              </div>
+                              {issue.photo_data_url && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setLightboxPhoto({
+                                      url: issue.photo_data_url!,
+                                      title: `${aq.code_or_name} • ${issue.description}`,
+                                      subtitle: `דווח ע״י ${issue.reported_by_name}`,
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white p-1 pl-2 text-[11px] font-bold text-rose-800 hover:bg-rose-100"
+                                >
+                                  <img
+                                    src={issue.photo_data_url}
+                                    alt={`צילום תקלה: ${issue.description}`}
+                                    className="h-8 w-8 rounded object-cover"
+                                  />
+                                  <Camera className="h-3 w-3" aria-hidden="true" />
+                                  צילום
+                                </button>
+                              )}
                             </div>
                           ))}
 
@@ -771,13 +872,16 @@ export function DailyTrackingPage() {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
+                    <div className="space-y-1">
                       <Link
                         to={`/aquariums/${aq.id}`}
                         className="text-base font-extrabold text-teal-800"
                       >
                         {aq.code_or_name}
                       </Link>
+                      <div>
+                        <LocationBadge location={aq.location} />
+                      </div>
                       {aq.description && (
                         <p className="text-xs text-slate-500">{aq.description}</p>
                       )}
@@ -818,19 +922,42 @@ export function DailyTrackingPage() {
                   {aqIssues.map((issue) => (
                     <div
                       key={issue.id}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5"
+                      className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-2.5"
                     >
-                      <IssueStatusBadge
-                        status={issue.status}
-                        description={issue.description}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => openResolveModal(issue, aq.code_or_name)}
-                        className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-800 ring-1 ring-inset ring-rose-200"
-                      >
-                        עדכון תקלה
-                      </button>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <IssueStatusBadge
+                          status={issue.status}
+                          description={issue.description}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => openResolveModal(issue, aq.code_or_name)}
+                          className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-800 ring-1 ring-inset ring-rose-200"
+                        >
+                          עדכון תקלה
+                        </button>
+                      </div>
+                      {issue.photo_data_url && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxPhoto({
+                              url: issue.photo_data_url!,
+                              title: `${aq.code_or_name} • ${issue.description}`,
+                              subtitle: `דווח ע״י ${issue.reported_by_name}`,
+                            })
+                          }
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-white p-1 pl-2 text-xs font-bold text-rose-800"
+                        >
+                          <img
+                            src={issue.photo_data_url}
+                            alt={`צילום תקלה: ${issue.description}`}
+                            className="h-9 w-9 rounded object-cover"
+                          />
+                          <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                          צפייה בצילום
+                        </button>
+                      )}
                     </div>
                   ))}
 
@@ -930,6 +1057,14 @@ export function DailyTrackingPage() {
           </div>
         </form>
       </Modal>
+      {/* Full-size Photo Lightbox */}
+      <PhotoLightboxModal
+        isOpen={Boolean(lightboxPhoto)}
+        onClose={() => setLightboxPhoto(null)}
+        photoUrl={lightboxPhoto?.url ?? null}
+        title={lightboxPhoto?.title}
+        subtitle={lightboxPhoto?.subtitle}
+      />
     </div>
   );
 }

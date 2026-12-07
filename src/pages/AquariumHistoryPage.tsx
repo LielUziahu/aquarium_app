@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowRight,
+  Camera,
   CheckCircle2,
   Clock,
   FileText,
@@ -29,6 +30,8 @@ import {
   ErrorAlert,
   IssueStatusBadge,
   LoadingSpinner,
+  LocationBadge,
+  PhotoLightboxModal,
 } from '../components/common';
 
 type HistoryFilter = 'all' | 'care' | 'issues';
@@ -49,6 +52,11 @@ export function AquariumHistoryPage() {
 
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
 
   useEffect(() => {
     if (!id) {
@@ -197,6 +205,7 @@ export function AquariumHistoryPage() {
               היסטוריית פעילות: {aquarium.code_or_name}
             </h1>
             <AquariumStatusBadge status={aquarium.status} />
+            <LocationBadge location={aquarium.location} />
           </div>
           {aquarium.status === 'closed' && aquarium.closed_at && (
             <p className="mt-1 text-xs font-medium text-slate-500">
@@ -395,6 +404,36 @@ export function AquariumHistoryPage() {
                   </div>
                 </div>
 
+                {issue.photo_data_url && (
+                  <div className="mt-3">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setLightboxPhoto({
+                          url: issue.photo_data_url!,
+                          title: `צילום תקלה: ${issue.description}`,
+                          subtitle: `דווח ע״י ${issue.reported_by_name}${
+                            issue.reported_at
+                              ? ` • ${formatIsraelDateTime(issue.reported_at)}`
+                              : ''
+                          }`,
+                        })
+                      }
+                      className="group inline-flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 p-1.5 pr-2 transition hover:border-teal-300 hover:bg-teal-50/40"
+                    >
+                      <img
+                        src={issue.photo_data_url}
+                        alt={`צילום תקלה: ${issue.description}`}
+                        className="h-14 w-14 rounded-lg object-cover shadow-sm"
+                      />
+                      <span className="inline-flex items-center gap-1 pl-2 text-xs font-bold text-teal-800 group-hover:underline">
+                        <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                        הגדלת צילום התקלה
+                      </span>
+                    </button>
+                  </div>
+                )}
+
                 {(issue.resolution_note || issue.status === 'resolved') && (
                   <div className="mt-3 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5 text-xs text-emerald-950 space-y-1">
                     {issue.resolution_note && (
@@ -419,6 +458,13 @@ export function AquariumHistoryPage() {
           })}
         </ol>
       )}
+      <PhotoLightboxModal
+        isOpen={Boolean(lightboxPhoto)}
+        onClose={() => setLightboxPhoto(null)}
+        photoUrl={lightboxPhoto?.url ?? null}
+        title={lightboxPhoto?.title}
+        subtitle={lightboxPhoto?.subtitle}
+      />
     </div>
   );
 }

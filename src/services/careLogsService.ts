@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocFromCache,
   getDocs,
   limit,
   onSnapshot,
@@ -9,8 +10,10 @@ import {
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   updateDoc,
   where,
+  type DocumentReference,
   type Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -29,6 +32,20 @@ import { AppServiceError, translateFirestoreError } from './errors';
 import { canEditOrDeleteCareLogs, canLogCare } from './permissions';
 
 export const CARE_LOGS_COLLECTION = 'care_logs';
+
+/**
+ * Returns true when running in a browser that currently reports no network connectivity.
+ */
+export function isBrowserOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function isUnavailableError(error: unknown): boolean {
+  if (typeof error === 'object' && error !== null && 'code' in error) {
+    return (error as { code?: unknown }).code === 'unavailable';
+  }
+  return false;
+}
 
 /**
  * Deterministic Firestore document ID for an aquarium's primary daily care log.
@@ -384,52 +401,98 @@ export async function logCareAction(
 
       const logRef = doc(firestore, CARE_LOGS_COLLECTION, targetDocId);
 
-      const txResult = await runTransaction(firestore, async (tx) => {
-        const existingSnap = await tx.get(logRef);
-        if (existingSnap.exists()) {
-          const existingLog = mapCareLog(
-            existingSnap.id,
-            existingSnap.data() as Record<string, unknown>
-          );
-          return {
-            log: existingLog,
-            created: false,
-            alreadyLoggedToday: true,
-          } satisfies LogCareResult;
+      const payload = {
+        id: targetDocId,
+        aquarium_id: aquarium.id,
+        user_id: currentUser.uid,
+        user_display_name: currentUser.display_name,
+        action_type: actionType,
+        date_key: dateKey,
+        performed_at: serverTimestamp(),
+        note,
+        updated_by_admin_id: null,
+      };
+
+      const optimisticLog: CareLog = {
+        id: targetDocId,
+        aquarium_id: aquarium.id,
+        user_id: currentUser.uid,
+        user_display_name: currentUser.display_name,
+        action_type: actionType,
+        date_key: dateKey,
+        performed_at: null,
+        note,
+        updated_by_admin_id: null,
+      };
+
+      const queueOffline = async (
+        ref: DocumentReference
+      ): Promise<LogCareResult> => {
+        try {
+          const cachedSnap = await getDocFromCache(ref);
+          if (cachedSnap.exists()) {
+            return {
+              log: mapCareLog(
+                cachedSnap.id,
+                cachedSnap.data() as Record<string, unknown>
+              ),
+              created: false,
+              alreadyLoggedToday: true,
+            };
+          }
+        } catch {
+          // Document not yet present in local IndexedDB cache; proceed to queue write.
         }
 
-        const payload = {
-          id: targetDocId,
-          aquarium_id: aquarium.id,
-          user_id: currentUser.uid,
-          user_display_name: currentUser.display_name,
-          action_type: actionType,
-          date_key: dateKey,
-          performed_at: serverTimestamp(),
-          note,
-          updated_by_admin_id: null,
-        };
-
-        tx.set(logRef, payload);
+        // Fire-and-forget into Firestore persistent cache so the write commits locally
+        // immediately (updating local onSnapshot listeners) and syncs when back online.
+        void setDoc(ref, payload).catch(() => {
+          // Firestore retries automatically when connectivity returns.
+        });
 
         return {
-          log: {
-            id: targetDocId,
-            aquarium_id: aquarium.id,
-            user_id: currentUser.uid,
-            user_display_name: currentUser.display_name,
-            action_type: actionType,
-            date_key: dateKey,
-            performed_at: null,
-            note,
-            updated_by_admin_id: null,
-          },
+          log: optimisticLog,
           created: true,
           alreadyLoggedToday: false,
-        } satisfies LogCareResult;
-      });
+          queuedOffline: true,
+        };
+      };
 
-      return txResult;
+      if (isBrowserOffline()) {
+        return queueOffline(logRef);
+      }
+
+      try {
+        const txResult = await runTransaction(firestore, async (tx) => {
+          const existingSnap = await tx.get(logRef);
+          if (existingSnap.exists()) {
+            const existingLog = mapCareLog(
+              existingSnap.id,
+              existingSnap.data() as Record<string, unknown>
+            );
+            return {
+              log: existingLog,
+              created: false,
+              alreadyLoggedToday: true,
+            } satisfies LogCareResult;
+          }
+
+          tx.set(logRef, payload);
+
+          return {
+            log: optimisticLog,
+            created: true,
+            alreadyLoggedToday: false,
+          } satisfies LogCareResult;
+        });
+
+        return txResult;
+      } catch (txErr) {
+        if (isUnavailableError(txErr) || isBrowserOffline()) {
+          return queueOffline(logRef);
+        }
+        throw txErr;
+      }
     } catch (err) {
       throw new AppServiceError(
         translateFirestoreError(err, 'שגיאה בשמירת תיעוד הטיפול. נסו שוב.')

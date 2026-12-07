@@ -50,6 +50,7 @@ export function AquariumFormPage() {
   const [codeOrName, setCodeOrName] = useState('');
   const [description, setDescription] = useState('');
   const [purpose, setPurpose] = useState(systemSettings.purposes[0] ?? 'ניסוי');
+  const [location, setLocation] = useState('');
   const [contents, setContents] = useState('');
   const [leadStudentId, setLeadStudentId] = useState(userProfile?.uid ?? '');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
@@ -105,6 +106,7 @@ export function AquariumFormPage() {
       setCodeOrName(existingAquarium.code_or_name);
       setDescription(existingAquarium.description);
       setPurpose(existingAquarium.purpose || systemSettings.purposes[0] || 'ניסוי');
+      setLocation(existingAquarium.location ?? '');
       setContents(existingAquarium.contents);
       setLeadStudentId(existingAquarium.lead_student_id);
       setSelectedMemberIds(
@@ -137,6 +139,12 @@ export function AquariumFormPage() {
     if (purpose.trim()) set.add(purpose.trim());
     return Array.from(set);
   }, [systemSettings.purposes, purpose]);
+
+  const locationOptions = useMemo(() => {
+    const set = new Set<string>(systemSettings.locations ?? []);
+    if (location.trim()) set.add(location.trim());
+    return Array.from(set);
+  }, [systemSettings.locations, location]);
 
   const actionTypeOptions = useMemo(() => {
     const set = new Set<string>(systemSettings.action_types);
@@ -253,6 +261,7 @@ export function AquariumFormPage() {
             code_or_name: trimmedName,
             description: description.trim(),
             purpose: purpose.trim(),
+            location: location.trim(),
             contents: contents.trim(),
             schedule_days: scheduleDays,
             action_type: actionType.trim(),
@@ -274,6 +283,7 @@ export function AquariumFormPage() {
             code_or_name: trimmedName,
             description: description.trim(),
             purpose: purpose.trim(),
+            location: location.trim(),
             contents: contents.trim(),
             lead_student_id: effectiveLeadId,
             member_ids: finalMembers,
@@ -425,6 +435,25 @@ export function AquariumFormPage() {
                 {actionTypeOptions.map((opt) => (
                   <option key={opt} value={opt}>
                     {opt}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label htmlFor="aq-location" className="label-field">
+                מיקום / חממה
+              </label>
+              <select
+                id="aq-location"
+                value={location}
+                onChange={(e) => setLocation(e.target.value)}
+                className="input-field"
+              >
+                <option value="">ללא מיקום מוגדר</option>
+                {locationOptions.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
                   </option>
                 ))}
               </select>

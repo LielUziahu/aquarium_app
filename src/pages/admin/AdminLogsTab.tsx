@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
+  Camera,
   CheckCircle2,
   ClipboardList,
   Edit3,
@@ -91,6 +92,9 @@ export function AdminLogsTab({
 
   const [confirmDeleteIssue, setConfirmDeleteIssue] = useState<IssueReport | null>(null);
   const [deletingIssue, setDeletingIssue] = useState(false);
+
+  // Full-size photo preview modal
+  const [previewPhotoIssue, setPreviewPhotoIssue] = useState<IssueReport | null>(null);
 
   // Open resolution modal automatically if Overview requested focusing on a specific issue
   useEffect(() => {
@@ -544,10 +548,28 @@ export function AdminLogsTab({
                             </Link>
                           </td>
 
-                          <td className="px-4 py-3.5 align-top max-w-xs">
+                          <td className="px-4 py-3.5 align-top max-w-xs space-y-2">
                             <p className="font-semibold text-slate-900 leading-relaxed">
                               {issue.description}
                             </p>
+                            {issue.photo_data_url && (
+                              <button
+                                type="button"
+                                onClick={() => setPreviewPhotoIssue(issue)}
+                                className="group inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-1.5 text-right transition hover:border-teal-300 hover:bg-teal-50/70"
+                                aria-label="פתיחת צילום תקלה בהגדלה"
+                              >
+                                <img
+                                  src={issue.photo_data_url}
+                                  alt="צילום תקלה"
+                                  className="h-12 w-12 rounded-lg object-cover ring-1 ring-slate-200"
+                                />
+                                <span className="inline-flex items-center gap-1 pl-1.5 text-xs font-bold text-teal-800 group-hover:underline">
+                                  <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                                  צפייה בצילום
+                                </span>
+                              </button>
+                            )}
                           </td>
 
                           <td className="px-4 py-3.5 align-top">
@@ -886,6 +908,25 @@ export function AdminLogsTab({
                 דווח על ידי {editingIssue.reported_by_name} •{' '}
                 {formatIsraelDateTime(editingIssue.reported_at)}
               </p>
+              {editingIssue.photo_data_url && (
+                <div className="mt-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewPhotoIssue(editingIssue)}
+                    className="inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-white p-1.5 transition hover:border-teal-400"
+                    aria-label="הגדלת צילום התקלה"
+                  >
+                    <img
+                      src={editingIssue.photo_data_url}
+                      alt="צילום תקלה מצורף"
+                      className="h-16 w-16 rounded-lg object-cover"
+                    />
+                    <span className="pl-2 text-xs font-bold text-teal-800">
+                      פתיחת צילום במסך מלא
+                    </span>
+                  </button>
+                </div>
+              )}
             </div>
 
             <div>
@@ -1079,6 +1120,43 @@ export function AdminLogsTab({
               מחיקת רשומה שגויה תסיר אותה מיידית מיומן ההיסטוריה ומטבלת המעקב היומי (אם
               בוצעה היום, האקווריום יחזור לסטטוס ממתין לטיפול).
             </p>
+          </div>
+        )}
+      </Modal>
+
+      {/* Full-Size Issue Photo Preview Modal */}
+      <Modal
+        isOpen={Boolean(previewPhotoIssue?.photo_data_url)}
+        onClose={() => setPreviewPhotoIssue(null)}
+        title="צילום תקלה מצורף"
+        subtitle={
+          previewPhotoIssue
+            ? `אקווריום: ${aquariumsById[previewPhotoIssue.aquarium_id]?.code_or_name ?? previewPhotoIssue.aquarium_id} • דווח על ידי ${previewPhotoIssue.reported_by_name}`
+            : undefined
+        }
+        maxWidthClass="max-w-3xl"
+        footer={
+          <button
+            type="button"
+            onClick={() => setPreviewPhotoIssue(null)}
+            className="btn-secondary py-2"
+          >
+            סגירה
+          </button>
+        }
+      >
+        {previewPhotoIssue?.photo_data_url && (
+          <div className="space-y-3 text-right">
+            <p className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-sm font-semibold text-slate-800">
+              {previewPhotoIssue.description}
+            </p>
+            <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950/5 p-2">
+              <img
+                src={previewPhotoIssue.photo_data_url}
+                alt={`צילום תקלה - ${previewPhotoIssue.description}`}
+                className="max-h-[65vh] w-auto max-w-full rounded-xl object-contain"
+              />
+            </div>
           </div>
         )}
       </Modal>

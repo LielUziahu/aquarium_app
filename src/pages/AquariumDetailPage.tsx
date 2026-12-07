@@ -1,19 +1,22 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
   ArrowRight,
   Calendar,
+  Camera,
   CheckCircle2,
   Clock,
   Edit3,
   Fish,
   History,
   Lock,
+  MapPin,
   Plus,
   QrCode,
   Send,
+  Trash2,
   Users,
   Wrench,
 } from 'lucide-react';
@@ -50,13 +53,16 @@ import {
   getIsraelDateKey,
   isScheduledForDate,
 } from '../utils/israelTime';
+import { compressIssuePhoto } from '../utils/imageCompress';
 import {
   AquariumStatusBadge,
   CareStatusBadge,
   ErrorAlert,
   IssueStatusBadge,
   LoadingSpinner,
+  LocationBadge,
   Modal,
+  PhotoLightboxModal,
   PurposeBadge,
   useToast,
 } from '../components/common';
@@ -82,8 +88,19 @@ export function AquariumDetailPage() {
   // Independent malfunction report state
   const [selectedPresets, setSelectedPresets] = useState<string[]>([]);
   const [customIssueText, setCustomIssueText] = useState('');
+  const [issuePhotoDataUrl, setIssuePhotoDataUrl] = useState<string | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [submittingIssue, setSubmittingIssue] = useState(false);
   const [issueError, setIssueError] = useState<string | null>(null);
+
+  // Photo lightbox modal state
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
 
   // Close aquarium modal state
   const [closeModalOpen, setCloseModalOpen] = useState(false);
@@ -232,10 +249,17 @@ export function AquariumDetailPage() {
         } else {
           setCareNote('');
           setExtraLogModalOpen(false);
-          showToast(
-            `בוצעה ותועדה פעולת ${aquarium.action_type} בהצלחה!`,
-            'success'
-          );
+          if (result.queuedOffline) {
+            showToast(
+              'אין קליטה — תיעוד הפעולה נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
+              'warning'
+            );
+          } else {
+            showToast(
+              `בוצעה ותועדה פעולת ${aquarium.action_type} בהצלחה!`,
+              'success'
+            );
+          }
         }
       } catch (err) {
         const msg =
@@ -265,10 +289,41 @@ export function AquariumDetailPage() {
     return parts.join(' • ');
   }, [selectedPresets, customIssueText]);
 
+  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoError(null);
+    setCompressingPhoto(true);
+    try {
+      const compressed = await compressIssuePhoto(file);
+      setIssuePhotoDataUrl(compressed);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'לא ניתן לעבד את התמונה שנבחרה. נסו שוב.';
+      setPhotoError(msg);
+      setIssuePhotoDataUrl(null);
+    } finally {
+      setCompressingPhoto(false);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    setIssuePhotoDataUrl(null);
+    setPhotoError(null);
+    if (photoInputRef.current) {
+      photoInputRef.current.value = '';
+    }
+  };
+
   const handleSubmitIssue = useCallback(
     async (e?: React.FormEvent) => {
       e?.preventDefault();
-      if (!aquarium || !userProfile || submittingIssue) return;
+      if (!aquarium || !userProfile || submittingIssue || compressingPhoto) return;
       setIssueError(null);
 
       if (!composedIssueDescription.trim()) {
@@ -278,17 +333,30 @@ export function AquariumDetailPage() {
 
       setSubmittingIssue(true);
       try {
-        await createIssueReport(
+        const created = await createIssueReport(
           {
             aquarium_id: aquarium.id,
             description: composedIssueDescription,
+            photo_data_url: issuePhotoDataUrl,
           },
           userProfile,
           aquarium
         );
         setSelectedPresets([]);
         setCustomIssueText('');
-        showToast('דיווח התקלה נשלח בהצלחה ומוצג מיד לצוות ההוראה', 'warning');
+        setIssuePhotoDataUrl(null);
+        setPhotoError(null);
+        if (photoInputRef.current) {
+          photoInputRef.current.value = '';
+        }
+        if (created.queuedOffline) {
+          showToast(
+            'אין קליטה — דיווח התקלה נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
+            'warning'
+          );
+        } else {
+          showToast('דיווח התקלה נשלח בהצלחה ומוצג מיד לצוות ההוראה', 'warning');
+        }
       } catch (err) {
         const msg =
           err instanceof Error
@@ -299,7 +367,15 @@ export function AquariumDetailPage() {
         setSubmittingIssue(false);
       }
     },
-    [aquarium, userProfile, submittingIssue, composedIssueDescription, showToast]
+    [
+      aquarium,
+      userProfile,
+      submittingIssue,
+      compressingPhoto,
+      composedIssueDescription,
+      issuePhotoDataUrl,
+      showToast,
+    ]
   );
 
   const handleCloseAquarium = async () => {
@@ -435,6 +511,12 @@ export function AquariumDetailPage() {
                   <Fish className="h-3.5 w-3.5" aria-hidden="true" />
                   {aquarium.purpose || 'אקווריום'}
                 </span>
+                {aquarium.location?.trim() && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-teal-50">
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                    {aquarium.location}
+                  </span>
+                )}
                 <span className="text-xs text-teal-100">
                   {formatIsraelDateWithDay(todayKey)}
                 </span>
@@ -741,6 +823,35 @@ export function AquariumDetailPage() {
                           {issue.resolution_note}
                         </p>
                       )}
+                      {issue.photo_data_url && (
+                        <div className="pt-1.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setLightboxPhoto({
+                                url: issue.photo_data_url!,
+                                title: `צילום תקלה: ${issue.description}`,
+                                subtitle: `דווח ע״י ${issue.reported_by_name}${
+                                  issue.reported_at
+                                    ? ` • ${formatIsraelDateTime(issue.reported_at)}`
+                                    : ''
+                                }`,
+                              })
+                            }
+                            className="group inline-flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50/50 p-1.5 pr-2 transition hover:border-rose-400"
+                          >
+                            <img
+                              src={issue.photo_data_url}
+                              alt={`צילום תקלה: ${issue.description}`}
+                              className="h-12 w-12 rounded-lg object-cover shadow-sm"
+                            />
+                            <span className="inline-flex items-center gap-1 pl-2 text-xs font-bold text-rose-800 group-hover:underline">
+                              <Camera className="h-3.5 w-3.5" aria-hidden="true" />
+                              צפייה בצילום
+                            </span>
+                          </button>
+                        </div>
+                      )}
                     </div>
 
                     {userCanManageIssues && (
@@ -826,9 +937,85 @@ export function AquariumDetailPage() {
                   />
                 </div>
 
+                {/* Optional Malfunction Photo Capture / Upload */}
+                <div className="space-y-2">
+                  <span className="label-field">צילום תקלה (אופציונלי)</span>
+                  <input
+                    ref={photoInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={(e) => void handlePhotoChange(e)}
+                    className="hidden"
+                    aria-label="בחירת או צילום תמונת תקלה"
+                  />
+
+                  {!issuePhotoDataUrl ? (
+                    <button
+                      type="button"
+                      onClick={() => photoInputRef.current?.click()}
+                      disabled={submittingIssue || compressingPhoto}
+                      className="btn-secondary w-full border-dashed border-rose-300 bg-rose-50/30 py-3 text-rose-900 hover:bg-rose-50"
+                    >
+                      <Camera className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                      <span>
+                        {compressingPhoto
+                          ? 'מעבד ודוחס צילום...'
+                          : 'צילום תקלה (אופציונלי)'}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-2.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setLightboxPhoto({
+                            url: issuePhotoDataUrl,
+                            title: 'תצוגה מקדימה של צילום התקלה',
+                          })
+                        }
+                        className="flex items-center gap-3 text-right"
+                      >
+                        <img
+                          src={issuePhotoDataUrl}
+                          alt="תצוגה מקדימה של צילום התקלה"
+                          className="h-16 w-16 rounded-xl object-cover shadow-sm"
+                        />
+                        <div className="text-xs">
+                          <div className="font-bold text-slate-800">
+                            הצילום מוכן לשליחה
+                          </div>
+                          <div className="text-teal-700 underline">
+                            לחצו להגדלה
+                          </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleRemovePhoto}
+                        disabled={submittingIssue}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        הסרת צילום
+                      </button>
+                    </div>
+                  )}
+
+                  {photoError && (
+                    <p className="text-xs font-semibold text-rose-700">
+                      {photoError}
+                    </p>
+                  )}
+                </div>
+
                 <button
                   type="submit"
-                  disabled={submittingIssue || !composedIssueDescription.trim()}
+                  disabled={
+                    submittingIssue ||
+                    compressingPhoto ||
+                    !composedIssueDescription.trim()
+                  }
                   className="btn-danger min-h-[50px] w-full py-3 text-base"
                 >
                   <Send className="h-4 w-4" aria-hidden="true" />
@@ -860,8 +1047,9 @@ export function AquariumDetailPage() {
 
           <div className="flex flex-wrap items-center gap-2">
             <dt className="text-xs font-bold text-slate-500">ייעוד:</dt>
-            <dd>
+            <dd className="flex flex-wrap items-center gap-2">
               <PurposeBadge purpose={aquarium.purpose || 'כללי'} />
+              <LocationBadge location={aquarium.location} />
             </dd>
           </div>
 
@@ -1065,6 +1253,14 @@ export function AquariumDetailPage() {
           </div>
         </form>
       </Modal>
+      {/* Full-size Photo Lightbox */}
+      <PhotoLightboxModal
+        isOpen={Boolean(lightboxPhoto)}
+        onClose={() => setLightboxPhoto(null)}
+        photoUrl={lightboxPhoto?.url ?? null}
+        title={lightboxPhoto?.title}
+        subtitle={lightboxPhoto?.subtitle}
+      />
     </div>
   );
 }

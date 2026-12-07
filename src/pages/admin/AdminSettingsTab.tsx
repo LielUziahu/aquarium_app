@@ -28,6 +28,8 @@ interface PresetListEditorProps {
   items: string[];
   placeholder: string;
   minItems?: number;
+  maxItems?: number;
+  maxItemLength?: number;
   onAdd: (value: string) => void;
   onRemove: (value: string) => void;
 }
@@ -38,6 +40,8 @@ function PresetListEditor({
   items,
   placeholder,
   minItems = 0,
+  maxItems,
+  maxItemLength = 100,
   onAdd,
   onRemove,
 }: PresetListEditorProps) {
@@ -49,6 +53,14 @@ function PresetListEditor({
     const cleaned = inputValue.trim();
     if (!cleaned) {
       setLocalError('יש להזין ערך לפני ההוספה.');
+      return;
+    }
+    if (cleaned.length > maxItemLength) {
+      setLocalError(`הערך ארוך מדי (עד ${maxItemLength} תווים).`);
+      return;
+    }
+    if (maxItems !== undefined && items.length >= maxItems) {
+      setLocalError(`ניתן להגדיר עד ${maxItems} ערכים ברשימה זו.`);
       return;
     }
     if (items.some((item) => item.trim() === cleaned)) {
@@ -191,6 +203,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
   const [malfunctionPresets, setMalfunctionPresets] = useState<string[]>(
     settings.malfunction_presets
   );
+  const [locations, setLocations] = useState<string[]>(settings.locations);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -204,6 +217,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     setPurposes(settings.purposes);
     setActionTypes(settings.action_types);
     setMalfunctionPresets(settings.malfunction_presets);
+    setLocations(settings.locations);
   }, [settings]);
 
   const hasUnsavedChanges = useMemo(() => {
@@ -215,7 +229,8 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       JSON.stringify(purposes) !== JSON.stringify(settings.purposes) ||
       JSON.stringify(actionTypes) !== JSON.stringify(settings.action_types) ||
       JSON.stringify(malfunctionPresets) !==
-        JSON.stringify(settings.malfunction_presets)
+        JSON.stringify(settings.malfunction_presets) ||
+      JSON.stringify(locations) !== JSON.stringify(settings.locations)
     );
   }, [
     studentsViewAll,
@@ -225,6 +240,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     purposes,
     actionTypes,
     malfunctionPresets,
+    locations,
     settings,
   ]);
 
@@ -249,6 +265,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
         purposes,
         action_types: actionTypes,
         malfunction_presets: malfunctionPresets,
+        locations,
       });
       showToast('הגדרות המערכת נשמרו בהצלחה ומוחלות מיידית על כלל המשתמשים', 'success');
     } catch (err) {
@@ -268,6 +285,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     setPurposes([...DEFAULT_SYSTEM_SETTINGS.purposes]);
     setActionTypes([...DEFAULT_SYSTEM_SETTINGS.action_types]);
     setMalfunctionPresets([...DEFAULT_SYSTEM_SETTINGS.malfunction_presets]);
+    setLocations([...DEFAULT_SYSTEM_SETTINGS.locations]);
     setError(null);
   };
 
@@ -343,7 +361,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
         <PolicyToggleRow
           id="toggle-daily-reminder-1300"
           title="הפעל תזכורת יומית בשעה 13:00 לאקווריומים שלא טופלו"
-          description="מסמן למערכת ולתצוגת המעקב היומי להדגיש ולהתריע החל מהשעה 13:00 (שעון ישראל) על אקווריומים מתוכננים שטרם בוצע בהם טיפול."
+          description="כאשר מופעל, המערכת שולחת באופן אוטומטי מדי יום בשעה 13:00 (שעון ישראל) דוא״ל סיכום למורים ולמנהלים עם רשימת האקווריומים המתוכננים שטרם טופלו והתקלות הפתוחות במגמה."
           checked={enableReminder1300}
           onChange={setEnableReminder1300}
         />
@@ -365,7 +383,21 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <PresetListEditor
+            title="מיקומים / חדרים וחממות"
+            description="חדרי המגמה, אולמות, חממות וחצרות לבחירה ולסינון במעקב היומי"
+            items={locations}
+            placeholder="הוספת חדר או חממה..."
+            minItems={0}
+            maxItems={20}
+            maxItemLength={100}
+            onAdd={(val) => setLocations((prev) => [...prev, val])}
+            onRemove={(val) =>
+              setLocations((prev) => prev.filter((item) => item !== val))
+            }
+          />
+
           <PresetListEditor
             title="ייעודי אקווריום"
             description="לדוגמה: ניסוי, תצוגה, רבייה"

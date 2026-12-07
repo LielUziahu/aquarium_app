@@ -184,6 +184,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       '/aquariums/:id/history',
       '/aquariums/:id',
       '/daily',
+      '/compliance',
       '/admin',
     ];
     for (const route of requiredRoutes) {
@@ -292,6 +293,95 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(layoutSource).toContain('עדכון שם');
     expect(layoutSource).toContain('שם פרטי');
     expect(layoutSource).toContain('שם משפחה');
+    expect(layoutSource).toContain('סריקת QR');
+    expect(layoutSource).toContain('דוח עמידה');
+    expect(layoutSource).toContain('OfflineBanner');
+    expect(layoutSource).toContain('QrScannerModal');
+
+    // New feature components & pages (QR scanner, Offline banner, Compliance report, Issue photos, Admin name edit & locations)
+    const qrModalSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/QrScannerModal.tsx'),
+      'utf8'
+    );
+    expect(qrModalSource).toContain("from 'jsqr'");
+    expect(qrModalSource).toContain('סריקת QR לאקווריום');
+    expect(qrModalSource).toContain('הזנת מזהה ידנית');
+
+    const offlineSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/OfflineBanner.tsx'),
+      'utf8'
+    );
+    expect(offlineSource).toContain('אין קליטה');
+
+    const complianceSource = readFileSync(
+      resolve(SRC_DIR, 'pages/ComplianceReportPage.tsx'),
+      'utf8'
+    );
+    expect(complianceSource).toContain('דוח עמידה בטיפולים');
+    expect(complianceSource).toContain('7 ימים אחרונים');
+    expect(complianceSource).toContain('30 ימים אחרונים');
+    expect(complianceSource).toContain('ייצוא דוח CSV');
+
+    expect(detailSource).toContain('צילום תקלה');
+    expect(detailSource).toContain('PhotoLightboxModal');
+
+    const adminUsersSource = readFileSync(
+      resolve(SRC_DIR, 'pages/admin/AdminUsersTab.tsx'),
+      'utf8'
+    );
+    expect(adminUsersSource).toContain('עריכת שם');
+    expect(adminUsersSource).toContain('updateUserFullName');
+
+    const adminSettingsSource = readFileSync(
+      resolve(SRC_DIR, 'pages/admin/AdminSettingsTab.tsx'),
+      'utf8'
+    );
+    expect(adminSettingsSource).toContain('מיקומים / חדרים וחממות');
+  });
+
+  it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
+    const filesToAudit = [
+      resolve(ROOT, 'index.html'),
+      resolve(ROOT, 'public/manifest.webmanifest'),
+      resolve(ROOT, 'scripts/daily-reminder.mjs'),
+      ...walkFiles(SRC_DIR, ['.ts', '.tsx']),
+    ];
+
+    const stalePatterns: Array<{ label: string; regex: RegExp }> = [
+      { label: 'מגמת חקלאות ימית', regex: /מגמת חקלאות ימית/ },
+      { label: 'מערכת חקלאות ימית', regex: /מערכת חקלאות ימית/ },
+      { label: 'bare מגמה לחקלאות ימית', regex: /(?<![הבלשמ])מגמה לחקלאות ימית/ },
+    ];
+
+    const staleFindings: string[] = [];
+    for (const file of filesToAudit) {
+      const rel = relative(ROOT, file).replace(/\\/g, '/');
+      const content = readFileSync(file, 'utf8');
+      for (const { label, regex } of stalePatterns) {
+        if (regex.test(content)) {
+          staleFindings.push(`${rel}: contains stale branding "${label}"`);
+        }
+      }
+    }
+
+    expect(
+      staleFindings,
+      `Found stale branding strings:\n${staleFindings.join('\n')}`
+    ).toEqual([]);
+
+    // Confirm updated branding appears in primary shell files
+    for (const relPath of [
+      'index.html',
+      'public/manifest.webmanifest',
+      'src/pages/LoginPage.tsx',
+      'src/components/layout/AppLayout.tsx',
+      'scripts/daily-reminder.mjs',
+    ]) {
+      const text = readFileSync(resolve(ROOT, relPath), 'utf8');
+      expect(text, `Expected "המגמה לחקלאות ימית" in ${relPath}`).toContain(
+        'המגמה לחקלאות ימית'
+      );
+    }
   });
 
   it('has ZERO hardcoded English UI labels, buttons, placeholders, aria-labels, or headers across all TSX files', () => {

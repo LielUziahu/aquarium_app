@@ -73,6 +73,7 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
       typeof data.code_or_name === 'string' ? data.code_or_name : 'אקווריום ללא שם',
     description: typeof data.description === 'string' ? data.description : '',
     purpose: typeof data.purpose === 'string' ? data.purpose : '',
+    location: typeof data.location === 'string' ? data.location.trim() : '',
     contents: typeof data.contents === 'string' ? data.contents : '',
     lead_student_id: leadId,
     member_ids: normalizeMemberIds(leadId, rawMembers),
@@ -258,6 +259,13 @@ export async function createAquarium(
 
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
+  const location = (input.location ?? '').trim();
+  if (location.length > 100) {
+    throw new AppServiceError(
+      'שם המיקום ארוך מדי (עד 100 תווים).',
+      'validation-error'
+    );
+  }
 
   const firestore = getDbOrThrow();
   try {
@@ -267,6 +275,7 @@ export async function createAquarium(
       code_or_name: codeOrName,
       description: input.description.trim(),
       purpose: input.purpose.trim(),
+      location,
       contents: input.contents.trim(),
       lead_student_id: leadStudentId,
       member_ids: memberIds,
@@ -284,6 +293,7 @@ export async function createAquarium(
       code_or_name: payload.code_or_name,
       description: payload.description,
       purpose: payload.purpose,
+      location: payload.location,
       contents: payload.contents,
       lead_student_id: payload.lead_student_id,
       member_ids: payload.member_ids,
@@ -335,6 +345,17 @@ export async function updateAquarium(
 
   if (updates.purpose !== undefined) {
     patch.purpose = updates.purpose.trim();
+  }
+
+  if (updates.location !== undefined) {
+    const trimmedLocation = updates.location.trim();
+    if (trimmedLocation.length > 100) {
+      throw new AppServiceError(
+        'שם המיקום ארוך מדי (עד 100 תווים).',
+        'validation-error'
+      );
+    }
+    patch.location = trimmedLocation;
   }
 
   if (updates.contents !== undefined) {

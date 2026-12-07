@@ -25,6 +25,7 @@ import { AquariumDetailPage } from './pages/AquariumDetailPage';
 import { AquariumHistoryPage } from './pages/AquariumHistoryPage';
 import { PrintableQrPage } from './pages/PrintableQrPage';
 import { DailyTrackingPage } from './pages/DailyTrackingPage';
+import { ComplianceReportPage } from './pages/ComplianceReportPage';
 import AdminPortalPage from './pages/admin/AdminPortalPage';
 
 function RedirectToLoginWithReturn() {
@@ -148,11 +149,11 @@ function CompleteProfileScreen() {
           <div className="mb-6 flex flex-col items-center text-center">
             <img
               src={schoolLogo}
-              alt="סמל מגמת חקלאות ימית מבואות ים"
+              alt="סמל המגמה לחקלאות ימית מבואות ים"
               className="mb-3 h-24 w-24 rounded-full bg-white p-1.5 shadow-md ring-1 ring-slate-200/90 object-contain"
             />
             <span className="inline-flex items-center rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-teal-800 ring-1 ring-inset ring-teal-200">
-              מגמת חקלאות ימית • מבואות ים
+              המגמה לחקלאות ימית • מבואות ים
             </span>
             <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-slate-900">
               השלמת פרטים להרשמה
@@ -393,6 +394,15 @@ export function App() {
               element={
                 <TeacherAdminRoute>
                   <DailyTrackingPage />
+                </TeacherAdminRoute>
+              }
+            />
+
+            <Route
+              path="/compliance"
+              element={
+                <TeacherAdminRoute>
+                  <ComplianceReportPage />
                 </TeacherAdminRoute>
               }
             />

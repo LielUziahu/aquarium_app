@@ -7,6 +7,7 @@ import {
   Edit3,
   Fish,
   History,
+  MapPin,
   Plus,
   Printer,
   QrCode,
@@ -54,6 +55,7 @@ interface AdminAquariumsTabProps {
 
 interface EditFormState {
   code_or_name: string;
+  location: string;
   description: string;
   purpose: string;
   contents: string;
@@ -77,6 +79,7 @@ export function AdminAquariumsTab({
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'closed'>('all');
+  const [locationFilter, setLocationFilter] = useState<string>('all');
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
   const [leadFilter, setLeadFilter] = useState<string>('all');
   const [onlyOpenIssues, setOnlyOpenIssues] = useState(false);
@@ -123,10 +126,26 @@ export function AdminAquariumsTab({
     return Array.from(set);
   }, [settings.action_types, aquariums]);
 
+  const availableLocations = useMemo(() => {
+    const set = new Set<string>(settings.locations ?? []);
+    for (const aq of aquariums) {
+      if (aq.location && aq.location.trim()) set.add(aq.location.trim());
+    }
+    return Array.from(set);
+  }, [settings.locations, aquariums]);
+
   const filteredAquariums = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return aquariums.filter((aq) => {
       if (statusFilter !== 'all' && aq.status !== statusFilter) return false;
+      if (locationFilter !== 'all') {
+        const aqLoc = aq.location?.trim() ?? '';
+        if (locationFilter === '__none__') {
+          if (aqLoc !== '') return false;
+        } else if (aqLoc !== locationFilter) {
+          return false;
+        }
+      }
       if (purposeFilter !== 'all' && aq.purpose !== purposeFilter) return false;
       if (leadFilter !== 'all' && aq.lead_student_id !== leadFilter) return false;
       if (onlyOpenIssues && !(openIssuesCountByAquarium[aq.id] > 0)) return false;
@@ -135,6 +154,7 @@ export function AdminAquariumsTab({
         const leadName = usersById[aq.lead_student_id]?.display_name?.toLowerCase() ?? '';
         const matches =
           aq.code_or_name.toLowerCase().includes(q) ||
+          (aq.location ?? '').toLowerCase().includes(q) ||
           aq.description.toLowerCase().includes(q) ||
           aq.contents.toLowerCase().includes(q) ||
           aq.purpose.toLowerCase().includes(q) ||
@@ -147,6 +167,7 @@ export function AdminAquariumsTab({
     aquariums,
     searchQuery,
     statusFilter,
+    locationFilter,
     purposeFilter,
     leadFilter,
     onlyOpenIssues,
@@ -188,6 +209,7 @@ export function AdminAquariumsTab({
     setMemberSearch('');
     setEditForm({
       code_or_name: aq.code_or_name,
+      location: aq.location?.trim() ?? '',
       description: aq.description,
       purpose: aq.purpose || settings.purposes[0] || 'ניסוי',
       contents: aq.contents,
@@ -249,6 +271,7 @@ export function AdminAquariumsTab({
         editingAquarium.id,
         {
           code_or_name: editForm.code_or_name.trim(),
+          location: editForm.location.trim(),
           description: editForm.description.trim(),
           purpose: editForm.purpose.trim(),
           contents: editForm.contents.trim(),
@@ -369,7 +392,7 @@ export function AdminAquariumsTab({
               type="search"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="חיפוש לפי שם, תיאור, תכולה או אחראי..."
+              placeholder="חיפוש לפי שם, מיקום, תיאור, תכולה או אחראי..."
               className="input-field pr-10"
             />
           </div>
@@ -389,7 +412,24 @@ export function AdminAquariumsTab({
             </select>
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
+            <select
+              aria-label="סינון לפי מיקום או חממה"
+              value={locationFilter}
+              onChange={(e) => setLocationFilter(e.target.value)}
+              className="input-field"
+            >
+              <option value="all">כל המיקומים</option>
+              <option value="__none__">ללא מיקום מוגדר</option>
+              {availableLocations.map((loc) => (
+                <option key={loc} value={loc}>
+                  {loc}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="md:col-span-2">
             <select
               aria-label="סינון לפי ייעוד"
               value={purposeFilter}
@@ -405,7 +445,7 @@ export function AdminAquariumsTab({
             </select>
           </div>
 
-          <div className="md:col-span-3">
+          <div className="md:col-span-2">
             <select
               aria-label="סינון לפי תלמיד אחראי"
               value={leadFilter}
@@ -524,6 +564,12 @@ export function AdminAquariumsTab({
                             {aq.code_or_name}
                           </Link>
                           {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+                          {aq.location && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                              <MapPin className="h-3 w-3 text-teal-700" aria-hidden="true" />
+                              {aq.location}
+                            </span>
+                          )}
                         </div>
                         {aq.description && (
                           <p className="mt-1 line-clamp-2 max-w-xs text-xs text-slate-500">
@@ -768,6 +814,27 @@ export function AdminAquariumsTab({
                   ))}
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label htmlFor="admin-aq-location" className="label-field">
+                מיקום / חממה
+              </label>
+              <select
+                id="admin-aq-location"
+                value={editForm.location}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, location: e.target.value })
+                }
+                className="input-field"
+              >
+                <option value="">ללא מיקום מוגדר</option>
+                {availableLocations.map((loc) => (
+                  <option key={loc} value={loc}>
+                    {loc}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div>

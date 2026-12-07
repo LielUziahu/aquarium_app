@@ -7,7 +7,13 @@ import {
   OAuthProvider,
   type Auth,
 } from 'firebase/auth';
-import { getFirestore, type Firestore } from 'firebase/firestore';
+import {
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
+} from 'firebase/firestore';
 import { firebaseConfig, isFirebaseConfigured } from '../firebaseConfig';
 
 export { firebaseConfig, isFirebaseConfigured };
@@ -21,10 +27,28 @@ let dbInstance: Firestore | null = null;
 let googleProviderInstance: GoogleAuthProvider | null = null;
 let microsoftProviderInstance: OAuthProvider | null = null;
 
+function createFirestoreInstance(firebaseApp: FirebaseApp): Firestore {
+  try {
+    return initializeFirestore(firebaseApp, {
+      localCache: persistentLocalCache({
+        tabManager: persistentMultipleTabManager(),
+      }),
+    });
+  } catch {
+    try {
+      return initializeFirestore(firebaseApp, {
+        localCache: persistentLocalCache(),
+      });
+    } catch {
+      return getFirestore(firebaseApp);
+    }
+  }
+}
+
 if (isFirebaseConfigured()) {
   appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
   authInstance = getAuth(appInstance);
-  dbInstance = getFirestore(appInstance);
+  dbInstance = createFirestoreInstance(appInstance);
 
   // Persist login locally so students remain signed in across QR code scans on mobile.
   void setPersistence(authInstance, browserLocalPersistence).catch(() => {

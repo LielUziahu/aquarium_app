@@ -7,6 +7,20 @@ export const BOOTSTRAP_ADMIN_EMAILS: readonly string[] = [
   'liel245@gmail.com',
 ];
 
+export const DEFAULT_AQUARIUM_LOCATIONS: readonly string[] = [
+  'אולם מספר 1',
+  'אולם ים תיכון',
+  'אולם טרופי',
+  'חדר ניסויי אלמוגים',
+  'חוות אלמוגים',
+  'חדר מדוזות',
+  'חממת אלמוגים',
+  'חדר ניסויים 1',
+  'חדר ניסויים 2',
+  'חצר מזרחית',
+  'חצר מערבית',
+];
+
 export type UserRole = 'admin' | 'teacher' | 'student';
 export type AquariumStatus = 'active' | 'closed';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved';
@@ -46,6 +60,7 @@ export interface Aquarium {
   code_or_name: string;
   description: string;
   purpose: string;
+  location?: string;
   contents: string;
   lead_student_id: string;
   /** Always includes lead_student_id + assigned group member UIDs */
@@ -87,12 +102,15 @@ export interface IssueReport {
   reported_by_user_id: string;
   reported_by_name: string;
   description: string;
+  photo_data_url?: string | null;
   reported_at: Timestamp | null;
   status: IssueStatus;
   resolved_by_user_id: string | null;
   resolved_at: Timestamp | null;
   resolution_note: string | null;
 }
+
+export type CreateIssueResult = IssueReport & { queuedOffline?: boolean };
 
 export interface SystemSettings {
   students_view_all_aquariums: boolean;
@@ -104,6 +122,7 @@ export interface SystemSettings {
   purposes: string[];
   action_types: string[];
   malfunction_presets: string[];
+  locations: string[];
 }
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
@@ -116,12 +135,14 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   purposes: ['ניסוי', 'תצוגה'],
   action_types: ['האכלה', 'טיפול'],
   malfunction_presets: ['אין אוויר', 'אין מים', 'המשאבה לא עובדת'],
+  locations: [...DEFAULT_AQUARIUM_LOCATIONS],
 };
 
 export interface CreateAquariumInput {
   code_or_name: string;
   description: string;
   purpose: string;
+  location?: string;
   contents: string;
   lead_student_id: string;
   member_ids: string[];
@@ -133,6 +154,7 @@ export interface UpdateAquariumInput {
   code_or_name?: string;
   description?: string;
   purpose?: string;
+  location?: string;
   contents?: string;
   lead_student_id?: string;
   member_ids?: string[];
@@ -156,6 +178,7 @@ export interface LogCareResult {
   log: CareLog;
   created: boolean;
   alreadyLoggedToday: boolean;
+  queuedOffline?: boolean;
 }
 
 export interface UpdateCareLogInput {
@@ -167,6 +190,7 @@ export interface UpdateCareLogInput {
 export interface CreateIssueReportInput {
   aquarium_id: string;
   description: string;
+  photo_data_url?: string | null;
 }
 
 export interface UpdateIssueStatusInput {

@@ -94,7 +94,13 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
 
   it('enforces aquariums/{aquariumId} RBAC across Admin, Teacher, Lead Student, Group Member, and Unassigned Student', () => {
     const aqBlock = extractBlock(rulesText, 'match /aquariums/{aquariumId}');
+    const validAqFn = extractBlock(rulesText, 'function isValidAquarium(aquariumId, data)');
     const transitionFn = extractBlock(rulesText, 'function isValidAquariumStatusTransition()');
+
+    // Optional location field bounded to 100 chars and editable by group members
+    expect(validAqFn).toContain("'location'");
+    expect(validAqFn).toContain("(!('location' in data) || isBoundedString(data.location, 100))");
+    expect(aqBlock).toContain("'location'");
 
     // Read respects admin/teacher, studentsCanViewAll, or membership
     expect(aqBlock).toContain('isAdminOrTeacher()');
@@ -183,6 +189,14 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(stripComments(issuesBlock)).not.toContain('care_logs');
 
+    // Photo attachment validation & immutability on update
+    expect(validIssueFn).toContain("'photo_data_url'");
+    expect(validIssueFn).toContain('data.photo_data_url.size() <= 280000');
+    expect(validIssueFn).toContain(
+      "data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')"
+    );
+    expect(issuesBlock).toContain("'photo_data_url'");
+
     // Only Admin or Teacher can update status (open / in_progress / resolved) and resolution metadata
     expect(issuesBlock).toMatch(/allow update:\s*if\s*isAdminOrTeacher\(\)/);
     expect(validIssueFn).toContain("data.status in ['open', 'in_progress', 'resolved']");
@@ -202,6 +216,8 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(settingsBlock).toMatch(/allow delete:\s*if\s*false;/);
     expect(validSettingsFn).toContain('isValidPreapprovedAdmins(data.preapproved_admins)');
     expect(validSettingsFn).toContain('isValidPreapprovedTeachers(data.preapproved_teachers)');
+    expect(validSettingsFn).toContain("'locations'");
+    expect(validSettingsFn).toContain("(!('locations' in data) || isValidPresetList20(data.locations, 0, 100))");
   });
 
   it('defines composite Firestore indexes covering aquarium_id + date_key and ordering queries', () => {

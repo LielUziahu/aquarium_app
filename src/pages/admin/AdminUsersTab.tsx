@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   MailPlus,
+  Pencil,
   Search,
   Shield,
   ShieldAlert,
@@ -24,6 +25,7 @@ import {
   removePreapprovedEmail,
   setUserActiveStatus,
   translateFirestoreError,
+  updateUserFullName,
   updateUserRole,
 } from '../../services';
 import { formatIsraelShortDate } from '../../utils/israelTime';
@@ -55,6 +57,53 @@ export function AdminUsersTab({
 
   const [busyUserIds, setBusyUserIds] = useState<Record<string, boolean>>({});
   const [confirmToggleUser, setConfirmToggleUser] = useState<User | null>(null);
+
+  // Edit user full name modal
+  const [editingNameUser, setEditingNameUser] = useState<User | null>(null);
+  const [editFirstName, setEditFirstName] = useState('');
+  const [editLastName, setEditLastName] = useState('');
+  const [savingName, setSavingName] = useState(false);
+
+  const openEditNameModal = (user: User) => {
+    let initialFirst = user.first_name?.trim() ?? '';
+    let initialLast = user.last_name?.trim() ?? '';
+    if (!initialFirst && !initialLast && user.display_name) {
+      const parts = user.display_name.trim().split(/\s+/);
+      initialFirst = parts[0] ?? '';
+      initialLast = parts.slice(1).join(' ');
+    }
+    setEditingNameUser(user);
+    setEditFirstName(initialFirst);
+    setEditLastName(initialLast);
+  };
+
+  const handleSaveUserName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingNameUser) return;
+    const cleanFirst = editFirstName.trim();
+    const cleanLast = editLastName.trim();
+    if (!cleanFirst || !cleanLast) {
+      showToast('יש להזין שם פרטי ושם משפחה.', 'warning');
+      return;
+    }
+
+    setSavingName(true);
+    try {
+      await updateUserFullName(editingNameUser.uid, cleanFirst, cleanLast);
+      showToast(
+        `שם המשתמש עודכן בהצלחה ל-"${cleanFirst} ${cleanLast}"`,
+        'success'
+      );
+      setEditingNameUser(null);
+    } catch (err) {
+      showToast(
+        translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.'),
+        'error'
+      );
+    } finally {
+      setSavingName(false);
+    }
+  };
 
   // Pre-approved email inputs
   const [newAdminEmail, setNewAdminEmail] = useState('');
@@ -445,28 +494,40 @@ export function AdminUsersTab({
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        <button
-                          type="button"
-                          disabled={isProtected || isBusy}
-                          onClick={() => setConfirmToggleUser(user)}
-                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                            user.is_active
-                              ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
-                              : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
-                          }`}
-                        >
-                          {user.is_active ? (
-                            <>
-                              <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
-                              השבתת חשבון
-                            </>
-                          ) : (
-                            <>
-                              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
-                              הפעלת חשבון
-                            </>
-                          )}
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => openEditNameModal(user)}
+                            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 transition hover:border-teal-300 hover:bg-teal-50 hover:text-teal-900 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                            עריכת שם
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={isProtected || isBusy}
+                            onClick={() => setConfirmToggleUser(user)}
+                            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                              user.is_active
+                                ? 'border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100'
+                                : 'border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100'
+                            }`}
+                          >
+                            {user.is_active ? (
+                              <>
+                                <UserMinus className="h-3.5 w-3.5" aria-hidden="true" />
+                                השבתת חשבון
+                              </>
+                            ) : (
+                              <>
+                                <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                                הפעלת חשבון
+                              </>
+                            )}
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -627,6 +688,80 @@ export function AdminUsersTab({
           </div>
         </div>
       </section>
+
+      {/* Edit User Name Modal */}
+      <Modal
+        isOpen={Boolean(editingNameUser)}
+        onClose={() => {
+          if (!savingName) setEditingNameUser(null);
+        }}
+        title="עריכת שם משתמש"
+        subtitle={
+          editingNameUser
+            ? `דוא״ל: ${editingNameUser.email || 'ללא דוא״ל'}`
+            : undefined
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={savingName}
+              onClick={() => setEditingNameUser(null)}
+              className="btn-secondary py-2"
+            >
+              ביטול
+            </button>
+            <button
+              type="submit"
+              form="admin-edit-user-name-form"
+              disabled={savingName}
+              className="btn-primary py-2"
+            >
+              {savingName ? 'שומר שם...' : 'שמירת שם'}
+            </button>
+          </>
+        }
+      >
+        {editingNameUser && (
+          <form
+            id="admin-edit-user-name-form"
+            onSubmit={handleSaveUserName}
+            className="space-y-4"
+          >
+            <div>
+              <label htmlFor="admin-edit-first-name" className="label-field">
+                שם פרטי *
+              </label>
+              <input
+                id="admin-edit-first-name"
+                type="text"
+                required
+                maxLength={60}
+                value={editFirstName}
+                onChange={(e) => setEditFirstName(e.target.value)}
+                placeholder="הזינו שם פרטי בעברית..."
+                className="input-field"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="admin-edit-last-name" className="label-field">
+                שם משפחה *
+              </label>
+              <input
+                id="admin-edit-last-name"
+                type="text"
+                required
+                maxLength={60}
+                value={editLastName}
+                onChange={(e) => setEditLastName(e.target.value)}
+                placeholder="הזינו שם משפחה בעברית..."
+                className="input-field"
+              />
+            </div>
+          </form>
+        )}
+      </Modal>
 
       {/* Confirm Deactivate / Reactivate Modal */}
       <Modal

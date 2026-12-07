@@ -284,7 +284,7 @@ export function AdminPortalPage() {
           <div className="space-y-1">
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-3 py-1 text-xs font-bold text-teal-50">
               <Shield className="h-3.5 w-3.5" aria-hidden="true" />
-              פורטל מנהל מערכת • מגמת חקלאות ימית מבואות ים
+              פורטל מנהל מערכת • המגמה לחקלאות ימית מבואות ים
             </div>
             <h1 className="text-2xl font-extrabold tracking-tight sm:text-3xl">
               ניהול מערכת האקווריומים

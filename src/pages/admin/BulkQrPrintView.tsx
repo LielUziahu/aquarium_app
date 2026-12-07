@@ -90,7 +90,7 @@ export function BulkQrPrintView({
       <div className="mx-auto max-w-6xl px-4 py-6 print:max-w-none print:p-0">
         <div className="mb-4 hidden text-center print:mb-3 print:block">
           <p className="text-sm font-bold text-slate-800">
-            מגמת חקלאות ימית - מבואות ים • תוויות קוד QR לאקווריומים
+            המגמה לחקלאות ימית - מבואות ים • תוויות קוד QR לאקווריומים
           </p>
         </div>
 
@@ -115,17 +115,22 @@ export function BulkQrPrintView({
                   <div className="flex items-center justify-center gap-2">
                     <img
                       src={schoolLogo}
-                      alt="סמל מגמת חקלאות ימית מבואות ים"
+                      alt="סמל המגמה לחקלאות ימית מבואות ים"
                       className="h-9 w-9 shrink-0 rounded-full border border-slate-200 bg-white p-0.5 object-contain"
                     />
                     <p className="text-[11px] font-bold text-teal-800">
-                      מגמת חקלאות ימית • מבואות ים
+                      המגמה לחקלאות ימית • מבואות ים
                     </p>
                   </div>
                   <h2 className="mt-1 text-xl font-extrabold text-slate-950 print:text-lg">
                     {aq.code_or_name}
                   </h2>
                   <div className="mt-1 flex flex-wrap items-center justify-center gap-1.5 text-xs font-semibold text-slate-700">
+                    {aq.location && (
+                      <span className="rounded-md border border-cyan-200 bg-cyan-50 px-2 py-0.5 text-cyan-950">
+                        מיקום: {aq.location}
+                      </span>
+                    )}
                     <span className="rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5">
                       ייעוד: {aq.purpose || 'כללי'}
                     </span>
