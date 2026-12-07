@@ -68,8 +68,9 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Exact 5cm × 7cm portrait printable QR label & A4 portrait 4×4 bulk grid (16 per sheet) */
+/* Exact 5cm × 7cm portrait printable QR label with dashed scissors crop border & A4 portrait 3×4 bulk grid (12 per sheet) */
 .qr-label-5x7 {
+  position: relative;
   width: 5cm;
   height: 7cm;
   box-sizing: border-box;
@@ -77,16 +78,29 @@
   text-align: right;
   background-color: #ffffff;
   color: #0f172a;
-  border: 1px solid #1e293b;
+  border: 1.25px dashed #475569;
   padding: 2mm;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
   gap: 1mm;
-  overflow: hidden;
+  overflow: visible;
   break-inside: avoid;
   page-break-inside: avoid;
+}
+
+.qr-label-5x7::after {
+  content: '✂';
+  position: absolute;
+  top: -8px;
+  right: 4px;
+  font-size: 11px;
+  line-height: 1;
+  color: #475569;
+  background-color: #ffffff;
+  padding: 0 2px;
+  pointer-events: none;
 }
 
 .qr-bulk-grid-a4 {
@@ -94,13 +108,14 @@
   grid-template-columns: repeat(auto-fit, 5cm);
   gap: 4mm;
   justify-content: center;
+  padding-top: 3mm;
 }
 
-/* Print optimization for single & bulk 5cm × 7cm A4 portrait QR labels (4×4 = 16 per sheet) */
+/* Print optimization for single & bulk 5cm × 7cm A4 portrait QR labels (3×4 = 12 per sheet with cutting margins) */
 @media print {
   @page {
     size: A4 portrait;
-    margin: 5mm;
+    margin: 4mm;
   }
 
   html,
@@ -130,21 +145,25 @@
   }
 
   .qr-label-5x7 {
+    position: relative !important;
     width: 5cm !important;
     height: 7cm !important;
     box-sizing: border-box !important;
     box-shadow: none !important;
-    border: 1px solid #1e293b !important;
+    border: 1.25px dashed #475569 !important;
     border-radius: 0 !important;
+    overflow: visible !important;
     break-inside: avoid !important;
     page-break-inside: avoid !important;
   }
 
   .qr-bulk-grid-a4 {
     display: grid !important;
-    grid-template-columns: repeat(4, 5cm) !important;
-    gap: 0 !important;
+    grid-template-columns: repeat(3, 5cm) !important;
+    row-gap: 2mm !important;
+    column-gap: 3mm !important;
     justify-content: center !important;
+    padding-top: 0 !important;
     margin: 0 auto !important;
   }
 
