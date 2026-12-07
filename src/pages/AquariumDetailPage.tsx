@@ -17,6 +17,7 @@ import {
   QrCode,
   Sun,
   Trash2,
+  UserCheck,
   Users,
   Utensils,
   Wrench,
@@ -187,6 +188,16 @@ export function AquariumDetailPage() {
     () => members.filter((m) => !m.is_lead),
     [members]
   );
+
+  const assignedTeachers = useMemo(() => {
+    const ids = aquarium?.teacher_ids ?? [];
+    if (ids.length === 0) return [];
+    const byId = new Map(users.map((u) => [u.uid, u]));
+    return ids.map((uid) => ({
+      uid,
+      display_name: byId.get(uid)?.display_name ?? 'מורה מלווה',
+    }));
+  }, [aquarium?.teacher_ids, users]);
 
   const scheduledToday = useMemo(
     () =>
@@ -1085,6 +1096,26 @@ export function AquariumDetailPage() {
               ))}
             </dd>
           </div>
+
+          {assignedTeachers.length > 0 && (
+            <div>
+              <dt className="mb-2 flex items-center gap-1.5 text-xs font-bold text-slate-500">
+                <UserCheck className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                מורים מלווים ({assignedTeachers.length})
+              </dt>
+              <dd className="flex flex-wrap gap-2">
+                {assignedTeachers.map((teacher) => (
+                  <span
+                    key={teacher.uid}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-900"
+                  >
+                    <UserCheck className="h-3.5 w-3.5 text-indigo-600" aria-hidden="true" />
+                    <span>{teacher.display_name}</span>
+                  </span>
+                ))}
+              </dd>
+            </div>
+          )}
         </dl>
 
         {/* Close Aquarium Danger Footer (Admin, Teacher, or Lead Student ONLY) */}

@@ -10,6 +10,7 @@ import {
   Plus,
   QrCode,
   Search,
+  UserCheck,
   Users,
   Utensils,
 } from 'lucide-react';
@@ -239,6 +240,9 @@ export function AquariumsListPage() {
       if (!q) return true;
 
       const leadName = usersById.get(aq.lead_student_id)?.display_name ?? '';
+      const teacherNames = (aq.teacher_ids ?? [])
+        .map((uid) => usersById.get(uid)?.display_name ?? '')
+        .filter(Boolean);
       const haystack = [
         aq.code_or_name,
         aq.description,
@@ -248,6 +252,7 @@ export function AquariumsListPage() {
         aq.action_type,
         ...(aq.feeding_plan ?? []).map((f) => `${f.food} ${f.amount}`),
         leadName,
+        ...teacherNames,
       ]
         .join(' ')
         .toLowerCase();
@@ -536,6 +541,23 @@ export function AquariumsListPage() {
                         )}
                       </dd>
                     </div>
+
+                    {aq.teacher_ids && aq.teacher_ids.length > 0 && (
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-slate-500">
+                          <UserCheck
+                            className="h-3.5 w-3.5 text-indigo-600"
+                            aria-hidden="true"
+                          />
+                          מורים מלווים
+                        </dt>
+                        <dd className="truncate font-semibold text-indigo-900">
+                          {aq.teacher_ids
+                            .map((uid) => usersById.get(uid)?.display_name ?? 'מורה')
+                            .join(', ')}
+                        </dd>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between gap-2">
                       <dt className="inline-flex items-center gap-1.5 font-semibold text-slate-500">

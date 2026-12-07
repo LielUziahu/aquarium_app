@@ -12,6 +12,7 @@ import {
   Search,
   Sun,
   Trash2,
+  UserCheck,
   Users,
   Utensils,
 } from 'lucide-react';
@@ -24,6 +25,7 @@ import {
   canRemoveAquariumMembers,
   createAquarium,
   getAquariumDailyFeedingsCount,
+  MAX_AQUARIUM_TEACHERS,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
   subscribeAquarium,
@@ -76,6 +78,7 @@ export function AquariumFormPage() {
   const [contents, setContents] = useState('');
   const [leadStudentId, setLeadStudentId] = useState(userProfile?.uid ?? '');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
   const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [needsHolidayCare, setNeedsHolidayCare] = useState<boolean>(false);
   const [dailyFeedingsCount, setDailyFeedingsCount] = useState<number>(1);
@@ -89,6 +92,7 @@ export function AquariumFormPage() {
   );
 
   const [memberSearch, setMemberSearch] = useState('');
+  const [teacherSearch, setTeacherSearch] = useState('');
   const [formInitialized, setFormInitialized] = useState(!isEditMode);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -147,6 +151,7 @@ export function AquariumFormPage() {
           (uid) => uid !== existingAquarium.lead_student_id
         )
       );
+      setSelectedTeacherIds(existingAquarium.teacher_ids ?? []);
       setScheduleDays(existingAquarium.schedule_days);
       setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
       setDailyFeedingsCount(getAquariumDailyFeedingsCount(existingAquarium));
@@ -274,13 +279,50 @@ export function AquariumFormPage() {
     const q = memberSearch.trim().toLowerCase();
     return activeUsers.filter((u) => {
       if (u.uid === leadStudentId) return false;
+      const isStudentOrDuty = u.role === 'student' || u.role === 'duty';
+      const alreadyAssigned = selectedMemberIds.includes(u.uid);
+      if (!isStudentOrDuty && !alreadyAssigned) return false;
       if (!q) return true;
       return (
         u.display_name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q)
       );
     });
-  }, [activeUsers, leadStudentId, memberSearch]);
+  }, [activeUsers, leadStudentId, selectedMemberIds, memberSearch]);
+
+  const allActiveTeachers = useMemo(
+    () =>
+      activeUsers.filter((u) => u.role === 'teacher' || u.role === 'admin'),
+    [activeUsers]
+  );
+
+  const candidateTeachers = useMemo(() => {
+    const q = teacherSearch.trim().toLowerCase();
+    return allActiveTeachers.filter((u) => {
+      if (!q) return true;
+      return (
+        u.display_name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+      );
+    });
+  }, [allActiveTeachers, teacherSearch]);
+
+  const toggleTeacher = (uid: string) => {
+    if (!canManageMembers) return;
+    setSelectedTeacherIds((prev) => {
+      if (prev.includes(uid)) {
+        return prev.filter((idItem) => idItem !== uid);
+      }
+      if (prev.length >= MAX_AQUARIUM_TEACHERS) {
+        showToast(
+          `ניתן לשייך עד ${MAX_AQUARIUM_TEACHERS} מורים מלווים לאקווריום`,
+          'warning'
+        );
+        return prev;
+      }
+      return [...prev, uid];
+    });
+  };
 
   const toggleDay = (day: number) => {
     setScheduleDays((prev) =>
@@ -381,6 +423,7 @@ export function AquariumFormPage() {
             ...(canManageMembers
               ? {
                   member_ids: finalMembers,
+                  teacher_ids: selectedTeacherIds,
                   ...(isTeacherOrAdmin ? { lead_student_id: effectiveLeadId } : {}),
                 }
               : {}),
@@ -400,6 +443,7 @@ export function AquariumFormPage() {
             contents: contents.trim(),
             lead_student_id: effectiveLeadId,
             member_ids: finalMembers,
+            teacher_ids: selectedTeacherIds,
             schedule_days: scheduleDays,
             needs_holiday_care: needsHolidayCare,
             action_type: DEFAULT_ACTION_TYPE,
@@ -1040,6 +1084,99 @@ export function AquariumFormPage() {
                               </span>
                             )}
                             <RoleBadge role={u.role} />
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Supervising Teachers Picker */}
+          <div className="border-t border-slate-100 pt-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="teacher-search"
+                className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800"
+              >
+                <UserCheck className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                מורים מלווים (אופציונלי) ({selectedTeacherIds.length}/
+                {MAX_AQUARIUM_TEACHERS} נבחרו)
+              </label>
+            </div>
+
+            {!canManageMembers ? (
+              <div className="flex items-start gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-600">
+                <Info
+                  className="mt-0.5 h-4 w-4 shrink-0 text-slate-400"
+                  aria-hidden="true"
+                />
+                <span>
+                  רק תלמיד אחראי, מורה או מנהל מערכת יכולים לעדכן את המורים
+                  המלווים.
+                </span>
+              </div>
+            ) : allActiveTeachers.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-500">
+                לא נמצאו מורים רשומים במערכת
+              </p>
+            ) : (
+              <div className="space-y-2.5">
+                <p className="text-xs text-slate-500">
+                  בחרו את המורים המלווים של האקווריום — התראות תקלה יופנו ישירות
+                  אליהם (ולמנהלי המערכת) והם יוכלו לסנן לאקווריומים שלהם.
+                </p>
+
+                {allActiveTeachers.length > 5 && (
+                  <div className="relative">
+                    <Search
+                      className="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400"
+                      aria-hidden="true"
+                    />
+                    <input
+                      id="teacher-search"
+                      type="search"
+                      value={teacherSearch}
+                      onChange={(e) => setTeacherSearch(e.target.value)}
+                      placeholder="חיפוש מורה לפי שם או דוא״ל..."
+                      className="input-field pr-10"
+                    />
+                  </div>
+                )}
+
+                {candidateTeachers.length === 0 ? (
+                  <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-500">
+                    לא נמצאו מורים התואמים לחיפוש
+                  </p>
+                ) : (
+                  <div className="max-h-52 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-indigo-200/80 bg-white">
+                    {candidateTeachers.map((teacher) => {
+                      const checked = selectedTeacherIds.includes(teacher.uid);
+                      return (
+                        <label
+                          key={teacher.uid}
+                          className="flex cursor-pointer items-center justify-between gap-3 px-3.5 py-2.5 text-sm transition hover:bg-indigo-50/40"
+                        >
+                          <div className="flex min-w-0 items-center gap-3">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleTeacher(teacher.uid)}
+                              className="h-4 w-4 rounded border-indigo-300 text-indigo-700 focus:ring-indigo-500"
+                            />
+                            <div className="min-w-0">
+                              <div className="truncate font-semibold text-slate-800">
+                                {teacher.display_name}
+                              </div>
+                              <div className="truncate text-xs text-slate-500">
+                                {teacher.email}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="shrink-0">
+                            <RoleBadge role={teacher.role} />
                           </div>
                         </label>
                       );

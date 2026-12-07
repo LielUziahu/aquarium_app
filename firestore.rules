@@ -30,7 +30,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 5 optional fields, no extraneous keys):
+// Fields (strict schema — 12 required + 6 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -39,6 +39,7 @@ rules_version = '2';
 //   - location: string (optional, 0..100 chars)
 //   - lead_student_id: string (required, 1..128 chars, must be in member_ids; immutable for students)
 //   - member_ids: list<string> (required, 1..30 valid UIDs, must contain lead_student_id)
+//   - teacher_ids: list<string> (optional, 0..10 valid UIDs; supervising teachers; editable by admin/teacher/lead student; blocked for non-lead members)
 //   - schedule_days: list<int> (required, 0..7 items, elements strictly in [0,1,2,3,4,5,6])
 //   - action_type: string (required, trimmed non-empty, 1..100 chars)
 //   - status: string (required, enum: 'active' | 'closed'; 'active' on create)
@@ -196,6 +197,13 @@ service cloud.firestore {
         && isValidUidRange5(arr, 15)
         && isValidUidRange5(arr, 20)
         && isValidUidRange5(arr, 25);
+    }
+
+    function isValidTeacherIdList(arr) {
+      return arr is list
+        && arr.size() <= 10
+        && isValidUidRange5(arr, 0)
+        && isValidUidRange5(arr, 5);
     }
 
     function isValidScheduleDays(arr) {
@@ -534,6 +542,7 @@ service cloud.firestore {
           'location',
           'lead_student_id',
           'member_ids',
+          'teacher_ids',
           'schedule_days',
           'action_type',
           'status',
@@ -569,6 +578,7 @@ service cloud.firestore {
         && isValidUid(data.lead_student_id)
         && isValidMemberIdList(data.member_ids)
         && data.lead_student_id in data.member_ids
+        && (!('teacher_ids' in data) || isValidTeacherIdList(data.teacher_ids))
         && isValidScheduleDays(data.schedule_days)
         && isNonEmptyString(data.action_type, 100)
         && data.status in ['active', 'closed']
@@ -935,7 +945,7 @@ service cloud.firestore {
           )
 
           // 4. Non-lead Group Member: edit safe metadata/schedule/photo_data_url ONLY when policy enables it;
-          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, feeding_plan, or daily_feedings_count
+          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, teacher_ids, feeding_plan, or daily_feedings_count
           || (
             isActiveUser()
             && resource.data.status == 'active'

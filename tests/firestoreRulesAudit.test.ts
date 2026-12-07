@@ -114,6 +114,13 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("(!('location' in data) || isBoundedString(data.location, 100))");
     expect(aqBlock).toContain("'location'");
 
+    // Optional supervising teachers list (0..10 valid UIDs)
+    const validTeacherListFn = extractBlock(rulesText, 'function isValidTeacherIdList(arr)');
+    expect(validTeacherListFn).toContain('arr.size() <= 10');
+    expect(validAqFn).toContain("'teacher_ids'");
+    expect(validAqFn).toContain("(!('teacher_ids' in data) || isValidTeacherIdList(data.teacher_ids))");
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'teacher_ids'/);
+
     // Optional needs_holiday_care boolean field for duty role visibility
     expect(validAqFn).toContain("'needs_holiday_care'");
     expect(validAqFn).toContain("(!('needs_holiday_care' in data) || data.needs_holiday_care is bool)");

@@ -34,8 +34,10 @@ import {
   validateHebrewFullName,
 } from '../src/services/usersService';
 import {
+  MAX_AQUARIUM_TEACHERS,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
+  normalizeTeacherIds,
 } from '../src/services/aquariumsService';
 import {
   WEEKEND_DAYS,
@@ -779,5 +781,23 @@ describe('Square aquarium photo crop, multi-feeding slots, quick-log RBAC, and m
     expect(report.rows[0].completedDaysCount).toBe(1);
     expect(report.rows[0].missedDaysCount).toBe(1);
     expect(report.rows[0].completionRate).toBe(50);
+  });
+});
+
+describe('Supervising Teachers (מורים מלווים — normalizeTeacherIds)', () => {
+  it('trims, deduplicates, drops empty/oversized UIDs, and rejects > 10 teachers in Hebrew', () => {
+    expect(MAX_AQUARIUM_TEACHERS).toBe(10);
+    expect(normalizeTeacherIds(undefined)).toEqual([]);
+    expect(normalizeTeacherIds(null)).toEqual([]);
+    expect(normalizeTeacherIds(['  tch-1 ', '', 'tch-2', 'tch-1', 'x'.repeat(129)])).toEqual([
+      'tch-1',
+      'tch-2',
+    ]);
+
+    const ten = Array.from({ length: 10 }, (_, i) => `tch-${i + 1}`);
+    expect(normalizeTeacherIds(ten)).toHaveLength(10);
+
+    const eleven = [...ten, 'tch-11'];
+    expect(() => normalizeTeacherIds(eleven)).toThrow(/עד 10 מורים מלווים/);
   });
 });

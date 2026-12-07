@@ -118,6 +118,67 @@ export function collectTeacherAndAdminEmails(users = []) {
 }
 
 /**
+ * Resolves alert email recipients for a specific aquarium:
+ * - When `aquarium.teacher_ids` is non-empty: emails active assigned teachers
+ *   (with a valid email) PLUS all active System Admins.
+ * - When `aquarium.teacher_ids` is empty/unset (legacy tanks): falls back to
+ *   all active Teachers and System Admins so no malfunction alert is ever missed.
+ */
+export function collectRelevantRecipientsForAquarium(
+  aquarium,
+  usersById,
+  allUsers = []
+) {
+  const rawTeacherIds = Array.isArray(aquarium?.teacher_ids)
+    ? aquarium.teacher_ids
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter(Boolean)
+    : [];
+
+  if (rawTeacherIds.length === 0) {
+    return collectTeacherAndAdminEmails(allUsers);
+  }
+
+  const lookupUser = (uid) => {
+    if (usersById instanceof Map) return usersById.get(uid);
+    if (usersById && typeof usersById === 'object') return usersById[uid];
+    return allUsers.find((u) => u && u.uid === uid);
+  };
+
+  const recipients = new Set();
+
+  for (const uid of rawTeacherIds) {
+    const teacher = lookupUser(uid);
+    if (
+      teacher &&
+      teacher.is_active === true &&
+      typeof teacher.email === 'string' &&
+      teacher.email.trim()
+    ) {
+      recipients.add(teacher.email.trim().toLowerCase());
+    }
+  }
+
+  for (const user of allUsers) {
+    if (
+      user &&
+      user.is_active === true &&
+      user.role === 'admin' &&
+      typeof user.email === 'string' &&
+      user.email.trim()
+    ) {
+      recipients.add(user.email.trim().toLowerCase());
+    }
+  }
+
+  if (recipients.size === 0) {
+    return collectTeacherAndAdminEmails(allUsers);
+  }
+
+  return Array.from(recipients).sort();
+}
+
+/**
  * Renders a complete Hebrew RTL HTML email, plain-text fallback, subject, and
  * optional CID photo attachment for a single malfunction report.
  */
@@ -291,9 +352,10 @@ export async function runIssueAlerts() {
 
   const usersSnap = await db.collection('users').where('is_active', '==', true).get();
   const users = usersSnap.docs.map((d) => ({ uid: d.id, ...d.data() }));
-  const recipientEmails = collectTeacherAndAdminEmails(users);
+  const usersById = new Map(users.map((u) => [u.uid, u]));
+  const fallbackRecipients = collectTeacherAndAdminEmails(users);
 
-  if (recipientEmails.length === 0) {
+  if (fallbackRecipients.length === 0) {
     console.warn('[issue-alerts] No active teacher/admin email recipients found. Skipping.');
     return;
   }
@@ -321,6 +383,18 @@ export async function runIssueAlerts() {
   let sentCount = 0;
   for (const issue of pendingIssues) {
     const aquarium = aquariumsById.get(issue.aquarium_id) || null;
+    const recipientEmails = collectRelevantRecipientsForAquarium(
+      aquarium,
+      usersById,
+      users
+    );
+    if (recipientEmails.length === 0) {
+      console.warn(
+        `[issue-alerts] No active recipients resolved for issue ${issue.id}. Skipping.`
+      );
+      continue;
+    }
+
     const emailPayload = renderIssueAlertEmail({ issue, aquarium, appUrl });
 
     const info = await transporter.sendMail({

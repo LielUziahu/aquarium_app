@@ -17,6 +17,7 @@ import {
   Search,
   Square,
   Trash2,
+  UserCheck,
   Users,
   Utensils,
 } from 'lucide-react';
@@ -32,8 +33,10 @@ import {
   closeAquarium,
   deleteAquarium,
   getAquariumDailyFeedingsCount,
+  MAX_AQUARIUM_TEACHERS,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
+  normalizeTeacherIds,
   reopenAquarium,
   translateFirestoreError,
   updateAquarium,
@@ -49,6 +52,7 @@ import {
   EmptyState,
   Modal,
   PurposeBadge,
+  RoleBadge,
   useToast,
 } from '../../components/common';
 
@@ -72,6 +76,7 @@ interface EditFormState {
   photo_data_url: string | null;
   lead_student_id: string;
   member_ids: string[];
+  teacher_ids: string[];
   schedule_days: number[];
   needs_holiday_care: boolean;
   feeding_plan: FeedingPlanItem[];
@@ -227,6 +232,7 @@ export function AdminAquariumsTab({
       photo_data_url: aq.photo_data_url ?? null,
       lead_student_id: aq.lead_student_id,
       member_ids: [...aq.member_ids],
+      teacher_ids: [...(aq.teacher_ids ?? [])],
       schedule_days: [...aq.schedule_days],
       needs_holiday_care: Boolean(aq.needs_holiday_care),
       feeding_plan: (aq.feeding_plan ?? []).map((item) => ({
@@ -318,6 +324,24 @@ export function AdminAquariumsTab({
     });
   };
 
+  const handleToggleTeacher = (uid: string) => {
+    if (!editForm) return;
+    const exists = editForm.teacher_ids.includes(uid);
+    if (!exists && editForm.teacher_ids.length >= MAX_AQUARIUM_TEACHERS) {
+      showToast(
+        `ניתן לשייך עד ${MAX_AQUARIUM_TEACHERS} מורים מלווים לאקווריום.`,
+        'warning'
+      );
+      return;
+    }
+    setEditForm({
+      ...editForm,
+      teacher_ids: exists
+        ? editForm.teacher_ids.filter((id) => id !== uid)
+        : [...editForm.teacher_ids, uid],
+    });
+  };
+
   const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingAquarium || !editForm) return;
@@ -361,6 +385,7 @@ export function AdminAquariumsTab({
           member_ids: Array.from(
             new Set([editForm.lead_student_id, ...editForm.member_ids])
           ),
+          teacher_ids: normalizeTeacherIds(editForm.teacher_ids),
           schedule_days: editForm.schedule_days,
           needs_holiday_care: editForm.needs_holiday_care,
           feeding_plan: normalizedFeedingPlan,
@@ -407,6 +432,14 @@ export function AdminAquariumsTab({
       setActionBusy(false);
     }
   };
+
+  const availableTeachers = useMemo(
+    () =>
+      users.filter(
+        (u) => u.is_active && (u.role === 'teacher' || u.role === 'admin')
+      ),
+    [users]
+  );
 
   const filteredUsersForEdit = useMemo(() => {
     const q = memberSearch.trim().toLowerCase();
@@ -620,6 +653,9 @@ export function AdminAquariumsTab({
                   const otherMembers = aq.member_ids
                     .filter((uid) => uid !== aq.lead_student_id)
                     .map((uid) => usersById[uid]?.display_name || 'משתמש');
+                  const teacherNames = (aq.teacher_ids ?? [])
+                    .map((uid) => usersById[uid]?.display_name || 'מורה')
+                    .filter(Boolean);
 
                   return (
                     <tr
@@ -704,6 +740,15 @@ export function AdminAquariumsTab({
                               }`
                             : 'ללא חברים נוספים'}
                         </p>
+                        {teacherNames.length > 0 && (
+                          <p className="mt-1 inline-flex flex-wrap items-center gap-1 rounded-md bg-teal-50/90 px-2 py-0.5 text-[11px] font-semibold text-teal-900">
+                            <UserCheck className="h-3 w-3 shrink-0 text-teal-700" aria-hidden="true" />
+                            <span>
+                              מורים מלווים: {teacherNames.slice(0, 3).join(', ')}
+                              {teacherNames.length > 3 ? ` +${teacherNames.length - 3}` : ''}
+                            </span>
+                          </p>
+                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -1180,6 +1225,51 @@ export function AdminAquariumsTab({
                   </span>
                 </span>
               </label>
+            </div>
+
+            {/* Supervising Teachers Checklist */}
+            <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                  <UserCheck className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  מורים מלווים ({editForm.teacher_ids.length}/{MAX_AQUARIUM_TEACHERS})
+                </span>
+              </div>
+              {availableTeachers.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-teal-200 bg-white/70 px-3 py-3 text-center text-xs text-slate-500">
+                  לא נמצאו מורים או מנהלים פעילים במערכת.
+                </p>
+              ) : (
+                <div className="max-h-40 space-y-1 overflow-y-auto pr-1">
+                  {availableTeachers.map((teacher) => {
+                    const checked = editForm.teacher_ids.includes(teacher.uid);
+                    return (
+                      <label
+                        key={teacher.uid}
+                        className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                          checked
+                            ? 'border-teal-300 bg-white font-semibold text-slate-900'
+                            : 'border-transparent hover:bg-white/80 text-slate-600'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => handleToggleTeacher(teacher.uid)}
+                            className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500"
+                          />
+                          <span>{teacher.display_name}</span>
+                          <RoleBadge role={teacher.role} />
+                        </div>
+                        <span dir="ltr" className="font-mono text-[11px] text-slate-400">
+                          {teacher.email}
+                        </span>
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
             {/* Group Members Checklist */}

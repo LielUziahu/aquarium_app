@@ -91,6 +91,8 @@ export interface Aquarium {
   lead_student_id: string;
   /** Always includes lead_student_id + assigned group member UIDs */
   member_ids: string[];
+  /** Optional supervising teachers / admins assigned to this aquarium */
+  teacher_ids?: string[];
   /** Scheduled treatment days: 0 = Sunday .. 6 = Saturday */
   schedule_days: number[];
   /** True when the aquarium requires feeding/care during holidays (visible to duty users) */
@@ -180,6 +182,7 @@ export interface CreateAquariumInput {
   feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
   member_ids: string[];
+  teacher_ids?: string[];
   schedule_days: number[];
   needs_holiday_care?: boolean;
   daily_feedings_count?: number;
@@ -196,6 +199,7 @@ export interface UpdateAquariumInput {
   feeding_plan?: FeedingPlanItem[];
   lead_student_id?: string;
   member_ids?: string[];
+  teacher_ids?: string[];
   schedule_days?: number[];
   needs_holiday_care?: boolean;
   daily_feedings_count?: number;

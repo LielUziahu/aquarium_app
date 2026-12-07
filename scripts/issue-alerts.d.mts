@@ -30,6 +30,15 @@ export function filterUnnotifiedIssues<T extends Record<string, unknown>>(
 export function collectTeacherAndAdminEmails(
   users?: Array<Record<string, unknown>>
 ): string[];
+export function collectRelevantRecipientsForAquarium(
+  aquarium: Record<string, unknown> | null | undefined,
+  usersById:
+    | Map<string, Record<string, unknown>>
+    | Record<string, Record<string, unknown>>
+    | null
+    | undefined,
+  allUsers?: Array<Record<string, unknown>>
+): string[];
 export function renderIssueAlertEmail(params: {
   issue: Record<string, unknown>;
   aquarium?: Record<string, unknown> | null;

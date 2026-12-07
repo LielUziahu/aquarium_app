@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  collectRelevantRecipientsForAquarium,
   collectTeacherAndAdminEmails,
   filterUnnotifiedIssues,
   formatIsraelDateTime,
@@ -50,6 +51,50 @@ describe('scripts/issue-alerts.mjs (automated malfunction report email notifier)
     ]);
 
     expect(recipients).toEqual(['mevohaki@gmail.com', 'teacher@mevootyam.org.il']);
+  });
+
+  it('targets ONLY assigned active teachers + all active admins when teacher_ids is set, and falls back to all teachers + admins when empty', () => {
+    const allUsers = [
+      { uid: 'adm-1', role: 'admin', is_active: true, email: 'mevohaki@gmail.com' },
+      { uid: 'adm-2', role: 'admin', is_active: true, email: 'rafaely@gmail.com' },
+      { uid: 'tch-1', role: 'teacher', is_active: true, email: 'noa@mevootyam.org.il' },
+      { uid: 'tch-2', role: 'teacher', is_active: true, email: 'avi@mevootyam.org.il' },
+      { uid: 'tch-off', role: 'teacher', is_active: false, email: 'off@mevootyam.org.il' },
+      { uid: 'stu-1', role: 'student', is_active: true, email: 'stu@mevootyam.org.il' },
+    ];
+    const usersById = new Map(allUsers.map((u) => [u.uid, u]));
+
+    // Assigned teacher_ids -> emails ONLY tch-1 + active admins (excludes unassigned tch-2 and inactive tch-off)
+    const targeted = collectRelevantRecipientsForAquarium(
+      { id: 'aq-1', teacher_ids: ['tch-1', 'tch-off'] },
+      usersById,
+      allUsers
+    );
+    expect(targeted).toEqual([
+      'mevohaki@gmail.com',
+      'noa@mevootyam.org.il',
+      'rafaely@gmail.com',
+    ]);
+
+    // Empty / unset teacher_ids -> fallback to ALL active teachers + active admins
+    const fallbackEmpty = collectRelevantRecipientsForAquarium(
+      { id: 'aq-2', teacher_ids: [] },
+      usersById,
+      allUsers
+    );
+    expect(fallbackEmpty).toEqual([
+      'avi@mevootyam.org.il',
+      'mevohaki@gmail.com',
+      'noa@mevootyam.org.il',
+      'rafaely@gmail.com',
+    ]);
+
+    const fallbackMissing = collectRelevantRecipientsForAquarium(
+      { id: 'aq-3' },
+      usersById,
+      allUsers
+    );
+    expect(fallbackMissing).toEqual(fallbackEmpty);
   });
 
   it('parses valid raster photo data URLs into CID attachments and rejects non-raster data URLs', () => {

@@ -43,6 +43,27 @@ import {
 
 export const AQUARIUMS_COLLECTION = 'aquariums';
 export const MAX_FEEDING_PLAN_ITEMS = 15;
+export const MAX_AQUARIUM_TEACHERS = 10;
+
+export function normalizeTeacherIds(
+  teacherIds: string[] | undefined | null
+): string[] {
+  if (!Array.isArray(teacherIds)) return [];
+  const normalized = Array.from(
+    new Set(
+      teacherIds
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0 && id.length <= 128)
+    )
+  );
+  if (normalized.length > MAX_AQUARIUM_TEACHERS) {
+    throw new AppServiceError(
+      `ניתן לשייך עד ${MAX_AQUARIUM_TEACHERS} מורים מלווים לאקווריום.`,
+      'validation-error'
+    );
+  }
+  return normalized;
+}
 
 export function normalizeFeedingPlan(
   items: FeedingPlanItem[] | undefined | null
@@ -110,6 +131,16 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
   const rawMembers = Array.isArray(data.member_ids)
     ? data.member_ids.filter((m): m is string => typeof m === 'string')
     : [];
+  const rawTeachers = Array.isArray(data.teacher_ids)
+    ? Array.from(
+        new Set(
+          data.teacher_ids
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0)
+        )
+      )
+    : [];
   const rawSchedule = Array.isArray(data.schedule_days)
     ? data.schedule_days.filter((d): d is number => typeof d === 'number')
     : [];
@@ -152,6 +183,7 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     feeding_plan: rawFeedingPlan,
     lead_student_id: leadId,
     member_ids: normalizeMemberIds(leadId, rawMembers),
+    teacher_ids: rawTeachers,
     schedule_days: normalizeScheduleDays(rawSchedule),
     needs_holiday_care: Boolean(data.needs_holiday_care),
     daily_feedings_count: dailyFeedingsCount,
@@ -374,6 +406,7 @@ export async function createAquarium(
   }
 
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
+  const teacherIds = normalizeTeacherIds(input.teacher_ids);
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
   const needsHolidayCare = Boolean(input.needs_holiday_care);
   const feedingPlan = normalizeFeedingPlan(input.feeding_plan);
@@ -399,6 +432,7 @@ export async function createAquarium(
       feeding_plan: feedingPlan,
       lead_student_id: leadStudentId,
       member_ids: memberIds,
+      teacher_ids: teacherIds,
       schedule_days: scheduleDays,
       needs_holiday_care: needsHolidayCare,
       daily_feedings_count: dailyFeedingsCount,
@@ -421,6 +455,7 @@ export async function createAquarium(
       feeding_plan: payload.feeding_plan,
       lead_student_id: payload.lead_student_id,
       member_ids: payload.member_ids,
+      teacher_ids: payload.teacher_ids,
       schedule_days: payload.schedule_days,
       needs_holiday_care: payload.needs_holiday_care,
       daily_feedings_count: payload.daily_feedings_count,
@@ -532,6 +567,23 @@ export async function updateAquarium(
 
   if (updates.needs_holiday_care !== undefined) {
     patch.needs_holiday_care = Boolean(updates.needs_holiday_care);
+  }
+
+  if (updates.teacher_ids !== undefined) {
+    const nextTeachers = normalizeTeacherIds(updates.teacher_ids);
+    const existingTeachers = normalizeTeacherIds(existing.teacher_ids);
+    const teachersChanged =
+      nextTeachers.length !== existingTeachers.length ||
+      nextTeachers.some((id, idx) => id !== existingTeachers[idx]);
+    if (teachersChanged) {
+      if (!canManageAquariumMembers(currentUser, existing)) {
+        throw new AppServiceError(
+          'רק תלמיד אחראי, מורה או מנהל מערכת יכולים לעדכן את המורים המלווים.',
+          'permission-denied'
+        );
+      }
+      patch.teacher_ids = nextTeachers;
+    }
   }
 
   if (updates.action_type !== undefined) {

@@ -447,6 +447,17 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(formSource).not.toContain('סוג פעולה נדרשת');
     expect(adminAquariumsSource).not.toContain('סוג פעולה נדרשת');
     expect(adminSettingsSource).not.toContain('סוגי פעולות');
+
+    // Supervising teachers (מורים מלווים) across forms, detail, list, daily tracking, and admin
+    expect(formSource).toContain('מורים מלווים');
+    expect(detailSource).toContain('מורים מלווים');
+    expect(aquariumsListSource).toContain('מורים מלווים');
+    expect(adminAquariumsSource).toContain('מורים מלווים');
+    const dailyTrackingSource = readFileSync(
+      resolve(SRC_DIR, 'pages/DailyTrackingPage.tsx'),
+      'utf8'
+    );
+    expect(dailyTrackingSource).toContain('האקווריומים שלי בלבד');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {

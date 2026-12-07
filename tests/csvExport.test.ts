@@ -70,6 +70,7 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
     const users = {
       u1: { uid: 'u1', display_name: 'דנה כהן' },
       u2: { uid: 'u2', display_name: 'יואב לוי' },
+      t1: { uid: 't1', display_name: 'המורה נועה' },
     };
     const csv = buildAquariumsCsv(
       [
@@ -82,6 +83,7 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
           contents: 'שושנונים\nואצות',
           lead_student_id: 'u1',
           member_ids: ['u1', 'u2'],
+          teacher_ids: ['t1'],
           schedule_days: [0, 2, 4],
           needs_holiday_care: true,
           action_type: 'האכלה',
@@ -106,6 +108,8 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
     expect(csv).toContain('"ניסוי מליחות, שלב א׳"');
     expect(csv).toContain('"שושנונים\nואצות"');
     expect(csv).toContain('"דנה כהן, יואב לוי"');
+    expect(csv).toContain('חברי קבוצה,מורים מלווים,ימי טיפול');
+    expect(csv).toContain('"דנה כהן, יואב לוי",המורה נועה,"ראשון, שלישי, חמישי"');
     expect(csv).toContain('"ראשון, שלישי, חמישי"');
     expect(csv).toContain('האכלה בחגים');
     expect(csv).toContain('האכלות ביום');

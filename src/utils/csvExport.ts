@@ -35,6 +35,7 @@ export interface CsvAquariumRef {
   contents?: string;
   lead_student_id?: string;
   member_ids?: string[];
+  teacher_ids?: string[];
   schedule_days?: number[];
   needs_holiday_care?: boolean;
   daily_feedings_count?: number;
@@ -221,6 +222,7 @@ export function buildAquariumsCsv(
     'תכולה',
     'תלמיד אחראי',
     'חברי קבוצה',
+    'מורים מלווים',
     'ימי טיפול',
     'תדירות שבועית',
     'האכלה בחגים',
@@ -238,6 +240,11 @@ export function buildAquariumsCsv(
       .filter(Boolean)
       .join(', ');
 
+    const teacherNames = (aq.teacher_ids ?? [])
+      .map((uid) => resolveUserName(uid, usersById))
+      .filter(Boolean)
+      .join(', ');
+
     return [
       aq.id,
       aq.code_or_name,
@@ -247,6 +254,7 @@ export function buildAquariumsCsv(
       aq.contents ?? '',
       resolveUserName(aq.lead_student_id, usersById),
       memberNames,
+      teacherNames,
       formatScheduleDaysFullHebrew(aq.schedule_days),
       aq.schedule_days?.length ?? 0,
       aq.needs_holiday_care ? 'כן' : 'לא',

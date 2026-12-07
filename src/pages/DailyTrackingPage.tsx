@@ -12,6 +12,7 @@ import {
   ExternalLink,
   MapPin,
   Search,
+  UserCheck,
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -76,6 +77,7 @@ export function DailyTrackingPage() {
 
   const [searchQuery, setSearchQuery] = useState('');
   const [tableFilter, setTableFilter] = useState<TableFilter>('all');
+  const [onlyMySupervised, setOnlyMySupervised] = useState(false);
 
   // Photo lightbox modal state
   const [lightboxPhoto, setLightboxPhoto] = useState<{
@@ -225,14 +227,34 @@ export function DailyTrackingPage() {
     return Array.from(set);
   }, [systemSettings.locations, activeAquariums]);
 
-  const locationScopedAquariums = useMemo(() => {
-    if (locationFilter === 'all') return activeAquariums;
-    return activeAquariums.filter(
-      (aq) => (aq.location?.trim() ?? '') === locationFilter
+  const hasAssignedAquariums = useMemo(() => {
+    if (!userProfile) return false;
+    return activeAquariums.some(
+      (aq) =>
+        Array.isArray(aq.teacher_ids) && aq.teacher_ids.includes(userProfile.uid)
     );
-  }, [activeAquariums, locationFilter]);
+  }, [activeAquariums, userProfile]);
 
-  // Active aquariums scheduled for selectedDateKey's Israel day-of-week (scoped by Room filter)
+  const locationScopedAquariums = useMemo(() => {
+    return activeAquariums.filter((aq) => {
+      if (
+        locationFilter !== 'all' &&
+        (aq.location?.trim() ?? '') !== locationFilter
+      ) {
+        return false;
+      }
+      if (
+        onlyMySupervised &&
+        userProfile &&
+        !(aq.teacher_ids ?? []).includes(userProfile.uid)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [activeAquariums, locationFilter, onlyMySupervised, userProfile]);
+
+  // Active aquariums scheduled for selectedDateKey's Israel day-of-week (scoped by Room + My Supervised filters)
   const scheduledAquariums = useMemo(
     () =>
       locationScopedAquariums.filter((aq) =>
@@ -253,11 +275,23 @@ export function DailyTrackingPage() {
   );
 
   const unscheduledWithOpenIssues = useMemo(() => {
-    if (locationFilter === 'all') return allUnscheduledWithOpenIssues;
-    return allUnscheduledWithOpenIssues.filter(
-      (group) => (group.aquarium.location?.trim() ?? '') === locationFilter
-    );
-  }, [allUnscheduledWithOpenIssues, locationFilter]);
+    return allUnscheduledWithOpenIssues.filter((group) => {
+      if (
+        locationFilter !== 'all' &&
+        (group.aquarium.location?.trim() ?? '') !== locationFilter
+      ) {
+        return false;
+      }
+      if (
+        onlyMySupervised &&
+        userProfile &&
+        !(group.aquarium.teacher_ids ?? []).includes(userProfile.uid)
+      ) {
+        return false;
+      }
+      return true;
+    });
+  }, [allUnscheduledWithOpenIssues, locationFilter, onlyMySupervised, userProfile]);
 
   // Active open issues across scoped active aquariums
   const scopedAquariumIdsSet = useMemo(
@@ -297,6 +331,9 @@ export function DailyTrackingPage() {
 
       if (!q) return true;
       const members = resolveAquariumMembers(aq, usersById);
+      const teacherNames = (aq.teacher_ids ?? [])
+        .map((uid) => usersById.get(uid)?.display_name ?? '')
+        .filter(Boolean);
       const haystack = [
         aq.code_or_name,
         aq.description,
@@ -304,6 +341,7 @@ export function DailyTrackingPage() {
         aq.action_type,
         aq.purpose,
         ...members.map((m) => m.display_name),
+        ...teacherNames,
         ...aqIssues.map((i) => i.description),
       ]
         .join(' ')
@@ -678,11 +716,28 @@ export function DailyTrackingPage() {
           />
         </div>
 
-        <div
-          role="group"
-          aria-label="סינון שורות בטבלת המעקב"
-          className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1"
-        >
+        <div className="flex flex-wrap items-center gap-2">
+          {hasAssignedAquariums && (
+            <button
+              type="button"
+              onClick={() => setOnlyMySupervised((prev) => !prev)}
+              aria-pressed={onlyMySupervised}
+              className={`inline-flex items-center gap-1.5 rounded-xl border-2 px-3 py-1.5 text-xs font-bold transition ${
+                onlyMySupervised
+                  ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                  : 'border-indigo-200 bg-indigo-50 text-indigo-900 hover:border-indigo-400'
+              }`}
+            >
+              <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+              האקווריומים שלי בלבד
+            </button>
+          )}
+
+          <div
+            role="group"
+            aria-label="סינון שורות בטבלת המעקב"
+            className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-1"
+          >
           {(
             [
               { id: 'all', label: 'הכל' },
@@ -704,6 +759,7 @@ export function DailyTrackingPage() {
               {tab.label}
             </button>
           ))}
+        </div>
         </div>
       </div>
 
@@ -846,6 +902,23 @@ export function DailyTrackingPage() {
                           {extraMembers.length > 0 && (
                             <div className="mt-0.5 text-xs text-slate-500">
                               {extraMembers.map((m) => m.display_name).join(', ')}
+                            </div>
+                          )}
+                          {aq.teacher_ids && aq.teacher_ids.length > 0 && (
+                            <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
+                              <UserCheck
+                                className="h-3 w-3 shrink-0"
+                                aria-hidden="true"
+                              />
+                              <span>
+                                מלווה:{' '}
+                                {aq.teacher_ids
+                                  .map(
+                                    (uid) =>
+                                      usersById.get(uid)?.display_name ?? 'מורה'
+                                  )
+                                  .join(', ')}
+                              </span>
                             </div>
                           )}
                         </td>
@@ -1071,6 +1144,21 @@ export function DailyTrackingPage() {
                           : 'טרם בוצע'}
                       </span>
                     </div>
+                    {aq.teacher_ids && aq.teacher_ids.length > 0 && (
+                      <div className="col-span-2">
+                        <span className="text-indigo-700 font-semibold">
+                          מורים מלווים:{' '}
+                        </span>
+                        <span className="font-bold text-indigo-900">
+                          {aq.teacher_ids
+                            .map(
+                              (uid) =>
+                                usersById.get(uid)?.display_name ?? 'מורה'
+                            )
+                            .join(', ')}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   {latestLog?.note && (
