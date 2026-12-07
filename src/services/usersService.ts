@@ -5,11 +5,12 @@ import {
   getDocs,
   onSnapshot,
   updateDoc,
+  writeBatch,
   type Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
-import type { User, UserRole } from '../types/models';
+import type { GraduationYear, User, UserRole } from '../types/models';
 import { AppServiceError, translateFirestoreError } from './errors';
 import { isBootstrapAdminEmail, normalizeEmail } from './permissions';
 
@@ -17,6 +18,28 @@ export const USERS_COLLECTION = 'users';
 
 export const HEBREW_NAME_ERROR_HE =
   'יש להזין שם פרטי ושם משפחה באותיות עברית בלבד (לפחות 2 אותיות בכל שדה).';
+
+export const GRADUATION_YEAR_ERROR_HE =
+  'שנת סיום הלימודים חייבת להיות בין 2027 ל-2032.';
+
+export function isValidGraduationYear(year: unknown): year is GraduationYear {
+  return (
+    typeof year === 'number' &&
+    Number.isInteger(year) &&
+    year >= 2027 &&
+    year <= 2032
+  );
+}
+
+export function normalizeGraduationYear(
+  year: number | null | undefined
+): GraduationYear | null {
+  if (year === null || year === undefined) return null;
+  if (!isValidGraduationYear(year)) {
+    throw new AppServiceError(GRADUATION_YEAR_ERROR_HE, 'validation-error');
+  }
+  return year;
+}
 
 const HEBREW_NAME_ALLOWED_PATTERN = /^[\u05D0-\u05EA \-'׳״]+$/;
 const HEBREW_LETTER_GLOBAL_PATTERN = /[\u05D0-\u05EA]/g;
@@ -99,6 +122,9 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
       : undefined;
   const profileCompleted =
     typeof data.profile_completed === 'boolean' ? data.profile_completed : true;
+  const graduationYear = isValidGraduationYear(data.graduation_year)
+    ? data.graduation_year
+    : null;
 
   return {
     uid,
@@ -109,6 +135,7 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
     ...(firstName !== undefined ? { first_name: firstName } : {}),
     ...(lastName !== undefined ? { last_name: lastName } : {}),
     profile_completed: profileCompleted,
+    graduation_year: graduationYear,
     email: typeof data.email === 'string' ? data.email : '',
     role,
     is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
@@ -277,10 +304,85 @@ export async function setUserActiveStatus(
   }
 }
 
+export async function bulkSetUsersActiveStatus(
+  targetUids: string[],
+  isActive: boolean,
+  actingAdminUid: string
+): Promise<{ updatedCount: number; skippedCount: number }> {
+  const firestore = getDbOrThrow();
+  const uniqueUids = Array.from(
+    new Set(
+      (Array.isArray(targetUids) ? targetUids : [])
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  );
+
+  if (uniqueUids.length === 0) {
+    return { updatedCount: 0, skippedCount: 0 };
+  }
+
+  let updatedCount = 0;
+  let skippedCount = 0;
+  const eligibleUids: string[] = [];
+
+  try {
+    for (const uid of uniqueUids) {
+      if (!isActive && uid === actingAdminUid) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const targetRef = doc(firestore, USERS_COLLECTION, uid);
+      const snap = await getDoc(targetRef);
+      if (!snap.exists()) {
+        skippedCount += 1;
+        continue;
+      }
+
+      const target = mapUser(snap.id, snap.data() as Record<string, unknown>);
+      if (!isActive && isBootstrapAdminEmail(target.email)) {
+        skippedCount += 1;
+        continue;
+      }
+
+      if (target.is_active === isActive) {
+        skippedCount += 1;
+        continue;
+      }
+
+      eligibleUids.push(uid);
+    }
+
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < eligibleUids.length; i += BATCH_LIMIT) {
+      const chunk = eligibleUids.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(firestore);
+      for (const uid of chunk) {
+        batch.update(doc(firestore, USERS_COLLECTION, uid), {
+          is_active: isActive,
+        });
+      }
+      await batch.commit();
+      updatedCount += chunk.length;
+    }
+
+    return { updatedCount, skippedCount };
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(
+        err,
+        'שגיאה בעדכון סטטוס הפעילות של קבוצת המשתמשים.'
+      )
+    );
+  }
+}
+
 export async function updateUserFullName(
   uid: string,
   firstName: string,
-  lastName: string
+  lastName: string,
+  graduationYear?: number | null
 ): Promise<void> {
   const firestore = getDbOrThrow();
   const {
@@ -288,13 +390,20 @@ export async function updateUserFullName(
     lastName: cleanLast,
     displayName,
   } = validateHebrewFullName(firstName, lastName);
+
+  const patch: Record<string, unknown> = {
+    display_name: displayName,
+    first_name: cleanFirst,
+    last_name: cleanLast,
+    profile_completed: true,
+  };
+
+  if (graduationYear !== undefined) {
+    patch.graduation_year = normalizeGraduationYear(graduationYear);
+  }
+
   try {
-    await updateDoc(doc(firestore, USERS_COLLECTION, uid), {
-      display_name: displayName,
-      first_name: cleanFirst,
-      last_name: cleanLast,
-      profile_completed: true,
-    });
+    await updateDoc(doc(firestore, USERS_COLLECTION, uid), patch);
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.')

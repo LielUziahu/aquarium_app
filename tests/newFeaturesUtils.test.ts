@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_AQUARIUM_LOCATIONS,
   DEFAULT_SYSTEM_SETTINGS,
+  GRADUATION_YEARS,
   type Aquarium,
   type CareLog,
   type IssueReport,
@@ -16,9 +17,12 @@ import {
 } from '../src/services/issuesService';
 import { mergeWithDefaultSettings } from '../src/services/settingsService';
 import {
+  GRADUATION_YEAR_ERROR_HE,
   HEBREW_NAME_ERROR_HE,
   hasInvalidHebrewNameChars,
+  isValidGraduationYear,
   isValidHebrewNamePart,
+  normalizeGraduationYear,
   validateHebrewFullName,
 } from '../src/services/usersService';
 import {
@@ -559,5 +563,28 @@ describe('Duty Role (תורן) — weekend/holiday detection, RBAC, and preappro
     expect(resolveEffectiveUpgradeRole('duty', 'admin2@school.il', settings)).toBe('admin');
     expect(resolveEffectiveUpgradeRole('teacher', 'duty@school.il', settings)).toBe('teacher');
     expect(resolveEffectiveUpgradeRole('admin', 'duty@school.il', settings)).toBe('admin');
+  });
+});
+
+describe('Graduation Year (שנת סיום לימודים 2027-2032)', () => {
+  it('defines GRADUATION_YEARS 2027..2032 and validates strictly integers in range', () => {
+    expect(GRADUATION_YEARS).toEqual([2027, 2028, 2029, 2030, 2031, 2032]);
+
+    for (const year of [2027, 2028, 2029, 2030, 2031, 2032]) {
+      expect(isValidGraduationYear(year)).toBe(true);
+      expect(normalizeGraduationYear(year)).toBe(year);
+    }
+
+    expect(normalizeGraduationYear(null)).toBeNull();
+    expect(normalizeGraduationYear(undefined)).toBeNull();
+
+    // Reject out-of-range, non-integers, strings, null, undefined, booleans
+    for (const invalid of [2026, 2033, 2027.5, NaN, Infinity, '2027', null, undefined, true, {}]) {
+      expect(isValidGraduationYear(invalid)).toBe(false);
+    }
+
+    expect(() => normalizeGraduationYear(2026)).toThrow(GRADUATION_YEAR_ERROR_HE);
+    expect(() => normalizeGraduationYear(2033)).toThrow(GRADUATION_YEAR_ERROR_HE);
+    expect(() => normalizeGraduationYear(2028.5)).toThrow(GRADUATION_YEAR_ERROR_HE);
   });
 });

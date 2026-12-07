@@ -16,8 +16,10 @@ import { FIREBASE_NOT_CONFIGURED_ERROR_HE } from '../lib/firebase';
 import {
   hasInvalidHebrewNameChars,
   HEBREW_NAME_ERROR_HE,
+  isValidGraduationYear,
   isValidHebrewNamePart,
 } from '../services';
+import { GRADUATION_YEARS } from '../types/models';
 import {
   consumeReturnPath,
   ErrorAlert,
@@ -82,12 +84,14 @@ export function LoginPage() {
   const [showPreLoginNameForm, setShowPreLoginNameForm] = useState(false);
   const [preLoginFirstName, setPreLoginFirstName] = useState('');
   const [preLoginLastName, setPreLoginLastName] = useState('');
+  const [preLoginGraduationYear, setPreLoginGraduationYear] = useState('');
   const [showExtraOptions, setShowExtraOptions] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [regFirstName, setRegFirstName] = useState('');
   const [regLastName, setRegLastName] = useState('');
+  const [regGraduationYear, setRegGraduationYear] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
 
   const pendingReturnPath = peekReturnPath();
@@ -113,16 +117,37 @@ export function LoginPage() {
 
   const resolvePreLoginName = (): {
     valid: boolean;
-    nameInput?: { firstName: string; lastName: string };
+    nameInput?: {
+      firstName: string;
+      lastName: string;
+      graduationYear?: number | null;
+    };
   } => {
     const cleanFirst = preLoginFirstName.trim();
     const cleanLast = preLoginLastName.trim();
+    const parsedGradYear = preLoginGraduationYear
+      ? Number(preLoginGraduationYear)
+      : null;
+
+    if (parsedGradYear !== null && !isValidGraduationYear(parsedGradYear)) {
+      setLocalError('יש לבחור שנת סיום לימודים תקינה (2027–2032).');
+      return { valid: false };
+    }
+
     if ((cleanFirst && !cleanLast) || (!cleanFirst && cleanLast)) {
       setLocalError(
         'יש להזין גם שם פרטי וגם שם משפחה, או להשאיר את שני השדות ריקים למשתמש קיים.'
       );
       return { valid: false };
     }
+
+    if (parsedGradYear !== null && !cleanFirst && !cleanLast) {
+      setLocalError(
+        'אם בחרתם שנת סיום לימודים, יש להזין גם שם פרטי ושם משפחה.'
+      );
+      return { valid: false };
+    }
+
     if (
       cleanFirst &&
       cleanLast &&
@@ -131,11 +156,16 @@ export function LoginPage() {
       setLocalError(HEBREW_NAME_ERROR_HE);
       return { valid: false };
     }
+
     return {
       valid: true,
       nameInput:
         cleanFirst && cleanLast
-          ? { firstName: cleanFirst, lastName: cleanLast }
+          ? {
+              firstName: cleanFirst,
+              lastName: cleanLast,
+              graduationYear: parsedGradYear,
+            }
           : undefined,
     };
   };
@@ -192,6 +222,16 @@ export function LoginPage() {
       return;
     }
 
+    const parsedRegYear = regGraduationYear ? Number(regGraduationYear) : null;
+    if (
+      authMode === 'register' &&
+      parsedRegYear !== null &&
+      !isValidGraduationYear(parsedRegYear)
+    ) {
+      setLocalError('יש לבחור שנת סיום לימודים תקינה (2027–2032).');
+      return;
+    }
+
     setSubmitting(true);
     try {
       if (authMode === 'register') {
@@ -199,7 +239,8 @@ export function LoginPage() {
           email,
           password,
           regFirstName.trim(),
-          regLastName.trim()
+          regLastName.trim(),
+          parsedRegYear
         );
       } else {
         await signInWithEmail(email, password);
@@ -421,6 +462,35 @@ export function LoginPage() {
                     יש להזין באותיות עברית בלבד
                   </p>
                 )}
+
+                <div>
+                  <label
+                    htmlFor="prelogin-graduation-year"
+                    className="label-field text-xs"
+                  >
+                    שנת סיום לימודים
+                  </label>
+                  <select
+                    id="prelogin-graduation-year"
+                    value={preLoginGraduationYear}
+                    onChange={(e) => {
+                      setPreLoginGraduationYear(e.target.value);
+                      if (localError) setLocalError(null);
+                    }}
+                    disabled={submitting || !isConfigured}
+                    className="input-field py-2 text-sm"
+                  >
+                    <option value="">בחר שנת סיום לימודים</option>
+                    {GRADUATION_YEARS.map((year) => (
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-[11px] text-teal-800/80">
+                    לתלמידים — מורים ומנהלים יכולים להשאיר ריק
+                  </p>
+                </div>
               </div>
             )}
           </div>
@@ -585,6 +655,35 @@ export function LoginPage() {
                         יש להזין באותיות עברית בלבד
                       </p>
                     )}
+
+                    <div className="pt-1.5">
+                      <label
+                        htmlFor="register-graduation-year"
+                        className="label-field"
+                      >
+                        שנת סיום לימודים
+                      </label>
+                      <select
+                        id="register-graduation-year"
+                        value={regGraduationYear}
+                        onChange={(e) => {
+                          setRegGraduationYear(e.target.value);
+                          if (localError) setLocalError(null);
+                        }}
+                        disabled={submitting || !isConfigured}
+                        className="input-field"
+                      >
+                        <option value="">בחר שנת סיום לימודים</option>
+                        {GRADUATION_YEARS.map((year) => (
+                          <option key={year} value={year}>
+                            {year}
+                          </option>
+                        ))}
+                      </select>
+                      <p className="mt-1 text-xs text-slate-500">
+                        לתלמידים — מורים ומנהלים יכולים להשאיר ריק
+                      </p>
+                    </div>
                   </div>
                 )}
 

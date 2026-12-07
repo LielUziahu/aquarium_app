@@ -55,7 +55,9 @@ import {
   subscribeSystemSettings,
 } from '../services/settingsService';
 import {
+  isValidGraduationYear,
   isValidHebrewNamePart,
+  normalizeGraduationYear,
   updateUserFullName,
   validateHebrewFullName,
 } from '../services/usersService';
@@ -63,6 +65,7 @@ import {
 export interface PendingNameInput {
   firstName: string;
   lastName: string;
+  graduationYear?: number | null;
 }
 
 export const PENDING_REG_NAME_STORAGE_KEY = 'aquarium_pending_reg_name';
@@ -89,9 +92,14 @@ export interface AuthContextValue {
     email: string,
     password: string,
     firstName: string,
-    lastName: string
+    lastName: string,
+    graduationYear?: number | null
   ) => Promise<void>;
-  completeProfileName: (firstName: string, lastName: string) => Promise<void>;
+  completeProfileName: (
+    firstName: string,
+    lastName: string,
+    graduationYear?: number | null
+  ) => Promise<void>;
   signOut: () => Promise<void>;
   clearError: () => void;
 }
@@ -114,7 +122,10 @@ function readPendingNameFromStorage(): PendingNameInput | null {
     if (!isValidHebrewNamePart(firstName) || !isValidHebrewNamePart(lastName)) {
       return null;
     }
-    return { firstName, lastName };
+    const graduationYear = isValidGraduationYear(parsed?.graduationYear)
+      ? parsed.graduationYear
+      : null;
+    return { firstName, lastName, graduationYear };
   } catch {
     return null;
   }
@@ -170,6 +181,9 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): User {
       : undefined;
   const profileCompleted =
     typeof data.profile_completed === 'boolean' ? data.profile_completed : true;
+  const graduationYear = isValidGraduationYear(data.graduation_year)
+    ? data.graduation_year
+    : null;
 
   return {
     uid,
@@ -180,6 +194,7 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): User {
     ...(firstName !== undefined ? { first_name: firstName } : {}),
     ...(lastName !== undefined ? { last_name: lastName } : {}),
     profile_completed: profileCompleted,
+    graduation_year: graduationYear,
     email: typeof data.email === 'string' ? data.email : '',
     role,
     is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
@@ -271,12 +286,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           0,
           120
         );
+        const validGradYear = isValidGraduationYear(pendingName.graduationYear)
+          ? pendingName.graduationYear
+          : null;
         await setDoc(userRef, {
           uid: fbUser.uid,
           display_name: fullName,
           first_name: pendingName.firstName,
           last_name: pendingName.lastName,
           profile_completed: true,
+          graduation_year: validGradYear,
           email,
           role: initialRole,
           is_active: true,
@@ -423,9 +442,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               nameInput.firstName,
               nameInput.lastName
             );
+            const validatedGradYear =
+              nameInput.graduationYear !== undefined
+                ? normalizeGraduationYear(nameInput.graduationYear)
+                : null;
             setPendingRegistrationName({
               firstName: validated.firstName,
               lastName: validated.lastName,
+              graduationYear: validatedGradYear,
             });
           } catch (err) {
             const msg =
@@ -502,7 +526,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       email: string,
       password: string,
       firstName: string,
-      lastName: string
+      lastName: string,
+      graduationYear?: number | null
     ) => {
       if (!configured || !auth) {
         setError(FIREBASE_NOT_CONFIGURED_ERROR_HE);
@@ -510,8 +535,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       let validated: { firstName: string; lastName: string; displayName: string };
+      let validatedGradYear: number | null;
       try {
         validated = validateHebrewFullName(firstName, lastName);
+        validatedGradYear = normalizeGraduationYear(graduationYear);
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'יש להזין שם פרטי ושם משפחה בעברית בלבד.';
@@ -523,6 +550,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setPendingRegistrationName({
         firstName: validated.firstName,
         lastName: validated.lastName,
+        graduationYear: validatedGradYear,
       });
       try {
         const credential = await createUserWithEmailAndPassword(
@@ -545,7 +573,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const completeProfileName = useCallback(
-    async (firstName: string, lastName: string) => {
+    async (
+      firstName: string,
+      lastName: string,
+      graduationYear?: number | null
+    ) => {
       const targetUid = auth?.currentUser?.uid ?? firebaseUser?.uid;
       if (!targetUid) {
         const msg = 'יש להתחבר למערכת כדי לעדכן את פרטי השם.';
@@ -554,8 +586,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       let validated: { firstName: string; lastName: string; displayName: string };
+      let validatedGradYear: number | null | undefined = undefined;
       try {
         validated = validateHebrewFullName(firstName, lastName);
+        if (graduationYear !== undefined) {
+          validatedGradYear = normalizeGraduationYear(graduationYear);
+        }
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : 'יש להזין שם פרטי ושם משפחה בעברית בלבד.';
@@ -567,7 +603,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await updateUserFullName(
         targetUid,
         validated.firstName,
-        validated.lastName
+        validated.lastName,
+        validatedGradYear
       );
       if (auth?.currentUser) {
         void updateProfile(auth.currentUser, {

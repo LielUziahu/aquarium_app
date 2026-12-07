@@ -21,6 +21,9 @@ export const DEFAULT_AQUARIUM_LOCATIONS: readonly string[] = [
   'חצר מערבית',
 ];
 
+export const GRADUATION_YEARS = [2027, 2028, 2029, 2030, 2031, 2032] as const;
+export type GraduationYear = (typeof GRADUATION_YEARS)[number];
+
 export type UserRole = 'admin' | 'teacher' | 'duty' | 'student';
 export type AquariumStatus = 'active' | 'closed';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved';
@@ -50,6 +53,7 @@ export interface User {
   first_name?: string;
   last_name?: string;
   profile_completed?: boolean;
+  graduation_year?: number | null;
   email: string;
   role: UserRole;
   is_active: boolean;

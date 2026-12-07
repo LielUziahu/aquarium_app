@@ -19,8 +19,10 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   hasInvalidHebrewNameChars,
   HEBREW_NAME_ERROR_HE,
+  isValidGraduationYear,
   isValidHebrewNamePart,
 } from '../../services';
+import { GRADUATION_YEARS } from '../../types/models';
 import {
   ErrorAlert,
   getCurrentInstallPlatform,
@@ -54,10 +56,11 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
 
-  // Edit user first/last name modal state
+  // Edit user first/last name & graduation year modal state
   const [nameModalOpen, setNameModalOpen] = useState(false);
   const [editFirstName, setEditFirstName] = useState('');
   const [editLastName, setEditLastName] = useState('');
+  const [editGraduationYear, setEditGraduationYear] = useState('');
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
 
@@ -92,6 +95,9 @@ export function AppLayout({ children }: AppLayoutProps) {
       setEditFirstName(parts[0] ?? '');
       setEditLastName(parts.slice(1).join(' '));
     }
+    setEditGraduationYear(
+      userProfile.graduation_year ? String(userProfile.graduation_year) : ''
+    );
     setNameError(null);
     setMobileMenuOpen(false);
     setNameModalOpen(true);
@@ -111,14 +117,20 @@ export function AppLayout({ children }: AppLayoutProps) {
       return;
     }
 
+    const parsedYear = editGraduationYear ? Number(editGraduationYear) : null;
+    if (parsedYear !== null && !isValidGraduationYear(parsedYear)) {
+      setNameError('יש לבחור שנת סיום לימודים תקינה (2027–2032).');
+      return;
+    }
+
     setSavingName(true);
     try {
-      await completeProfileName(cleanFirst, cleanLast);
+      await completeProfileName(cleanFirst, cleanLast, parsedYear);
       setNameModalOpen(false);
-      showToast('השם עודכן בהצלחה', 'success');
+      showToast('הפרטים עודכנו בהצלחה', 'success');
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'שגיאה בעדכון השם. נסו שוב.';
+        err instanceof Error ? err.message : 'שגיאה בעדכון הפרטים. נסו שוב.';
       setNameError(msg);
     } finally {
       setSavingName(false);
@@ -612,6 +624,32 @@ export function AppLayout({ children }: AppLayoutProps) {
               יש להזין באותיות עברית בלבד
             </p>
           )}
+
+          <div>
+            <label htmlFor="edit-profile-graduation-year" className="label-field">
+              שנת סיום לימודים
+            </label>
+            <select
+              id="edit-profile-graduation-year"
+              value={editGraduationYear}
+              onChange={(e) => {
+                setEditGraduationYear(e.target.value);
+                if (nameError) setNameError(null);
+              }}
+              disabled={savingName}
+              className="input-field"
+            >
+              <option value="">בחר שנת סיום לימודים</option>
+              {GRADUATION_YEARS.map((year) => (
+                <option key={year} value={year}>
+                  {year}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1 text-xs text-slate-500">
+              לתלמידים — מורים ומנהלים יכולים להשאיר ריק
+            </p>
+          </div>
         </form>
       </Modal>
     </div>

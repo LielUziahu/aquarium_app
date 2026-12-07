@@ -13,8 +13,10 @@ import { AuthProvider, useAuth } from './contexts/AuthContext';
 import {
   hasInvalidHebrewNameChars,
   HEBREW_NAME_ERROR_HE,
+  isValidGraduationYear,
   isValidHebrewNamePart,
 } from './services';
+import { GRADUATION_YEARS } from './types/models';
 import {
   ErrorAlert,
   LoadingSpinner,
@@ -118,12 +120,17 @@ function CompleteProfileScreen() {
   const { showToast } = useToast();
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
+  const [graduationYearInput, setGraduationYearInput] = useState<string>(() =>
+    userProfile?.graduation_year ? String(userProfile.graduation_year) : ''
+  );
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
   const firstInvalidChars = hasInvalidHebrewNameChars(firstName);
   const lastInvalidChars = hasInvalidHebrewNameChars(lastName);
   const hasInvalidChars = firstInvalidChars || lastInvalidChars;
+  const requiresGraduationYear =
+    userProfile?.role === 'student' || userProfile?.role === 'duty';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -136,13 +143,27 @@ function CompleteProfileScreen() {
       return;
     }
 
+    const parsedYear = graduationYearInput ? Number(graduationYearInput) : null;
+    if (requiresGraduationYear && !isValidGraduationYear(parsedYear)) {
+      setFormError('יש לבחור שנת סיום לימודים (2027–2032).');
+      return;
+    }
+    if (
+      !requiresGraduationYear &&
+      parsedYear !== null &&
+      !isValidGraduationYear(parsedYear)
+    ) {
+      setFormError('יש לבחור שנת סיום לימודים (2027–2032).');
+      return;
+    }
+
     setSaving(true);
     try {
-      await completeProfileName(cleanFirst, cleanLast);
-      showToast('השם נשמר בהצלחה! ברוכים הבאים למערכת', 'success');
+      await completeProfileName(cleanFirst, cleanLast, parsedYear);
+      showToast('הפרטים נשמרו בהצלחה! ברוכים הבאים למערכת', 'success');
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'שגיאה בשמירת השם. נסו שוב.';
+        err instanceof Error ? err.message : 'שגיאה בשמירת הפרטים. נסו שוב.';
       setFormError(msg);
     } finally {
       setSaving(false);
@@ -249,6 +270,37 @@ function CompleteProfileScreen() {
                 יש להזין באותיות עברית בלבד
               </p>
             )}
+
+            <div>
+              <label htmlFor="complete-graduation-year" className="label-field">
+                שנת סיום לימודים{' '}
+                {requiresGraduationYear ? (
+                  <span className="text-rose-600">*</span>
+                ) : (
+                  <span className="text-xs font-normal text-slate-400">
+                    (אופציונלי לצוות)
+                  </span>
+                )}
+              </label>
+              <select
+                id="complete-graduation-year"
+                required={requiresGraduationYear}
+                value={graduationYearInput}
+                onChange={(e) => {
+                  setGraduationYearInput(e.target.value);
+                  if (formError) setFormError(null);
+                }}
+                disabled={saving}
+                className="input-field"
+              >
+                <option value="">בחר שנת סיום לימודים</option>
+                {GRADUATION_YEARS.map((year) => (
+                  <option key={year} value={year}>
+                    {year}
+                  </option>
+                ))}
+              </select>
+            </div>
 
             <button
               type="submit"

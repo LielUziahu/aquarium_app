@@ -68,6 +68,10 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validUserFn).toContain("'first_name'");
     expect(validUserFn).toContain("'last_name'");
     expect(validUserFn).toContain("'profile_completed'");
+    expect(validUserFn).toContain("'graduation_year'");
+    expect(validUserFn).toContain('data.graduation_year is int');
+    expect(validUserFn).toContain('data.graduation_year >= 2027');
+    expect(validUserFn).toContain('data.graduation_year <= 2032');
 
     // Self-create: strict owner match, lowercase authEmail, active, server timestamp, role check
     expect(usersBlock).toContain('isOwner(uid)');
@@ -87,7 +91,10 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(usersBlock).toContain("'liel245@gmail.com'");
     expect(usersBlock).toContain("request.resource.data.role == 'admin'");
     expect(usersBlock).toMatch(
-      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed'\s*\]\)/
+      /affectedKeys\(\)\.hasOnly\(\[\s*'role',\s*'is_active',\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year'\s*\]\)/
+    );
+    expect(usersBlock).toMatch(
+      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year'\s*\]\)/
     );
     expect(usersBlock).toContain("affectedKeys().hasOnly(['role'])");
     expect(usersBlock).toContain('isBootstrapAdmin() || isPreapprovedAdmin()');
