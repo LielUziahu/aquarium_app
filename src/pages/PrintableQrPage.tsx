@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { QRCodeSVG } from 'qrcode.react';
 import {
@@ -9,22 +9,18 @@ import {
   ExternalLink,
   Printer,
 } from 'lucide-react';
-import schoolLogo from '../assets/logo_white.jpg';
 import { subscribeAquarium, subscribeUsers } from '../services';
 import type { Aquarium, User } from '../types/models';
-import {
-  formatIsraelShortDate,
-  formatScheduleDaysHebrew,
-  formatWeeklyFrequencyHebrew,
-  getIsraelDateKey,
-} from '../utils/israelTime';
+import { formatScheduleDaysHebrew } from '../utils/israelTime';
 import {
   buildAquariumQrUrl,
   ErrorAlert,
   LoadingSpinner,
-  LocationBadge,
   useToast,
 } from '../components/common';
+
+const QR_LABEL_INSTRUCTION_HE =
+  'סרקו במצלמת הטלפון לתיעוד האכלה או דיווח על תקלה';
 
 export function PrintableQrPage() {
   const { id } = useParams<{ id: string }>();
@@ -82,19 +78,16 @@ export function PrintableQrPage() {
     return map;
   }, [users]);
 
-  const leadStudentName = useMemo(() => {
-    if (!aquarium) return '';
-    return (
-      usersById.get(aquarium.lead_student_id)?.display_name ?? 'לא שויך'
-    );
-  }, [aquarium, usersById]);
-
-  const groupMemberNames = useMemo(() => {
+  const allStudentNames = useMemo(() => {
     if (!aquarium) return [];
+    const orderedUids = [
+      aquarium.lead_student_id,
+      ...(aquarium.member_ids ?? []),
+    ];
     const seen = new Set<string>();
     const names: string[] = [];
-    for (const uid of aquarium.member_ids ?? []) {
-      if (!uid || uid === aquarium.lead_student_id || seen.has(uid)) continue;
+    for (const uid of orderedUids) {
+      if (!uid || seen.has(uid)) continue;
       seen.add(uid);
       const displayName = usersById.get(uid)?.display_name?.trim();
       if (displayName) {
@@ -119,15 +112,11 @@ export function PrintableQrPage() {
     return names;
   }, [aquarium, usersById]);
 
-  const printDateText = useMemo(
-    () => formatIsraelShortDate(getIsraelDateKey()),
-    []
-  );
-
-  const createdDateText = useMemo(() => {
+  const feedingDaysText = useMemo(() => {
     if (!aquarium) return '';
-    return formatIsraelShortDate(aquarium.created_at) || printDateText;
-  }, [aquarium, printDateText]);
+    const days = formatScheduleDaysHebrew(aquarium.schedule_days, true);
+    return aquarium.needs_holiday_care ? `${days} • כולל חגים` : days;
+  }, [aquarium]);
 
   const handlePrint = () => {
     window.print();
@@ -194,6 +183,16 @@ export function PrintableQrPage() {
         </div>
       )}
 
+      {/* Screen-only Closed Aquarium Notice */}
+      {aquarium.status === 'closed' && (
+        <div className="no-print flex items-center gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs font-bold text-rose-800">
+          <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>
+            שימו לב: אקווריום זה סגור — לניסוי חדש יש להפיק אקווריום ותווית QR חדשים
+          </span>
+        </div>
+      )}
+
       {/* Screen-only Action Toolbar */}
       <div className="no-print flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -224,129 +223,65 @@ export function PrintableQrPage() {
         </div>
       </div>
 
-      {/* Print-Ready RTL Label Card */}
-      <div className="qr-print-sheet mx-auto max-w-lg rounded-3xl border-2 border-slate-900 bg-white p-6 sm:p-8 shadow-md text-right">
-        {/* School & Track Header */}
-        <div className="flex items-center justify-between border-b-2 border-slate-900 pb-4">
-          <div className="flex items-center gap-2.5">
-            <img
-              src={schoolLogo}
-              alt="סמל המגמה לחקלאות ימית מבואות ים"
-              className="h-14 w-14 shrink-0 rounded-full border border-slate-300 bg-white p-0.5 object-contain"
-            />
-            <div>
-              <div className="text-sm font-extrabold text-teal-900">
-                המגמה לחקלאות ימית • מבואות ים
-              </div>
-              <div className="text-xs font-semibold text-slate-600">
-                תווית זיהוי ומעקב אקווריום
+      {/* Screen-only size guide */}
+      <p className="no-print text-center text-xs font-medium text-slate-500">
+        גודל תווית להדפסה: 10×5 ס״מ • מותאם להדפסה על דף A4 (עד 10 תוויות בדף בהדפסה מרוכזת)
+      </p>
+
+      {/* Print-Ready Exact 10cm × 5cm Horizontal RTL Label */}
+      <div className="flex justify-center overflow-x-auto py-1 print:block print:overflow-visible print:py-0">
+        <article
+          dir="rtl"
+          className="qr-label-10x5 shrink-0 shadow-md print:shadow-none"
+        >
+          {/* Right side: Name, Students, Teachers, Feeding Days & Scan Instruction */}
+          <div className="flex h-full min-w-0 flex-1 flex-col justify-between text-right">
+            <div className="space-y-1">
+              <h1 className="truncate text-[15px] font-extrabold leading-tight text-slate-950">
+                {aquarium.code_or_name}
+              </h1>
+
+              <div className="space-y-0.5 text-[11px] leading-snug text-slate-900">
+                <p className="line-clamp-2">
+                  <span className="font-bold">תלמידים: </span>
+                  <span>
+                    {allStudentNames.length > 0
+                      ? allStudentNames.join(', ')
+                      : 'לא שויכו'}
+                  </span>
+                </p>
+
+                {supervisingTeacherNames.length > 0 && (
+                  <p className="line-clamp-1">
+                    <span className="font-bold">מורים: </span>
+                    <span>{supervisingTeacherNames.join(', ')}</span>
+                  </p>
+                )}
+
+                <p className="line-clamp-1">
+                  <span className="font-bold">ימי האכלה: </span>
+                  <span>{feedingDaysText}</span>
+                </p>
               </div>
             </div>
-          </div>
 
-          {aquarium.purpose && (
-            <span className="rounded-full border border-slate-800 px-3 py-1 text-xs font-bold text-slate-900">
-              {aquarium.purpose}
-            </span>
-          )}
-        </div>
-
-        {/* Closed Aquarium Warning Stamp */}
-        {aquarium.status === 'closed' && (
-          <div className="mt-4 flex items-center gap-2 rounded-xl border-2 border-rose-600 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-800">
-            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-            <span>שימו לב: אקווריום זה סגור — לניסוי חדש יש להפיק אקווריום ותווית QR חדשים</span>
-          </div>
-        )}
-
-        {/* Aquarium Title */}
-        <div className="mt-5 text-center">
-          <h1 className="text-3xl font-extrabold tracking-tight text-slate-900">
-            {aquarium.code_or_name}
-          </h1>
-          {aquarium.location?.trim() && (
-            <div className="mt-2 flex justify-center">
-              <LocationBadge location={aquarium.location} />
-            </div>
-          )}
-          {aquarium.description && (
-            <p className="mt-1 text-sm font-medium text-slate-600">
-              {aquarium.description}
+            <p className="border-t border-slate-300 pt-1 text-[10px] font-bold leading-tight text-slate-800">
+              {QR_LABEL_INSTRUCTION_HE}
             </p>
-          )}
-        </div>
+          </div>
 
-        {/* Centered QR Code */}
-        <div className="my-5 flex flex-col items-center justify-center">
-          <div className="rounded-2xl border-2 border-slate-900 bg-white p-3.5">
+          {/* Left side: Crisp QR Code */}
+          <div className="flex shrink-0 items-center justify-center bg-white">
             <QRCodeSVG
               value={qrUrl}
-              size={212}
+              size={132}
               level="M"
               includeMargin={false}
               bgColor="#ffffff"
               fgColor="#0f172a"
             />
           </div>
-          <p className="mt-2.5 text-center text-sm font-bold text-slate-800">
-            סרקו במצלמת הטלפון לתיעוד {aquarium.action_type} או דיווח על תקלה
-          </p>
-        </div>
-
-        {/* Metadata Grid */}
-        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-xs">
-          <div>
-            <dt className="font-semibold text-slate-500">תלמיד אחראי</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900">
-              {leadStudentName}
-            </dd>
-          </div>
-          <div>
-            <dt className="font-semibold text-slate-500">תאריך פתיחה</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900">
-              {createdDateText}
-            </dd>
-          </div>
-
-          {groupMemberNames.length > 0 && (
-            <div className="col-span-2 border-t border-slate-200 pt-2.5">
-              <dt className="font-semibold text-slate-500">חברי קבוצה</dt>
-              <dd className="mt-0.5 text-sm font-bold text-slate-900">
-                {groupMemberNames.join(', ')}
-              </dd>
-            </div>
-          )}
-
-          {supervisingTeacherNames.length > 0 && (
-            <div className="col-span-2 border-t border-slate-200 pt-2.5">
-              <dt className="font-semibold text-slate-500">מורים מלווים</dt>
-              <dd className="mt-0.5 text-sm font-bold text-slate-900">
-                {supervisingTeacherNames.join(', ')}
-              </dd>
-            </div>
-          )}
-
-          <div className="col-span-2 border-t border-slate-200 pt-2.5">
-            <dt className="font-semibold text-slate-500">ימי טיפול</dt>
-            <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm font-bold text-slate-900">
-              <span>
-                {formatScheduleDaysHebrew(aquarium.schedule_days, false)} (
-                {formatWeeklyFrequencyHebrew(aquarium.schedule_days)})
-              </span>
-              {aquarium.needs_holiday_care && (
-                <span className="inline-flex items-center rounded-full border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
-                  כולל חגים
-                </span>
-              )}
-            </dd>
-          </div>
-        </dl>
-
-        {/* Bottom Footer Note */}
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-          <span>תאריך הדפסה: {printDateText}</span>
-          <span>מזהה אקווריום: {aquarium.id}</span>
-        </div>
+        </article>
       </div>
 
       {/* Screen-only bottom navigation */}

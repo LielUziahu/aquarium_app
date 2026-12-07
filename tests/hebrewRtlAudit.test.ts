@@ -164,10 +164,16 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(viteConfig).toMatch(/base:\s*['"]\.\/['"]/);
   });
 
-  it('configures src/index.css with RTL direction and @media print rules', () => {
+  it('configures src/index.css with RTL direction, @media print rules, and exact 10cm × 5cm A4 QR label classes', () => {
     const css = readFileSync(resolve(SRC_DIR, 'index.css'), 'utf8');
     expect(css).toMatch(/direction:\s*rtl/);
     expect(css).toContain('@media print');
+    expect(css).toContain('size: A4 portrait');
+    expect(css).toContain('.qr-label-10x5');
+    expect(css).toContain('width: 10cm');
+    expect(css).toContain('height: 5cm');
+    expect(css).toContain('.qr-bulk-grid-a4');
+    expect(css).toContain('repeat(2, 10cm)');
   });
 
   it('uses HashRouter (never BrowserRouter) and defines all 8 required Spec §7 routes', () => {
@@ -485,15 +491,22 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(formSource).toContain(qrEmailNotice);
     expect(qrSource).toContain(qrEmailNotice);
 
-    // Rich printable QR labels (students, supervising teachers, start date, schedule days) & Admin reprint CTA
+    // Exact 10cm × 5cm A4 printable QR labels (only 6 minimal elements) & Admin multi-select bulk print
+    const scanInstructionHe = 'סרקו במצלמת הטלפון לתיעוד האכלה או דיווח על תקלה';
     for (const [label, src] of [
       ['src/pages/PrintableQrPage.tsx', qrSource],
       ['src/pages/admin/BulkQrPrintView.tsx', bulkQrSource],
     ] as const) {
-      for (const field of ['תלמיד אחראי', 'חברי קבוצה', 'מורים מלווים', 'תאריך פתיחה', 'ימי טיפול']) {
+      expect(src, `${label} must use .qr-label-10x5`).toContain('qr-label-10x5');
+      for (const field of ['תלמידים:', 'מורים:', 'ימי האכלה:', scanInstructionHe]) {
         expect(src, `${label} missing QR label detail "${field}"`).toContain(field);
       }
     }
+    expect(bulkQrSource).toContain('qr-bulk-grid-a4');
+    expect(bulkQrSource).toContain('10×5 ס״מ');
+    expect(adminAquariumsSource).toContain('בחר הכל פעילים');
+    expect(adminAquariumsSource).toContain('נקה בחירה');
+    expect(adminAquariumsSource).toContain('תוויות QR בדף אחד');
     expect(adminAquariumsSource).toContain('הדפסת QR');
     expect(adminAquariumsSource).toContain('שמירה והדפסת QR');
   });

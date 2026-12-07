@@ -498,42 +498,52 @@ export function AdminAquariumsTab({
   return (
     <div dir="rtl" className="space-y-5 text-right">
       {/* Top Action & Bulk QR Bar */}
-      <div className="card p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={selectAllActive}
-            className="btn-secondary py-2 text-xs"
-          >
-            <CheckSquare className="h-4 w-4 text-teal-700" aria-hidden="true" />
-            בחר הכל פעילים ({aquariums.filter((aq) => aq.status === 'active').length})
-          </button>
-
-          {selectedIds.length > 0 && (
+      <div className="card p-4 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSelectedIds([])}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+              onClick={selectAllActive}
+              className="btn-secondary py-2 text-xs"
             >
-              נקה בחירה ({selectedIds.length})
+              <CheckSquare className="h-4 w-4 text-teal-700" aria-hidden="true" />
+              בחר הכל פעילים ({aquariums.filter((aq) => aq.status === 'active').length})
             </button>
-          )}
 
-          <button
-            type="button"
-            disabled={selectedAquariums.length === 0}
-            onClick={() => onOpenBulkQr(selectedAquariums)}
-            className="btn-primary py-2 text-xs"
-          >
-            <Printer className="h-4 w-4" aria-hidden="true" />
-            הדפסת קודי QR מרוכזת ({selectedAquariums.length})
-          </button>
+            {selectedIds.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setSelectedIds([])}
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-100"
+              >
+                נקה בחירה ({selectedIds.length})
+              </button>
+            )}
+
+            <button
+              type="button"
+              disabled={selectedAquariums.length === 0}
+              onClick={() => onOpenBulkQr(selectedAquariums)}
+              className="btn-primary py-2 text-xs"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              {selectedAquariums.length > 0
+                ? `הדפסת ${selectedAquariums.length} תוויות QR בדף אחד`
+                : 'הדפסת תוויות QR מרוכזת'}
+            </button>
+          </div>
+
+          <Link to="/aquariums/new" className="btn-secondary py-2 text-xs">
+            <Plus className="h-4 w-4 text-teal-700" aria-hidden="true" />
+            אקווריום חדש
+          </Link>
         </div>
 
-        <Link to="/aquariums/new" className="btn-secondary py-2 text-xs">
-          <Plus className="h-4 w-4 text-teal-700" aria-hidden="true" />
-          אקווריום חדש
-        </Link>
+        <p className="text-xs text-slate-500">
+          {selectedAquariums.length > 0
+            ? `נבחרו ${selectedAquariums.length} אקווריומים להדפסה משותפת (גודל כל תווית 10×5 ס״מ • עד 10 תוויות בדף A4 אחד).`
+            : 'סמנו מספר אקווריומים בתיבות הסימון למטה כדי להדפיס עד 10 תוויות QR (10×5 ס״מ) על דף A4 אחד לחיסכון בנייר.'}
+        </p>
       </div>
 
       {/* Filters Card */}
