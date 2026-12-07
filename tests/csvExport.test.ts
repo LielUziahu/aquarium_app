@@ -84,6 +84,10 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
           member_ids: ['u1', 'u2'],
           schedule_days: [0, 2, 4],
           action_type: 'האכלה',
+          feeding_plan: [
+            { food: 'ארטמיה', amount: '2 גרם' },
+            { food: 'כופתיות 2 מ״מ', amount: 'כפית' },
+          ],
           status: 'active',
           created_at: new Date('2026-12-06T08:00:00Z'), // 10:00 IST
           closed_at: null,
@@ -101,6 +105,8 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
     expect(csv).toContain('"שושנונים\nואצות"');
     expect(csv).toContain('"דנה כהן, יואב לוי"');
     expect(csv).toContain('"ראשון, שלישי, חמישי"');
+    expect(csv).toContain('תפריט האכלה');
+    expect(csv).toContain('ארטמיה (2 גרם); כופתיות 2 מ״מ (כפית)');
     expect(csv).toContain('פעיל');
     expect(csv).toContain('06/12/2026 10:00');
   });

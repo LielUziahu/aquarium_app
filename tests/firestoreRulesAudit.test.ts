@@ -102,6 +102,20 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("(!('location' in data) || isBoundedString(data.location, 100))");
     expect(aqBlock).toContain("'location'");
 
+    // Optional feeding_plan validated (<= 15 items, food <= 120, amount <= 80) and immutable for Lead Student & Group Members
+    const validFeedingPlanFn = extractBlock(rulesText, 'function isValidFeedingPlan(arr)');
+    const validFeedingItemFn = extractBlock(rulesText, 'function isValidFeedingPlanItem(item)');
+    expect(validFeedingPlanFn).toContain('arr.size() <= 15');
+    expect(validFeedingItemFn).toContain("item.keys().hasOnly(['food', 'amount'])");
+    expect(validFeedingItemFn).toContain('isNonEmptyString(item.food, 120)');
+    expect(validFeedingItemFn).toContain('isNonEmptyString(item.amount, 80)');
+    expect(validAqFn).toContain("'feeding_plan'");
+    expect(validAqFn).toContain("(!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))");
+    expect(aqBlock).toContain(
+      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan'])"
+    );
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'feeding_plan'/);
+
     // Read respects admin/teacher, studentsCanViewAll, or membership
     expect(aqBlock).toContain('isAdminOrTeacher()');
     expect(aqBlock).toContain('studentsCanViewAll()');

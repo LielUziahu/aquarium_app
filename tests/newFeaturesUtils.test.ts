@@ -21,6 +21,11 @@ import {
   isValidHebrewNamePart,
   validateHebrewFullName,
 } from '../src/services/usersService';
+import {
+  MAX_FEEDING_PLAN_ITEMS,
+  normalizeFeedingPlan,
+} from '../src/services/aquariumsService';
+import { canEditFeedingPlan } from '../src/services/permissions';
 
 describe('Feature #1: qrParse (extractAquariumIdFromQr)', () => {
   it('extracts aquarium IDs from GitHub Pages hash URLs, subpaths, paths, and raw IDs', () => {
@@ -322,5 +327,93 @@ describe('Hebrew-only first & last name validation (usersService)', () => {
     expect(() => validateHebrewFullName('Liel123', 'כהן')).toThrow(HEBREW_NAME_ERROR_HE);
     expect(() => validateHebrewFullName('א', 'כהן')).toThrow(HEBREW_NAME_ERROR_HE);
     expect(() => validateHebrewFullName('דנה', 'ב')).toThrow(HEBREW_NAME_ERROR_HE);
+  });
+});
+
+describe('Aquarium Feeding Plan (normalizeFeedingPlan & canEditFeedingPlan)', () => {
+  it('normalizes valid food+amount rows, skips blank rows, and rejects partial/oversized/>15 rows in Hebrew', () => {
+    expect(normalizeFeedingPlan(undefined)).toEqual([]);
+    expect(normalizeFeedingPlan(null)).toEqual([]);
+    expect(
+      normalizeFeedingPlan([
+        { food: '  כופתיות 2 מ״מ ', amount: ' כפית אחת ' },
+        { food: '   ', amount: '' },
+        { food: 'ארטמיה', amount: '2 גרם' },
+      ])
+    ).toEqual([
+      { food: 'כופתיות 2 מ״מ', amount: 'כפית אחת' },
+      { food: 'ארטמיה', amount: '2 גרם' },
+    ]);
+
+    // Missing amount or food throws clear Hebrew error
+    expect(() =>
+      normalizeFeedingPlan([{ food: 'ארטמיה', amount: '   ' }])
+    ).toThrow(/גם מזון וגם כמות/);
+    expect(() =>
+      normalizeFeedingPlan([{ food: '', amount: '2 גרם' }])
+    ).toThrow(/גם מזון וגם כמות/);
+
+    // Exceeds food (>120) or amount (>80) char limits
+    expect(() =>
+      normalizeFeedingPlan([{ food: 'א'.repeat(121), amount: 'כפית' }])
+    ).toThrow(/ארוכים מדי/);
+    expect(() =>
+      normalizeFeedingPlan([{ food: 'ארטמיה', amount: 'א'.repeat(81) }])
+    ).toThrow(/ארוכים מדי/);
+
+    // Exceeds MAX_FEEDING_PLAN_ITEMS (15)
+    const tooMany = Array.from({ length: MAX_FEEDING_PLAN_ITEMS + 1 }, (_, idx) => ({
+      food: `מזון ${idx + 1}`,
+      amount: 'כפית',
+    }));
+    expect(() => normalizeFeedingPlan(tooMany)).toThrow(/עד 15 שורות/);
+  });
+
+  it('allows ONLY active Admins (always) and Teachers (active tanks) to edit feeding plans; blocks all Students', () => {
+    const admin: User = {
+      uid: 'adm-1',
+      display_name: 'מנהל',
+      email: 'mevohaki@gmail.com',
+      role: 'admin',
+      is_active: true,
+      created_at: null,
+    };
+    const teacher: User = {
+      uid: 'tch-1',
+      display_name: 'מורה',
+      email: 'teacher@school.il',
+      role: 'teacher',
+      is_active: true,
+      created_at: null,
+    };
+    const inactiveTeacher: User = { ...teacher, is_active: false };
+    const leadStudent: User = {
+      uid: 'stu-lead',
+      display_name: 'תלמיד אחראי',
+      email: 'lead@school.il',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    };
+    const groupMember: User = {
+      uid: 'stu-member',
+      display_name: 'תלמיד בקבוצה',
+      email: 'member@school.il',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    };
+
+    const activeTank = { status: 'active' as const };
+    const closedTank = { status: 'closed' as const };
+
+    expect(canEditFeedingPlan(admin, activeTank)).toBe(true);
+    expect(canEditFeedingPlan(admin, closedTank)).toBe(true);
+    expect(canEditFeedingPlan(teacher, activeTank)).toBe(true);
+    expect(canEditFeedingPlan(teacher, closedTank)).toBe(false);
+    expect(canEditFeedingPlan(inactiveTeacher, activeTank)).toBe(false);
+    expect(canEditFeedingPlan(leadStudent, activeTank)).toBe(false);
+    expect(canEditFeedingPlan(groupMember, activeTank)).toBe(false);
+    expect(canEditFeedingPlan(null, activeTank)).toBe(false);
   });
 });

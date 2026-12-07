@@ -194,6 +194,18 @@ export function canDeleteAquarium(user: User | null | undefined): boolean {
   return isActiveUser(user) && user.role === 'admin';
 }
 
+export function canEditFeedingPlan(
+  user: User | null | undefined,
+  aquarium?: Pick<Aquarium, 'status'>
+): boolean {
+  if (!isActiveUser(user)) return false;
+  if (user.role === 'admin') return true;
+  if (user.role === 'teacher') {
+    return !aquarium || aquarium.status === 'active';
+  }
+  return false;
+}
+
 export function canLogCare(
   user: User | null | undefined,
   aquarium: Aquarium

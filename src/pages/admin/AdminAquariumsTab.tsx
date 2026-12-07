@@ -16,9 +16,11 @@ import {
   Square,
   Trash2,
   Users,
+  Utensils,
 } from 'lucide-react';
 import type {
   Aquarium,
+  FeedingPlanItem,
   IssueReport,
   SystemSettings,
   User,
@@ -26,6 +28,8 @@ import type {
 import {
   closeAquarium,
   deleteAquarium,
+  MAX_FEEDING_PLAN_ITEMS,
+  normalizeFeedingPlan,
   reopenAquarium,
   translateFirestoreError,
   updateAquarium,
@@ -63,6 +67,7 @@ interface EditFormState {
   lead_student_id: string;
   member_ids: string[];
   schedule_days: number[];
+  feeding_plan: FeedingPlanItem[];
 }
 
 export function AdminAquariumsTab({
@@ -217,6 +222,38 @@ export function AdminAquariumsTab({
       lead_student_id: aq.lead_student_id,
       member_ids: [...aq.member_ids],
       schedule_days: [...aq.schedule_days],
+      feeding_plan: (aq.feeding_plan ?? []).map((item) => ({
+        food: item.food,
+        amount: item.amount,
+      })),
+    });
+  };
+
+  const handleAddFeedingRow = () => {
+    if (!editForm || editForm.feeding_plan.length >= MAX_FEEDING_PLAN_ITEMS) return;
+    setEditForm({
+      ...editForm,
+      feeding_plan: [...editForm.feeding_plan, { food: '', amount: '' }],
+    });
+  };
+
+  const handleUpdateFeedingRow = (
+    index: number,
+    field: 'food' | 'amount',
+    value: string
+  ) => {
+    if (!editForm) return;
+    const next = editForm.feeding_plan.map((row, idx) =>
+      idx === index ? { ...row, [field]: value } : row
+    );
+    setEditForm({ ...editForm, feeding_plan: next });
+  };
+
+  const handleRemoveFeedingRow = (index: number) => {
+    if (!editForm) return;
+    setEditForm({
+      ...editForm,
+      feeding_plan: editForm.feeding_plan.filter((_, idx) => idx !== index),
     });
   };
 
@@ -265,6 +302,17 @@ export function AdminAquariumsTab({
       return;
     }
 
+    let normalizedFeedingPlan: FeedingPlanItem[];
+    try {
+      normalizedFeedingPlan = normalizeFeedingPlan(editForm.feeding_plan);
+    } catch (err) {
+      showToast(
+        translateFirestoreError(err, 'יש לבדוק את שורות תפריט ההאכלה.'),
+        'warning'
+      );
+      return;
+    }
+
     setSavingEdit(true);
     try {
       await updateAquarium(
@@ -281,6 +329,7 @@ export function AdminAquariumsTab({
             new Set([editForm.lead_student_id, ...editForm.member_ids])
           ),
           schedule_days: editForm.schedule_days,
+          feeding_plan: normalizedFeedingPlan,
         },
         currentAdmin,
         settings
@@ -865,6 +914,97 @@ export function AdminAquariumsTab({
                 }
                 className="input-field"
               />
+            </div>
+
+            {/* Feeding Plan Editor */}
+            <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
+                  <Utensils className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                  תפריט האכלה (מזון וכמות)
+                </span>
+                <button
+                  type="button"
+                  disabled={editForm.feeding_plan.length >= MAX_FEEDING_PLAN_ITEMS}
+                  onClick={handleAddFeedingRow}
+                  className="inline-flex items-center gap-1 rounded-xl border border-teal-300 bg-white px-2.5 py-1.5 text-xs font-bold text-teal-800 shadow-sm transition hover:bg-teal-50 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                  הוספת שורת מזון
+                </button>
+              </div>
+
+              {editForm.feeding_plan.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-teal-200 bg-white/70 px-3 py-3 text-center text-xs text-slate-500">
+                  טרם הוגדר תפריט האכלה. לחצו על &ldquo;הוספת שורת מזון&rdquo; כדי להוסיף
+                  מזון וכמות.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {editForm.feeding_plan.map((row, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-white p-2.5 sm:grid-cols-12 sm:items-end"
+                    >
+                      <div className="sm:col-span-6">
+                        <label
+                          htmlFor={`admin-feed-food-${idx}`}
+                          className="mb-1 block text-xs font-semibold text-slate-700"
+                        >
+                          מזון
+                        </label>
+                        <input
+                          id={`admin-feed-food-${idx}`}
+                          type="text"
+                          maxLength={120}
+                          value={row.food}
+                          onChange={(e) =>
+                            handleUpdateFeedingRow(idx, 'food', e.target.value)
+                          }
+                          placeholder="לדוגמה: כופתיות 2 מ״מ / ארטמיה"
+                          className="input-field py-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-5">
+                        <label
+                          htmlFor={`admin-feed-amount-${idx}`}
+                          className="mb-1 block text-xs font-semibold text-slate-700"
+                        >
+                          כמות
+                        </label>
+                        <input
+                          id={`admin-feed-amount-${idx}`}
+                          type="text"
+                          maxLength={80}
+                          value={row.amount}
+                          onChange={(e) =>
+                            handleUpdateFeedingRow(idx, 'amount', e.target.value)
+                          }
+                          placeholder="לדוגמה: כפית אחת / 2 גרם"
+                          className="input-field py-2 text-xs"
+                        />
+                      </div>
+
+                      <div className="flex justify-end sm:col-span-1">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFeedingRow(idx)}
+                          aria-label={`הסרת שורת מזון ${idx + 1}`}
+                          className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 transition hover:bg-rose-100"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-500">
+                ניתן להגדיר עד {MAX_FEEDING_PLAN_ITEMS} שורות. שורות ריקות יוסרו אוטומטית
+                בשמירה.
+              </p>
             </div>
 
             {/* Schedule Days */}

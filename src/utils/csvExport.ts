@@ -37,6 +37,7 @@ export interface CsvAquariumRef {
   member_ids?: string[];
   schedule_days?: number[];
   action_type?: string;
+  feeding_plan?: readonly { food: string; amount: string }[];
   status?: AquariumStatus | string;
   created_at?: DateInput;
   closed_at?: DateInput;
@@ -186,6 +187,22 @@ function resolveAquariumName(
   return aquariumsById?.[aquariumId]?.code_or_name || aquariumId;
 }
 
+function formatFeedingPlanCsv(
+  items?: readonly { food: string; amount: string }[]
+): string {
+  if (!items || items.length === 0) return '';
+  return items
+    .map((item) => {
+      const food = item.food?.trim() ?? '';
+      const amount = item.amount?.trim() ?? '';
+      if (!food && !amount) return '';
+      if (food && amount) return `${food} (${amount})`;
+      return food || amount;
+    })
+    .filter(Boolean)
+    .join('; ');
+}
+
 /**
  * Generates a UTF-8 BOM Hebrew CSV string for Aquariums.
  */
@@ -205,6 +222,7 @@ export function buildAquariumsCsv(
     'ימי טיפול',
     'תדירות שבועית',
     'סוג פעולה נדרשת',
+    'תפריט האכלה',
     'סטטוס',
     'תאריך יצירה',
     'תאריך סגירה',
@@ -228,6 +246,7 @@ export function buildAquariumsCsv(
       formatScheduleDaysFullHebrew(aq.schedule_days),
       aq.schedule_days?.length ?? 0,
       aq.action_type ?? '',
+      formatFeedingPlanCsv(aq.feeding_plan),
       getAquariumStatusHebrew(aq.status),
       formatCsvIsraelDateTime(aq.created_at),
       formatCsvIsraelDateTime(aq.closed_at),

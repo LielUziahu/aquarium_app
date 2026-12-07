@@ -17,6 +17,7 @@ import type {
   Aquarium,
   AquariumStatus,
   CreateAquariumInput,
+  FeedingPlanItem,
   SystemSettings,
   UpdateAquariumInput,
   User,
@@ -27,12 +28,51 @@ import {
   canCreateAquarium,
   canDeleteAquarium,
   canEditAquarium,
+  canEditFeedingPlan,
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   canReopenAquarium,
 } from './permissions';
 
 export const AQUARIUMS_COLLECTION = 'aquariums';
+export const MAX_FEEDING_PLAN_ITEMS = 15;
+
+export function normalizeFeedingPlan(
+  items: FeedingPlanItem[] | undefined | null
+): FeedingPlanItem[] {
+  if (!Array.isArray(items)) return [];
+
+  const normalized: FeedingPlanItem[] = [];
+  for (const raw of items) {
+    const food = typeof raw?.food === 'string' ? raw.food.trim() : '';
+    const amount = typeof raw?.amount === 'string' ? raw.amount.trim() : '';
+    if (!food && !amount) {
+      continue;
+    }
+    if (!food || !amount) {
+      throw new AppServiceError(
+        'בכל שורה בתפריט ההאכלה יש להזין גם מזון וגם כמות.',
+        'validation-error'
+      );
+    }
+    if (food.length > 120 || amount.length > 80) {
+      throw new AppServiceError(
+        'תיאור המזון (עד 120 תווים) או הכמות (עד 80 תווים) ארוכים מדי.',
+        'validation-error'
+      );
+    }
+    normalized.push({ food, amount });
+  }
+
+  if (normalized.length > MAX_FEEDING_PLAN_ITEMS) {
+    throw new AppServiceError(
+      `ניתן להוסיף עד ${MAX_FEEDING_PLAN_ITEMS} שורות בתפריט ההאכלה.`,
+      'validation-error'
+    );
+  }
+
+  return normalized;
+}
 
 export function normalizeScheduleDays(days: number[]): number[] {
   return Array.from(
@@ -66,6 +106,18 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
   const rawSchedule = Array.isArray(data.schedule_days)
     ? data.schedule_days.filter((d): d is number => typeof d === 'number')
     : [];
+  const rawFeedingPlan: FeedingPlanItem[] = Array.isArray(data.feeding_plan)
+    ? data.feeding_plan
+        .filter(
+          (item): item is Record<string, unknown> =>
+            typeof item === 'object' && item !== null
+        )
+        .map((item) => ({
+          food: typeof item.food === 'string' ? item.food.trim() : '',
+          amount: typeof item.amount === 'string' ? item.amount.trim() : '',
+        }))
+        .filter((item) => item.food.length > 0 || item.amount.length > 0)
+    : [];
 
   return {
     id,
@@ -75,6 +127,7 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     purpose: typeof data.purpose === 'string' ? data.purpose : '',
     location: typeof data.location === 'string' ? data.location.trim() : '',
     contents: typeof data.contents === 'string' ? data.contents : '',
+    feeding_plan: rawFeedingPlan,
     lead_student_id: leadId,
     member_ids: normalizeMemberIds(leadId, rawMembers),
     schedule_days: normalizeScheduleDays(rawSchedule),
@@ -259,6 +312,7 @@ export async function createAquarium(
 
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
+  const feedingPlan = normalizeFeedingPlan(input.feeding_plan);
   const location = (input.location ?? '').trim();
   if (location.length > 100) {
     throw new AppServiceError(
@@ -277,6 +331,7 @@ export async function createAquarium(
       purpose: input.purpose.trim(),
       location,
       contents: input.contents.trim(),
+      feeding_plan: feedingPlan,
       lead_student_id: leadStudentId,
       member_ids: memberIds,
       schedule_days: scheduleDays,
@@ -295,6 +350,7 @@ export async function createAquarium(
       purpose: payload.purpose,
       location: payload.location,
       contents: payload.contents,
+      feeding_plan: payload.feeding_plan,
       lead_student_id: payload.lead_student_id,
       member_ids: payload.member_ids,
       schedule_days: payload.schedule_days,
@@ -360,6 +416,16 @@ export async function updateAquarium(
 
   if (updates.contents !== undefined) {
     patch.contents = updates.contents.trim();
+  }
+
+  if (updates.feeding_plan !== undefined) {
+    if (!canEditFeedingPlan(currentUser, existing)) {
+      throw new AppServiceError(
+        'עריכת תפריט ההאכלה מותרת למורים ולמנהלי מערכת בלבד.',
+        'permission-denied'
+      );
+    }
+    patch.feeding_plan = normalizeFeedingPlan(updates.feeding_plan);
   }
 
   if (updates.schedule_days !== undefined) {
@@ -453,6 +519,40 @@ export async function updateAquariumMembers(
     currentUser,
     settings
   );
+}
+
+/**
+ * Updates only an aquarium's feeding plan (`מזון` + `כמות` rows).
+ * Strictly restricted to Teachers (active aquariums) and Admins.
+ */
+export async function updateAquariumFeedingPlan(
+  aquariumId: string,
+  feedingPlan: FeedingPlanItem[],
+  currentUser: User
+): Promise<void> {
+  const firestore = getDbOrThrow();
+  const existing = await getAquariumById(aquariumId);
+  if (!existing) {
+    throw new AppServiceError('האקווריום המבוקש לא נמצא.', 'not-found');
+  }
+
+  if (!canEditFeedingPlan(currentUser, existing)) {
+    throw new AppServiceError(
+      'עריכת תפריט ההאכלה מותרת למורים ולמנהלי מערכת בלבד.',
+      'permission-denied'
+    );
+  }
+
+  const normalized = normalizeFeedingPlan(feedingPlan);
+  try {
+    await updateDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId), {
+      feeding_plan: normalized,
+    });
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בעדכון תפריט ההאכלה. נסו שוב.')
+    );
+  }
 }
 
 export async function closeAquarium(

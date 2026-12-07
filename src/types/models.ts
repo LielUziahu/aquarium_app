@@ -55,6 +55,11 @@ export interface User {
   created_at: Timestamp | null;
 }
 
+export interface FeedingPlanItem {
+  food: string;
+  amount: string;
+}
+
 export interface Aquarium {
   id: string;
   code_or_name: string;
@@ -62,6 +67,7 @@ export interface Aquarium {
   purpose: string;
   location?: string;
   contents: string;
+  feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
   /** Always includes lead_student_id + assigned group member UIDs */
   member_ids: string[];
@@ -144,6 +150,7 @@ export interface CreateAquariumInput {
   purpose: string;
   location?: string;
   contents: string;
+  feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
   member_ids: string[];
   schedule_days: number[];
@@ -156,6 +163,7 @@ export interface UpdateAquariumInput {
   purpose?: string;
   location?: string;
   contents?: string;
+  feeding_plan?: FeedingPlanItem[];
   lead_student_id?: string;
   member_ids?: string[];
   schedule_days?: number[];

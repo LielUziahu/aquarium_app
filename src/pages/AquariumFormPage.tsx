@@ -6,21 +6,27 @@ import {
   Check,
   Info,
   Lock,
+  Plus,
   Save,
   Search,
+  Trash2,
   Users,
+  Utensils,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   canEditAquarium,
+  canEditFeedingPlan,
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   createAquarium,
+  MAX_FEEDING_PLAN_ITEMS,
+  normalizeFeedingPlan,
   subscribeAquarium,
   subscribeUsers,
   updateAquarium,
 } from '../services';
-import type { Aquarium, User } from '../types/models';
+import type { Aquarium, FeedingPlanItem, User } from '../types/models';
 import {
   formatWeeklyFrequencyHebrew,
   HEBREW_DAYS,
@@ -57,6 +63,9 @@ export function AquariumFormPage() {
   const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [actionType, setActionType] = useState(
     systemSettings.action_types[0] ?? 'האכלה'
+  );
+  const [feedingPlanRows, setFeedingPlanRows] = useState<FeedingPlanItem[]>(() =>
+    isEditMode ? [] : [{ food: '', amount: '' }]
   );
 
   const [memberSearch, setMemberSearch] = useState('');
@@ -118,6 +127,11 @@ export function AquariumFormPage() {
       setActionType(
         existingAquarium.action_type || systemSettings.action_types[0] || 'האכלה'
       );
+      setFeedingPlanRows(
+        existingAquarium.feeding_plan && existingAquarium.feeding_plan.length > 0
+          ? existingAquarium.feeding_plan.map((item) => ({ ...item }))
+          : []
+      );
       setFormInitialized(true);
     }
   }, [isEditMode, existingAquarium, formInitialized, systemSettings]);
@@ -172,6 +186,33 @@ export function AquariumFormPage() {
     if (!existingAquarium) return false;
     return canRemoveAquariumMembers(userProfile, existingAquarium, systemSettings);
   }, [userProfile, isEditMode, existingAquarium, systemSettings]);
+
+  const userCanEditFeedingPlan = useMemo(() => {
+    if (!userProfile) return false;
+    if (!isEditMode) return true;
+    if (!existingAquarium) return false;
+    return canEditFeedingPlan(userProfile, existingAquarium);
+  }, [userProfile, isEditMode, existingAquarium]);
+
+  const handleAddFeedingRow = () => {
+    if (!userCanEditFeedingPlan) return;
+    if (feedingPlanRows.length >= MAX_FEEDING_PLAN_ITEMS) return;
+    setFeedingPlanRows((prev) => [...prev, { food: '', amount: '' }]);
+  };
+
+  const handleUpdateFeedingRow = (
+    index: number,
+    field: keyof FeedingPlanItem,
+    value: string
+  ) => {
+    setFeedingPlanRows((prev) =>
+      prev.map((row, i) => (i === index ? { ...row, [field]: value } : row))
+    );
+  };
+
+  const handleRemoveFeedingRow = (index: number) => {
+    setFeedingPlanRows((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const originalMemberSet = useMemo(
     () => new Set(existingAquarium?.member_ids ?? []),
@@ -242,6 +283,20 @@ export function AquariumFormPage() {
       return;
     }
 
+    let normalizedFeedingPlan: FeedingPlanItem[] = [];
+    if (userCanEditFeedingPlan) {
+      try {
+        normalizedFeedingPlan = normalizeFeedingPlan(feedingPlanRows);
+      } catch (err) {
+        setSubmitError(
+          err instanceof Error
+            ? err.message
+            : 'בכל שורה בתפריט ההאכלה יש להזין גם מזון וגם כמות.'
+        );
+        return;
+      }
+    }
+
     const effectiveLeadId = isTeacherOrAdmin
       ? leadStudentId || userProfile.uid
       : isEditMode && existingAquarium
@@ -265,6 +320,9 @@ export function AquariumFormPage() {
             contents: contents.trim(),
             schedule_days: scheduleDays,
             action_type: actionType.trim(),
+            ...(userCanEditFeedingPlan
+              ? { feeding_plan: normalizedFeedingPlan }
+              : {}),
             ...(canManageMembers
               ? {
                   member_ids: finalMembers,
@@ -289,6 +347,7 @@ export function AquariumFormPage() {
             member_ids: finalMembers,
             schedule_days: scheduleDays,
             action_type: actionType.trim(),
+            feeding_plan: normalizedFeedingPlan,
           },
           userProfile
         );
@@ -489,7 +548,134 @@ export function AquariumFormPage() {
           </div>
         </section>
 
-        {/* Section 2: Treatment Schedule */}
+        {/* Section 2: Feeding Plan (Food & Amount) */}
+        <section className="card p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Utensils className="h-5 w-5 text-teal-700" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900">
+                תפריט האכלה (מזון וכמות)
+              </h2>
+            </div>
+            {userCanEditFeedingPlan && (
+              <span className="text-xs font-semibold text-slate-500">
+                {feedingPlanRows.length}/{MAX_FEEDING_PLAN_ITEMS} שורות
+              </span>
+            )}
+          </div>
+
+          {!userCanEditFeedingPlan ? (
+            <div className="space-y-3">
+              <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs font-medium text-amber-950">
+                <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+                <span>עריכת תפריט ההאכלה זמינה למורים ולמנהלי מערכת בלבד.</span>
+              </div>
+
+              {feedingPlanRows.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-4 text-center text-xs text-slate-500">
+                  לא הוגדר תפריט האכלה לאקווריום זה
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {feedingPlanRows.map((item, idx) => (
+                    <li
+                      key={idx}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm"
+                    >
+                      <span className="font-bold text-slate-800">{item.food}</span>
+                      <span className="rounded-full bg-teal-50 px-3 py-0.5 text-xs font-bold text-teal-800">
+                        {item.amount}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <p className="text-xs text-slate-500">
+                הגדירו מה האקווריום אוכל ומהי הכמות בכל האכלה. התפריט יוצג בבירור לכל התלמידים בעת סריקת ה-QR.
+              </p>
+
+              {feedingPlanRows.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-slate-200 py-4 text-center text-xs text-slate-500">
+                  עדיין לא נוספו שורות מזון. לחצו על הכפתור למטה להוספה.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {feedingPlanRows.map((row, idx) => (
+                    <div
+                      key={idx}
+                      className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50/70 p-3 sm:grid-cols-12 sm:items-end"
+                    >
+                      <div className="sm:col-span-6">
+                        <label
+                          htmlFor={`feeding-food-${idx}`}
+                          className="label-field text-xs"
+                        >
+                          מזון
+                        </label>
+                        <input
+                          id={`feeding-food-${idx}`}
+                          type="text"
+                          maxLength={120}
+                          value={row.food}
+                          onChange={(e) =>
+                            handleUpdateFeedingRow(idx, 'food', e.target.value)
+                          }
+                          placeholder="לדוגמה: כופתיות 2 מ״מ / ארטמיה"
+                          className="input-field py-2 text-sm"
+                        />
+                      </div>
+                      <div className="sm:col-span-5">
+                        <label
+                          htmlFor={`feeding-amount-${idx}`}
+                          className="label-field text-xs"
+                        >
+                          כמות
+                        </label>
+                        <input
+                          id={`feeding-amount-${idx}`}
+                          type="text"
+                          maxLength={80}
+                          value={row.amount}
+                          onChange={(e) =>
+                            handleUpdateFeedingRow(idx, 'amount', e.target.value)
+                          }
+                          placeholder="לדוגמה: כפית אחת / 2 גרם"
+                          className="input-field py-2 text-sm"
+                        />
+                      </div>
+                      <div className="flex justify-end sm:col-span-1">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveFeedingRow(idx)}
+                          aria-label="הסרת שורת מזון"
+                          title="הסרת שורה"
+                          className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-600 transition hover:bg-rose-50"
+                        >
+                          <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={handleAddFeedingRow}
+                disabled={feedingPlanRows.length >= MAX_FEEDING_PLAN_ITEMS}
+                className="btn-secondary w-full border-dashed border-teal-300 bg-teal-50/40 py-2.5 text-xs font-bold text-teal-900 hover:bg-teal-50 disabled:opacity-50"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                הוספת שורת מזון
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Section 3: Treatment Schedule */}
         <section className="card p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">

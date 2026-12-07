@@ -352,6 +352,26 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       'utf8'
     );
     expect(adminSettingsSource).toContain('מיקומים / חדרים וחממות');
+
+    // Per-aquarium feeding plan (מזון וכמות) across Student/Teacher & Admin UI
+    const formSource = readFileSync(
+      resolve(SRC_DIR, 'pages/AquariumFormPage.tsx'),
+      'utf8'
+    );
+    expect(formSource).toContain('תפריט האכלה (מזון וכמות)');
+    expect(formSource).toContain('canEditFeedingPlan');
+    expect(formSource).toContain('עריכת תפריט ההאכלה זמינה למורים ולמנהלי מערכת בלבד');
+
+    expect(detailSource).toContain('מה האקווריום אוכל (תפריט האכלה)');
+    expect(detailSource).toContain('עריכת תפריט');
+    expect(detailSource).toContain('canEditFeedingPlan');
+    expect(detailSource).toContain('updateAquariumFeedingPlan');
+
+    const adminAquariumsSource = readFileSync(
+      resolve(SRC_DIR, 'pages/admin/AdminAquariumsTab.tsx'),
+      'utf8'
+    );
+    expect(adminAquariumsSource).toContain('תפריט האכלה (מזון וכמות)');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {

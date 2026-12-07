@@ -262,7 +262,7 @@ export function AdminExportTab({
               <h3 className="text-base font-bold text-slate-900">ייצוא אקווריומים</h3>
               <p className="mt-1 text-xs text-slate-500 leading-relaxed">
                 שם/קוד, מיקום / חממה, ייעוד, תיאור, תכולה, תלמיד אחראי, חברי קבוצה, ימי
-                טיפול, סוג פעולה, סטטוס ותאריכי יצירה וסגירה.
+                טיפול, סוג פעולה, תפריט האכלה, סטטוס ותאריכי יצירה וסגירה.
               </p>
             </div>
           </div>

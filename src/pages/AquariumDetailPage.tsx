@@ -18,28 +18,34 @@ import {
   Send,
   Trash2,
   Users,
+  Utensils,
   Wrench,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
   canCloseAquarium,
   canEditAquarium,
+  canEditFeedingPlan,
   canLogCare,
   canManageIssues,
   canReportIssue,
   closeAquarium,
   createIssueReport,
   logCareAction,
+  MAX_FEEDING_PLAN_ITEMS,
+  normalizeFeedingPlan,
   resolveAquariumMembers,
   subscribeAquarium,
   subscribeCareLogsForAquariumOnDate,
   subscribeIssuesForAquarium,
   subscribeUsers,
+  updateAquariumFeedingPlan,
   updateIssueStatus,
 } from '../services';
 import type {
   Aquarium,
   CareLog,
+  FeedingPlanItem,
   IssueReport,
   IssueStatus,
   User,
@@ -111,6 +117,12 @@ export function AquariumDetailPage() {
   const [nextIssueStatus, setNextIssueStatus] = useState<IssueStatus>('resolved');
   const [resolutionNote, setResolutionNote] = useState('');
   const [savingIssueStatus, setSavingIssueStatus] = useState(false);
+
+  // Teacher/Admin inline feeding plan edit modal
+  const [feedingModalOpen, setFeedingModalOpen] = useState(false);
+  const [draftFeedingRows, setDraftFeedingRows] = useState<FeedingPlanItem[]>([]);
+  const [feedingModalError, setFeedingModalError] = useState<string | null>(null);
+  const [savingFeedingPlan, setSavingFeedingPlan] = useState(false);
 
   const todayKey = getIsraelDateKey();
 
@@ -215,6 +227,54 @@ export function AquariumDetailPage() {
     () => canManageIssues(userProfile),
     [userProfile]
   );
+
+  const userCanEditFeeding = useMemo(
+    () => (aquarium ? canEditFeedingPlan(userProfile, aquarium) : false),
+    [userProfile, aquarium]
+  );
+
+  const openFeedingModal = () => {
+    if (!aquarium) return;
+    const current = aquarium.feeding_plan ?? [];
+    setDraftFeedingRows(
+      current.length > 0
+        ? current.map((item) => ({ ...item }))
+        : [{ food: '', amount: '' }]
+    );
+    setFeedingModalError(null);
+    setFeedingModalOpen(true);
+  };
+
+  const handleSaveFeedingPlan = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aquarium || !userProfile || savingFeedingPlan) return;
+    setFeedingModalError(null);
+
+    let normalized: FeedingPlanItem[];
+    try {
+      normalized = normalizeFeedingPlan(draftFeedingRows);
+    } catch (err) {
+      setFeedingModalError(
+        err instanceof Error
+          ? err.message
+          : 'בכל שורה בתפריט ההאכלה יש להזין גם מזון וגם כמות.'
+      );
+      return;
+    }
+
+    setSavingFeedingPlan(true);
+    try {
+      await updateAquariumFeedingPlan(aquarium.id, normalized, userProfile);
+      setFeedingModalOpen(false);
+      showToast('תפריט ההאכלה עודכן בהצלחה', 'success');
+    } catch (err) {
+      setFeedingModalError(
+        err instanceof Error ? err.message : 'שגיאה בעדכון תפריט ההאכלה.'
+      );
+    } finally {
+      setSavingFeedingPlan(false);
+    }
+  };
 
   const handleConfirmCare = useCallback(
     async (allowAdditionalToday = false) => {
@@ -697,6 +757,60 @@ export function AquariumDetailPage() {
               </div>
             </div>
           )}
+
+          {/* FEEDING PLAN CARD (WHAT THIS AQUARIUM EATS) */}
+          <section className="card border-cyan-200/90 bg-gradient-to-l from-cyan-50/50 to-white p-5 sm:p-6 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-100 text-teal-800">
+                  <Utensils className="h-5 w-5" aria-hidden="true" />
+                </div>
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">
+                    מה האקווריום אוכל (תפריט האכלה)
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    מזון וכמות נדרשת בכל האכלה
+                  </p>
+                </div>
+              </div>
+
+              {userCanEditFeeding && (
+                <button
+                  type="button"
+                  onClick={openFeedingModal}
+                  className="btn-secondary px-3 py-1.5 text-xs font-bold"
+                >
+                  <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                  עריכת תפריט
+                </button>
+              )}
+            </div>
+
+            {aquarium.feeding_plan && aquarium.feeding_plan.length > 0 ? (
+              <ul className="space-y-2">
+                {aquarium.feeding_plan.map((item, idx) => (
+                  <li
+                    key={`${item.food}-${idx}`}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-100 bg-white px-4 py-3 shadow-sm"
+                  >
+                    <span className="text-sm font-extrabold text-slate-900">
+                      {item.food}
+                    </span>
+                    <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-3 py-1 text-xs font-extrabold text-teal-900">
+                      {item.amount}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="rounded-xl border border-dashed border-slate-200 bg-white/70 px-4 py-3 text-xs font-medium text-slate-500">
+                לא הוגדר תפריט האכלה לאקווריום זה.
+                {userCanEditFeeding &&
+                  ' לחצו על "עריכת תפריט" כדי להוסיף מזון וכמות.'}
+              </p>
+            )}
+          </section>
 
           {/* PRIMARY 1-TAP TREATMENT CONFIRMATION CARD */}
           {userCanLog && (
@@ -1253,6 +1367,149 @@ export function AquariumDetailPage() {
           </div>
         </form>
       </Modal>
+      {/* Teacher/Admin Inline Feeding Plan Edit Modal */}
+      <Modal
+        isOpen={feedingModalOpen}
+        onClose={() => !savingFeedingPlan && setFeedingModalOpen(false)}
+        title="עריכת תפריט האכלה"
+        subtitle={`${aquarium.code_or_name} • מזון וכמות בכל האכלה`}
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setFeedingModalOpen(false)}
+              disabled={savingFeedingPlan}
+              className="btn-secondary"
+            >
+              ביטול
+            </button>
+            <button
+              type="submit"
+              form="detail-feeding-plan-form"
+              disabled={savingFeedingPlan}
+              className="btn-primary"
+            >
+              {savingFeedingPlan ? 'שומר תפריט...' : 'שמירת תפריט'}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="detail-feeding-plan-form"
+          onSubmit={handleSaveFeedingPlan}
+          className="space-y-3.5"
+        >
+          {feedingModalError && (
+            <ErrorAlert
+              title="שגיאה בתפריט ההאכלה"
+              message={feedingModalError}
+            />
+          )}
+
+          {draftFeedingRows.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-slate-200 py-5 text-center text-xs text-slate-500">
+              התפריט ריק. לחצו על &quot;הוספת שורת מזון&quot; או שמרו כדי לנקות את התפריט.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {draftFeedingRows.map((row, idx) => (
+                <div
+                  key={idx}
+                  className="grid grid-cols-1 gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 sm:grid-cols-12 sm:items-end"
+                >
+                  <div className="sm:col-span-6">
+                    <label
+                      htmlFor={`modal-food-${idx}`}
+                      className="label-field text-xs"
+                    >
+                      מזון
+                    </label>
+                    <input
+                      id={`modal-food-${idx}`}
+                      type="text"
+                      maxLength={120}
+                      value={row.food}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftFeedingRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, food: val } : r
+                          )
+                        );
+                      }}
+                      placeholder="לדוגמה: כופתיות 2 מ״מ / ארטמיה"
+                      disabled={savingFeedingPlan}
+                      className="input-field py-2 text-sm"
+                    />
+                  </div>
+                  <div className="sm:col-span-5">
+                    <label
+                      htmlFor={`modal-amount-${idx}`}
+                      className="label-field text-xs"
+                    >
+                      כמות
+                    </label>
+                    <input
+                      id={`modal-amount-${idx}`}
+                      type="text"
+                      maxLength={80}
+                      value={row.amount}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setDraftFeedingRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, amount: val } : r
+                          )
+                        );
+                      }}
+                      placeholder="לדוגמה: כפית אחת / 2 גרם"
+                      disabled={savingFeedingPlan}
+                      className="input-field py-2 text-sm"
+                    />
+                  </div>
+                  <div className="flex justify-end sm:col-span-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setDraftFeedingRows((prev) =>
+                          prev.filter((_, i) => i !== idx)
+                        )
+                      }
+                      disabled={savingFeedingPlan}
+                      aria-label="הסרת שורת מזון"
+                      className="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-rose-200 bg-white text-rose-600 transition hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-4 w-4" aria-hidden="true" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              if (draftFeedingRows.length < MAX_FEEDING_PLAN_ITEMS) {
+                setDraftFeedingRows((prev) => [
+                  ...prev,
+                  { food: '', amount: '' },
+                ]);
+              }
+            }}
+            disabled={
+              savingFeedingPlan ||
+              draftFeedingRows.length >= MAX_FEEDING_PLAN_ITEMS
+            }
+            className="btn-secondary w-full border-dashed border-teal-300 bg-teal-50/40 py-2 text-xs font-bold text-teal-900 hover:bg-teal-50 disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            הוספת שורת מזון ({draftFeedingRows.length}/{MAX_FEEDING_PLAN_ITEMS})
+          </button>
+        </form>
+      </Modal>
+
       {/* Full-size Photo Lightbox */}
       <PhotoLightboxModal
         isOpen={Boolean(lightboxPhoto)}

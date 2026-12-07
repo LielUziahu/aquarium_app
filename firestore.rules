@@ -29,7 +29,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 1 optional field, no extraneous keys):
+// Fields (strict schema — 12 required + 2 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -43,6 +43,7 @@ rules_version = '2';
 //   - status: string (required, enum: 'active' | 'closed'; 'active' on create)
 //   - created_at: timestamp (required, immutable, == request.time on create)
 //   - closed_at: timestamp | null (required; null when active, == request.time when closing)
+//   - feeding_plan: list<map> (optional, 0..15 items, each { food: non-empty string <= 120, amount: non-empty string <= 80 }; any creator may set on create; immutable for students on update — only teachers/admins may edit)
 //
 // Collection: care_logs/{logId}
 // Document ID: `${aquarium_id}__${date_key}` (primary daily idempotent log),
@@ -261,6 +262,34 @@ service cloud.firestore {
         && isValidPresetRange5(arr, 15, maxLen);
     }
 
+    function isValidFeedingPlanItem(item) {
+      return item is map
+        && item.keys().hasOnly(['food', 'amount'])
+        && item.keys().hasAll(['food', 'amount'])
+        && isNonEmptyString(item.food, 120)
+        && isNonEmptyString(item.amount, 80);
+    }
+
+    function isValidFeedingPlanItemAt(arr, i) {
+      return arr.size() <= i || isValidFeedingPlanItem(arr[i]);
+    }
+
+    function isValidFeedingPlanRange5(arr, start) {
+      return isValidFeedingPlanItemAt(arr, start)
+        && isValidFeedingPlanItemAt(arr, start + 1)
+        && isValidFeedingPlanItemAt(arr, start + 2)
+        && isValidFeedingPlanItemAt(arr, start + 3)
+        && isValidFeedingPlanItemAt(arr, start + 4);
+    }
+
+    function isValidFeedingPlan(arr) {
+      return arr is list
+        && arr.size() <= 15
+        && isValidFeedingPlanRange5(arr, 0)
+        && isValidFeedingPlanRange5(arr, 5)
+        && isValidFeedingPlanRange5(arr, 10);
+    }
+
     // =========================================================================
     // Authentication & Bootstrap Super-Admin Helpers
     // =========================================================================
@@ -477,7 +506,8 @@ service cloud.firestore {
           'action_type',
           'status',
           'created_at',
-          'closed_at'
+          'closed_at',
+          'feeding_plan'
         ])
         && hasRequiredFields([
           'id',
@@ -511,7 +541,8 @@ service cloud.firestore {
         && (
           (data.status == 'active' && data.closed_at == null)
           || (data.status == 'closed' && data.closed_at is timestamp)
-        );
+        )
+        && (!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan));
     }
 
     function isValidAquariumStatusTransition() {
@@ -814,22 +845,22 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['id', 'created_at'])
         && isValidAquariumStatusTransition()
         && (
-          // 1. Admin: full override — edit active/closed, reassign members/lead, close, or reopen
+          // 1. Admin: full override — edit active/closed (including feeding_plan), reassign members/lead, close, or reopen
           isAdmin()
 
-          // 2. Teacher: edit details/members/lead/schedule and close any active aquarium (cannot reopen)
+          // 2. Teacher: edit details/members/lead/schedule/feeding_plan and close any active aquarium (cannot reopen)
           || (
             isTeacher()
             && resource.data.status == 'active'
           )
 
           // 3. Lead Student: edit own active aquarium, manage members (respecting removal policy),
-          //    and close it (cannot transfer lead_student_id or reopen)
+          //    and close it (cannot transfer lead_student_id, modify feeding_plan, or reopen)
           || (
             isActiveUser()
             && resource.data.status == 'active'
             && isAquariumLeadData(resource.data)
-            && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id'])
+            && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan'])
             && (
               leadStudentCanRemoveMembers()
               || request.resource.data.member_ids.hasAll(resource.data.member_ids)
@@ -837,7 +868,7 @@ service cloud.firestore {
           )
 
           // 4. Non-lead Group Member: edit safe metadata/schedule ONLY when policy enables it;
-          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, or member_ids
+          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, or feeding_plan
           || (
             isActiveUser()
             && resource.data.status == 'active'

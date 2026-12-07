@@ -10,6 +10,7 @@ import {
   QrCode,
   Search,
   Users,
+  Utensils,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -182,6 +183,7 @@ export function AquariumsListPage() {
         aq.purpose,
         aq.location ?? '',
         aq.action_type,
+        ...(aq.feeding_plan ?? []).map((f) => `${f.food} ${f.amount}`),
         leadName,
       ]
         .join(' ')
@@ -456,6 +458,23 @@ export function AquariumsListPage() {
                         <dt className="shrink-0 font-semibold text-slate-500">תכולה</dt>
                         <dd className="line-clamp-1 text-right text-slate-700">
                           {aq.contents}
+                        </dd>
+                      </div>
+                    )}
+
+                    {aq.feeding_plan && aq.feeding_plan.length > 0 && (
+                      <div className="flex items-center justify-between gap-2 rounded-lg bg-cyan-50/70 px-2.5 py-1.5 text-cyan-950">
+                        <dt className="inline-flex shrink-0 items-center gap-1 font-bold text-teal-800">
+                          <Utensils className="h-3.5 w-3.5" aria-hidden="true" />
+                          תפריט
+                        </dt>
+                        <dd className="truncate font-semibold">
+                          {aq.feeding_plan[0].food} ({aq.feeding_plan[0].amount})
+                          {aq.feeding_plan.length > 1 && (
+                            <span className="mr-1 font-bold text-teal-700">
+                              +{aq.feeding_plan.length - 1}
+                            </span>
+                          )}
                         </dd>
                       </div>
                     )}
