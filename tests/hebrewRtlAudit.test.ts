@@ -281,6 +281,14 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(loginSource).toContain('שם משפחה');
     expect(loginSource).toContain('נרשמים לראשונה? הזנת שם פרטי ושם משפחה');
     expect(loginSource).toContain('במיקרוסופט או בגוגל');
+    const iosHint =
+      'יש ללחוץ בחלונית התחתונה ליד כתובת האתר על שיתוף, ואז הוספה למסך הבית';
+    expect(loginSource).toContain(iosHint);
+    const installPromptSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/InstallAppPrompt.tsx'),
+      'utf8'
+    );
+    expect(installPromptSource).toContain(iosHint);
 
     const appSource = readFileSync(resolve(SRC_DIR, 'App.tsx'), 'utf8');
     expect(appSource).toContain('השלמת פרטים להרשמה');

@@ -7,6 +7,7 @@ import {
   LogOut,
   Mail,
   QrCode,
+  Share,
   ShieldAlert,
   UserPlus,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import { GRADUATION_YEARS } from '../types/models';
 import {
   consumeReturnPath,
   ErrorAlert,
+  getCurrentInstallPlatform,
   LoadingSpinner,
   peekReturnPath,
 } from '../components/common';
@@ -95,6 +97,9 @@ export function LoginPage() {
   const [localError, setLocalError] = useState<string | null>(null);
 
   const pendingReturnPath = peekReturnPath();
+  const installPlatform = getCurrentInstallPlatform();
+  const isIosBrowser =
+    installPlatform === 'ios-safari' || installPlatform === 'ios-other';
 
   useEffect(() => {
     if (!loading && firebaseUser && userProfile && !isDeactivated) {
@@ -513,6 +518,21 @@ export function LoginPage() {
           <p className="mt-3 text-center text-xs text-slate-500">
             החיבור נשמר במכשיר כדי לאפשר תיעוד מהיר בסריקות QR הבאות
           </p>
+
+          {/* iOS Home-Screen Add Guidance (shown only on iOS browser, never standalone/Android/desktop) */}
+          {isIosBrowser && (
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-teal-200 bg-teal-50/70 p-3.5 text-right text-teal-950">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white text-teal-700 shadow-sm ring-1 ring-inset ring-teal-200">
+                <Share className="h-4 w-4" aria-hidden="true" />
+              </div>
+              <div className="text-xs leading-relaxed">
+                <p className="font-extrabold text-teal-950">הוספה למסך הבית</p>
+                <p className="mt-0.5 text-teal-900">
+                  יש ללחוץ בחלונית התחתונה ליד כתובת האתר על שיתוף, ואז הוספה למסך הבית
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Collapsible Extra Login Options (Google + Email/Password) */}
           <div className="mt-6 border-t border-slate-100 pt-4">

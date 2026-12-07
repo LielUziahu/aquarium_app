@@ -119,13 +119,18 @@ export function InstallAppPrompt({
       );
     }
 
-    // 2. iOS Safari or other iOS browsers 2-step Hebrew visual guide
+    // 2. iOS Safari or other iOS browsers Hebrew guide
     if (platform === 'ios-safari' || platform === 'ios-other') {
       return (
         <div className="space-y-3">
-          <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-            שמרו את המערכת במסך הבית של המכשיר ב-2 צעדים פשוטים:
-          </p>
+          <div className="flex items-start gap-2.5 rounded-xl bg-teal-50/70 px-3 py-2.5 text-xs leading-relaxed text-teal-950 sm:text-sm">
+            <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-white text-teal-800 shadow-sm ring-1 ring-inset ring-teal-200">
+              <Share className="h-3.5 w-3.5" aria-hidden="true" />
+            </span>
+            <p className="font-semibold">
+              יש ללחוץ בחלונית התחתונה ליד כתובת האתר על שיתוף, ואז הוספה למסך הבית
+            </p>
+          </div>
           <ol className="space-y-2 text-xs text-slate-700 sm:text-sm">
             <li className="flex items-start gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
               <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-teal-100 text-teal-800">
@@ -133,7 +138,7 @@ export function InstallAppPrompt({
               </span>
               <span>
                 <strong className="font-bold text-slate-900">שלב 1: </strong>
-                לחצו על כפתור השיתוף בתחתית הדפדפן (או בשורת הכתובת).
+                לחצו על כפתור השיתוף בחלונית התחתונה ליד כתובת האתר.
               </span>
             </li>
             <li className="flex items-start gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
@@ -142,7 +147,7 @@ export function InstallAppPrompt({
               </span>
               <span>
                 <strong className="font-bold text-slate-900">שלב 2: </strong>
-                גללו ובחרו{' '}
+                בחרו{' '}
                 <strong className="font-bold text-slate-900">
                   &quot;הוספה למסך הבית&quot;
                 </strong>{' '}
