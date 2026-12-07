@@ -423,6 +423,30 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(dutySource).toContain('AquariumThumbnail');
     expect(detailSource).toContain('AquariumThumbnail');
     expect(detailSource).toContain('getAquariumDailyFeedingsCount');
+
+    // Reusable ReportIssueModal + prominent "דיווח תקלה" + removal of "סוג פעולה נדרשת" from forms
+    const reportModalSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/ReportIssueModal.tsx'),
+      'utf8'
+    );
+    expect(reportModalSource).toContain('דיווח תקלה');
+    expect(reportModalSource).toContain('פירוט התקלה');
+    expect(reportModalSource).toContain('שליחת דיווח תקלה');
+    expect(reportModalSource).toContain('createIssueReport');
+
+    const aquariumsListSource = readFileSync(
+      resolve(SRC_DIR, 'pages/AquariumsListPage.tsx'),
+      'utf8'
+    );
+    expect(detailSource).toContain('ReportIssueModal');
+    expect(aquariumsListSource).toContain('ReportIssueModal');
+    expect(dutySource).toContain('ReportIssueModal');
+    expect(aquariumsListSource).toContain('דיווח תקלה');
+    expect(dutySource).toContain('דיווח תקלה');
+
+    expect(formSource).not.toContain('סוג פעולה נדרשת');
+    expect(adminAquariumsSource).not.toContain('סוג פעולה נדרשת');
+    expect(adminSettingsSource).not.toContain('סוגי פעולות');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
@@ -430,6 +454,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       resolve(ROOT, 'index.html'),
       resolve(ROOT, 'public/manifest.webmanifest'),
       resolve(ROOT, 'scripts/daily-reminder.mjs'),
+      resolve(ROOT, 'scripts/issue-alerts.mjs'),
       ...walkFiles(SRC_DIR, ['.ts', '.tsx']),
     ];
 
@@ -462,6 +487,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       'src/pages/LoginPage.tsx',
       'src/components/layout/AppLayout.tsx',
       'scripts/daily-reminder.mjs',
+      'scripts/issue-alerts.mjs',
     ]) {
       const text = readFileSync(resolve(ROOT, relPath), 'utf8');
       expect(text, `Expected "המגמה לחקלאות ימית" in ${relPath}`).toContain(

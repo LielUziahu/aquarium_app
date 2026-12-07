@@ -1,0 +1,40 @@
+name: Automated Malfunction Report Email Alerts
+
+on:
+  schedule:
+    # Checks every 5 minutes for newly reported malfunctions that have not been emailed yet.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'issue-alerts'
+  cancel-in-progress: false
+
+jobs:
+  send-issue-alerts:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install alert notifier runtime dependencies
+        run: npm install --no-save firebase-admin nodemailer
+
+      - name: Send malfunction report emails to Teachers and Admins
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          APP_URL: 'https://lieluziahu.github.io/aquarium_app/'
+        run: node scripts/issue-alerts.mjs

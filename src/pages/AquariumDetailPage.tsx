@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   AlertTriangle,
@@ -15,7 +15,6 @@ import {
   MapPin,
   Plus,
   QrCode,
-  Send,
   Sun,
   Trash2,
   Users,
@@ -31,7 +30,6 @@ import {
   canManageIssues,
   canReportIssue,
   closeAquarium,
-  createIssueReport,
   getAquariumDailyFeedingsCount,
   logCareAction,
   MAX_FEEDING_PLAN_ITEMS,
@@ -61,7 +59,6 @@ import {
   getIsraelDateKey,
   isScheduledForDate,
 } from '../utils/israelTime';
-import { compressIssuePhoto } from '../utils/imageCompress';
 import {
   AquariumStatusBadge,
   AquariumThumbnail,
@@ -74,6 +71,7 @@ import {
   Modal,
   PhotoLightboxModal,
   PurposeBadge,
+  ReportIssueModal,
   useToast,
 } from '../components/common';
 
@@ -95,15 +93,8 @@ export function AquariumDetailPage() {
   const [careError, setCareError] = useState<string | null>(null);
   const [extraLogModalOpen, setExtraLogModalOpen] = useState(false);
 
-  // Independent malfunction report state
-  const [selectedPresets, setSelectedPresets] = useState<string[]>([]);
-  const [customIssueText, setCustomIssueText] = useState('');
-  const [issuePhotoDataUrl, setIssuePhotoDataUrl] = useState<string | null>(null);
-  const [compressingPhoto, setCompressingPhoto] = useState(false);
-  const [photoError, setPhotoError] = useState<string | null>(null);
-  const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const [submittingIssue, setSubmittingIssue] = useState(false);
-  const [issueError, setIssueError] = useState<string | null>(null);
+  // Independent malfunction report modal state
+  const [reportModalOpen, setReportModalOpen] = useState(false);
 
   // Photo lightbox modal state
   const [lightboxPhoto, setLightboxPhoto] = useState<{
@@ -365,110 +356,6 @@ export function AquariumDetailPage() {
     ]
   );
 
-  const togglePreset = (preset: string) => {
-    setSelectedPresets((prev) =>
-      prev.includes(preset)
-        ? prev.filter((item) => item !== preset)
-        : [...prev, preset]
-    );
-  };
-
-  const composedIssueDescription = useMemo(() => {
-    const parts = [...selectedPresets];
-    const custom = customIssueText.trim();
-    if (custom) parts.push(custom);
-    return parts.join(' • ');
-  }, [selectedPresets, customIssueText]);
-
-  const handlePhotoChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setPhotoError(null);
-    setCompressingPhoto(true);
-    try {
-      const compressed = await compressIssuePhoto(file);
-      setIssuePhotoDataUrl(compressed);
-    } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'לא ניתן לעבד את התמונה שנבחרה. נסו שוב.';
-      setPhotoError(msg);
-      setIssuePhotoDataUrl(null);
-    } finally {
-      setCompressingPhoto(false);
-      if (photoInputRef.current) {
-        photoInputRef.current.value = '';
-      }
-    }
-  };
-
-  const handleRemovePhoto = () => {
-    setIssuePhotoDataUrl(null);
-    setPhotoError(null);
-    if (photoInputRef.current) {
-      photoInputRef.current.value = '';
-    }
-  };
-
-  const handleSubmitIssue = useCallback(
-    async (e?: React.FormEvent) => {
-      e?.preventDefault();
-      if (!aquarium || !userProfile || submittingIssue || compressingPhoto) return;
-      setIssueError(null);
-
-      if (!composedIssueDescription.trim()) {
-        setIssueError('יש לבחור תקלה מהאפשרויות המהירות או להזין תיאור תקלה.');
-        return;
-      }
-
-      setSubmittingIssue(true);
-      try {
-        const created = await createIssueReport(
-          {
-            aquarium_id: aquarium.id,
-            description: composedIssueDescription,
-            photo_data_url: issuePhotoDataUrl,
-          },
-          userProfile,
-          aquarium
-        );
-        setSelectedPresets([]);
-        setCustomIssueText('');
-        setIssuePhotoDataUrl(null);
-        setPhotoError(null);
-        if (photoInputRef.current) {
-          photoInputRef.current.value = '';
-        }
-        if (created.queuedOffline) {
-          showToast(
-            'אין קליטה — דיווח התקלה נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
-            'warning'
-          );
-        } else {
-          showToast('דיווח התקלה נשלח בהצלחה ומוצג מיד לצוות ההוראה', 'warning');
-        }
-      } catch (err) {
-        const msg =
-          err instanceof Error
-            ? err.message
-            : 'שגיאה בשליחת דיווח התקלה. נסו שוב.';
-        setIssueError(msg);
-      } finally {
-        setSubmittingIssue(false);
-      }
-    },
-    [
-      aquarium,
-      userProfile,
-      submittingIssue,
-      compressingPhoto,
-      composedIssueDescription,
-      issuePhotoDataUrl,
-      showToast,
-    ]
-  );
-
   const handleCloseAquarium = async () => {
     if (!aquarium || !userProfile || closingAquarium) return;
     setClosingAquarium(true);
@@ -566,6 +453,16 @@ export function AquariumDetailPage() {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          {aquarium.status === 'active' && userCanReport && (
+            <button
+              type="button"
+              onClick={() => setReportModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-700 shadow-sm transition hover:bg-rose-100"
+            >
+              <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+              דיווח תקלה
+            </button>
+          )}
           <Link
             to={`/aquariums/${aquarium.id}/qr`}
             className="btn-secondary px-3 py-2 text-xs"
@@ -1002,6 +899,19 @@ export function AquariumDetailPage() {
                   )}
                 </div>
               )}
+
+              {userCanReport && (
+                <div className="border-t border-slate-100 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setReportModalOpen(true)}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border-2 border-rose-200 bg-rose-50/80 px-5 py-3 text-sm font-extrabold text-rose-800 transition hover:border-rose-300 hover:bg-rose-100 active:scale-[0.99]"
+                  >
+                    <AlertTriangle className="h-5 w-5 text-rose-600" aria-hidden="true" />
+                    <span>דיווח תקלה</span>
+                  </button>
+                </div>
+              )}
             </section>
           )}
 
@@ -1090,160 +1000,34 @@ export function AquariumDetailPage() {
             </section>
           )}
 
-          {/* INDEPENDENT MALFUNCTION REPORT FORM (COMPLETELY DECOUPLED FROM TREATMENT!) */}
+          {/* INDEPENDENT MALFUNCTION REPORT CARD (COMPLETELY DECOUPLED FROM TREATMENT!) */}
           {userCanReport && (
-            <section className="card border-rose-200/80 p-5 sm:p-6 space-y-4">
-              <div className="flex items-start gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
-                  <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                </div>
-                <div>
-                  <h2 className="text-lg font-extrabold text-slate-900">
-                    דיווח על תקלה
-                  </h2>
-                  <p className="text-xs text-slate-500">
-                    דיווח עצמאי לחלוטין — ניתן לדווח על תקלה בכל יום ובכל שעה גם
-                    ללא ביצוע {aquarium.action_type}.
-                  </p>
-                </div>
-              </div>
-
-              {issueError && (
-                <ErrorAlert
-                  title="שגיאה בדיווח התקלה"
-                  message={issueError}
-                  onRetry={() => void handleSubmitIssue()}
-                  retryLabel="נסה שוב"
-                />
-              )}
-
-              <form onSubmit={handleSubmitIssue} className="space-y-4">
-                <div>
-                  <span className="label-field">בחירה מהירה של תקלות נפוצות</span>
-                  <div className="flex flex-wrap gap-2">
-                    {systemSettings.malfunction_presets.map((preset) => {
-                      const active = selectedPresets.includes(preset);
-                      return (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => togglePreset(preset)}
-                          aria-pressed={active}
-                          className={`rounded-xl border-2 px-3.5 py-2.5 text-sm font-bold transition ${
-                            active
-                              ? 'border-rose-600 bg-rose-600 text-white shadow-sm'
-                              : 'border-rose-200 bg-rose-50/60 text-rose-900 hover:border-rose-400 hover:bg-rose-100/70'
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      );
-                    })}
+            <section className="card border-rose-200/80 p-5 sm:p-6">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+                    <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      דיווח על תקלה
+                    </h2>
+                    <p className="text-xs leading-relaxed text-slate-500">
+                      נתקלתם בבעיה באוויר, במים, במשאבה או בדגים? דווחו באופן
+                      מיידי עם תיאור חופשי וצילום — ההודעה תישלח למורים ולמנהלי
+                      המערכת.
+                    </p>
                   </div>
                 </div>
-
-                <div>
-                  <label htmlFor="issue-free-text" className="label-field">
-                    פירוט נוסף או תיאור תקלה חופשי
-                  </label>
-                  <textarea
-                    id="issue-free-text"
-                    rows={2}
-                    value={customIssueText}
-                    onChange={(e) => setCustomIssueText(e.target.value)}
-                    placeholder="לדוגמה: צינור האוויר התנתק, המים עכורים או טמפרטורה חריגה..."
-                    disabled={submittingIssue}
-                    className="input-field resize-y"
-                  />
-                </div>
-
-                {/* Optional Malfunction Photo Capture / Upload */}
-                <div className="space-y-2">
-                  <span className="label-field">צילום תקלה (אופציונלי)</span>
-                  <input
-                    ref={photoInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={(e) => void handlePhotoChange(e)}
-                    className="hidden"
-                    aria-label="בחירת או צילום תמונת תקלה"
-                  />
-
-                  {!issuePhotoDataUrl ? (
-                    <button
-                      type="button"
-                      onClick={() => photoInputRef.current?.click()}
-                      disabled={submittingIssue || compressingPhoto}
-                      className="btn-secondary w-full border-dashed border-rose-300 bg-rose-50/30 py-3 text-rose-900 hover:bg-rose-50"
-                    >
-                      <Camera className="h-4 w-4 text-rose-600" aria-hidden="true" />
-                      <span>
-                        {compressingPhoto
-                          ? 'מעבד ודוחס צילום...'
-                          : 'צילום תקלה (אופציונלי)'}
-                      </span>
-                    </button>
-                  ) : (
-                    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50 p-2.5">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setLightboxPhoto({
-                            url: issuePhotoDataUrl,
-                            title: 'תצוגה מקדימה של צילום התקלה',
-                          })
-                        }
-                        className="flex items-center gap-3 text-right"
-                      >
-                        <img
-                          src={issuePhotoDataUrl}
-                          alt="תצוגה מקדימה של צילום התקלה"
-                          className="h-16 w-16 rounded-xl object-cover shadow-sm"
-                        />
-                        <div className="text-xs">
-                          <div className="font-bold text-slate-800">
-                            הצילום מוכן לשליחה
-                          </div>
-                          <div className="text-teal-700 underline">
-                            לחצו להגדלה
-                          </div>
-                        </div>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleRemovePhoto}
-                        disabled={submittingIssue}
-                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-white px-3 py-2 text-xs font-bold text-rose-700 transition hover:bg-rose-50"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        הסרת צילום
-                      </button>
-                    </div>
-                  )}
-
-                  {photoError && (
-                    <p className="text-xs font-semibold text-rose-700">
-                      {photoError}
-                    </p>
-                  )}
-                </div>
-
                 <button
-                  type="submit"
-                  disabled={
-                    submittingIssue ||
-                    compressingPhoto ||
-                    !composedIssueDescription.trim()
-                  }
-                  className="btn-danger min-h-[50px] w-full py-3 text-base"
+                  type="button"
+                  onClick={() => setReportModalOpen(true)}
+                  className="btn-danger shrink-0 py-3 px-5 text-sm"
                 >
-                  <Send className="h-4 w-4" aria-hidden="true" />
-                  <span>
-                    {submittingIssue ? 'שולח דיווח תקלה...' : 'דיווח על תקלה'}
-                  </span>
+                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                  <span>דיווח תקלה</span>
                 </button>
-              </form>
+              </div>
             </section>
           )}
         </>
@@ -1618,6 +1402,13 @@ export function AquariumDetailPage() {
           </button>
         </form>
       </Modal>
+
+      {/* Reusable Malfunction Report Modal */}
+      <ReportIssueModal
+        isOpen={reportModalOpen}
+        onClose={() => setReportModalOpen(false)}
+        aquarium={aquarium}
+      />
 
       {/* Full-size Photo Lightbox */}
       <PhotoLightboxModal

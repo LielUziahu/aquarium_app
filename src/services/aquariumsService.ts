@@ -14,6 +14,7 @@ import {
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
 import {
+  DEFAULT_ACTION_TYPE,
   MAX_DAILY_FEEDINGS,
   type Aquarium,
   type AquariumStatus,
@@ -154,7 +155,10 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     schedule_days: normalizeScheduleDays(rawSchedule),
     needs_holiday_care: Boolean(data.needs_holiday_care),
     daily_feedings_count: dailyFeedingsCount,
-    action_type: typeof data.action_type === 'string' ? data.action_type : 'האכלה',
+    action_type:
+      typeof data.action_type === 'string' && data.action_type.trim()
+        ? data.action_type
+        : DEFAULT_ACTION_TYPE,
     status: data.status === 'closed' ? 'closed' : 'active',
     created_at: (data.created_at as Timestamp | null) ?? null,
     closed_at: (data.closed_at as Timestamp | null) ?? null,
@@ -325,10 +329,7 @@ export async function createAquarium(
     throw new AppServiceError('יש להזין שם או מזהה לאקווריום.', 'validation-error');
   }
 
-  const actionType = input.action_type.trim();
-  if (!actionType) {
-    throw new AppServiceError('יש לבחור סוג פעולה נדרשת.', 'validation-error');
-  }
+  const actionType = (input.action_type ?? '').trim() || DEFAULT_ACTION_TYPE;
 
   const leadStudentId =
     currentUser.role !== 'admin' && currentUser.role !== 'teacher'

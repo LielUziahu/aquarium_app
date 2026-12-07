@@ -35,6 +35,42 @@ import {
 export const ISSUES_COLLECTION = 'issue_reports';
 export const MAX_ISSUE_PHOTO_DATA_URL_LENGTH = 280_000;
 
+export function getIssueAlertWebhookUrl(): string | null {
+  const env = (
+    import.meta as ImportMeta & { env?: Record<string, string | undefined> }
+  ).env;
+  const raw = env?.VITE_ISSUE_ALERT_WEBHOOK_URL;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function fireIssueAlertWebhook(payload: {
+  issueId: string;
+  aquariumId: string;
+  aquariumName: string;
+  location: string;
+  reportedByName: string;
+  description: string;
+  hasPhoto: boolean;
+  appUrl: string;
+}): void {
+  const webhookUrl = getIssueAlertWebhookUrl();
+  if (!webhookUrl || typeof fetch !== 'function') return;
+  try {
+    void fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {
+      // Best-effort instant alert webhook; never block or fail the Firestore write.
+    });
+  } catch {
+    // Ignore invalid webhook URL or restricted environment fetch errors.
+  }
+}
+
 const VALID_ISSUE_PHOTO_PATTERN =
   /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -352,6 +388,22 @@ export async function createIssueReport(
 
       try {
         await setDoc(newRef, payload);
+
+        const appUrl =
+          typeof window !== 'undefined' && window.location
+            ? `${window.location.origin}${window.location.pathname}#/aquariums/${aquarium.id}`
+            : '';
+        fireIssueAlertWebhook({
+          issueId: newRef.id,
+          aquariumId: aquarium.id,
+          aquariumName: aquarium.code_or_name,
+          location: aquarium.location?.trim() ?? '',
+          reportedByName: currentUser.display_name,
+          description,
+          hasPhoto: Boolean(cleanPhoto),
+          appUrl,
+        });
+
         return createdIssue;
       } catch (writeErr) {
         const code =

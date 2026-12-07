@@ -235,13 +235,17 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(stripComments(issuesBlock)).not.toContain('care_logs');
 
-    // Photo attachment validation & immutability on update
+    // Photo attachment validation & immutability on update + server-only email_notified_at
     expect(validIssueFn).toContain("'photo_data_url'");
     expect(validIssueFn).toContain('data.photo_data_url.size() <= 280000');
     expect(validIssueFn).toContain(
       "data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')"
     );
+    expect(validIssueFn).toContain("'email_notified_at'");
+    expect(validIssueFn).toContain('data.email_notified_at is timestamp');
     expect(issuesBlock).toContain("'photo_data_url'");
+    expect(issuesBlock).toContain("!('email_notified_at' in request.resource.data)");
+    expect(issuesBlock).toContain("'email_notified_at'");
 
     // Only Admin or Teacher can update status (open / in_progress / resolved) and resolution metadata
     expect(issuesBlock).toMatch(/allow update:\s*if\s*isAdminOrTeacher\(\)/);

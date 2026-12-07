@@ -67,7 +67,7 @@ rules_version = '2';
 //
 // Collection: issue_reports/{issueId}
 // Document ID: Firestore auto-ID (1..128 chars)
-// Fields (strict schema — 10 required + 1 optional field, no extraneous keys):
+// Fields (strict schema — 10 required + 2 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == issueId, 1..128 chars)
 //   - aquarium_id: string (required, immutable, 1..128 chars, must reference active aquarium on create)
 //   - reported_by_user_id: string (required, immutable, == request.auth.uid on create)
@@ -79,6 +79,7 @@ rules_version = '2';
 //   - resolved_by_user_id: string | null (required; null unless resolved; == request.auth.uid when resolving)
 //   - resolved_at: timestamp | null (required; null unless resolved; == request.time when resolving)
 //   - resolution_note: string | null (required; null on create; null or <= 2000 chars on update)
+//   - email_notified_at: timestamp | null (optional, immutable, server-only; absent on client create, stamped by GitHub Actions firebase-admin notifier)
 // Note: Completely decoupled from care_logs and schedule_days.
 //
 // Collection: system_settings/default
@@ -673,7 +674,8 @@ service cloud.firestore {
           'status',
           'resolved_by_user_id',
           'resolved_at',
-          'resolution_note'
+          'resolution_note',
+          'email_notified_at'
         ])
         && hasRequiredFields([
           'id',
@@ -701,6 +703,9 @@ service cloud.firestore {
         && data.reported_at is timestamp
         && data.status in ['open', 'in_progress', 'resolved']
         && isNullableBoundedString(data.resolution_note, 2000)
+        && (!('email_notified_at' in data)
+          || data.email_notified_at == null
+          || data.email_notified_at is timestamp)
         && (
           (data.status == 'resolved'
             && isValidUid(data.resolved_by_user_id)
@@ -1047,10 +1052,11 @@ service cloud.firestore {
         && request.resource.data.resolved_by_user_id == null
         && request.resource.data.resolved_at == null
         && request.resource.data.resolution_note == null
+        && !('email_notified_at' in request.resource.data)
         && isActiveAquariumAuthorized(request.resource.data.aquarium_id);
 
       // Only Admin and Teacher may update status and resolution metadata;
-      // original report metadata remains strictly immutable.
+      // original report metadata and server-only email_notified_at remain strictly immutable.
       allow update: if isAdminOrTeacher()
         && isValidIssueReport(issueId, request.resource.data)
         && areImmutableFieldsUnchanged([
@@ -1060,7 +1066,8 @@ service cloud.firestore {
           'reported_by_name',
           'description',
           'photo_data_url',
-          'reported_at'
+          'reported_at',
+          'email_notified_at'
         ])
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'status',

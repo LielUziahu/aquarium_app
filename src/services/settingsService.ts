@@ -9,6 +9,7 @@ import { db, getDbOrThrow } from '../lib/firebase';
 import {
   BOOTSTRAP_ADMIN_EMAILS,
   DEFAULT_AQUARIUM_LOCATIONS,
+  DEFAULT_AQUARIUM_PURPOSES,
   DEFAULT_SYSTEM_SETTINGS,
   type SystemSettings,
 } from '../types/models';
@@ -141,6 +142,7 @@ export function subscribeSystemSettings(
 
 const REQUIRED_NEW_ROOMS = ['מעבדה', 'חדר אצות'] as const;
 const MAX_LOCATIONS_COUNT = 20;
+const MAX_PURPOSES_COUNT = 15;
 
 export async function ensureDefaultSystemSettings(): Promise<void> {
   if (!db) return;
@@ -165,23 +167,47 @@ export async function ensureDefaultSystemSettings(): Promise<void> {
     : [];
   const canAppendMissingRooms =
     missingNewRooms.length > 0 && existingLocations.length < MAX_LOCATIONS_COUNT;
+
+  const hasPurposesArray = Array.isArray(data.purposes);
+  const existingPurposes = hasPurposesArray
+    ? normalizePresetList(data.purposes, [])
+    : [];
+  const missingDefaultPurposes = hasPurposesArray
+    ? DEFAULT_AQUARIUM_PURPOSES.filter(
+        (purpose) => !existingPurposes.includes(purpose)
+      )
+    : [];
+  const canAppendMissingPurposes =
+    missingDefaultPurposes.length > 0 &&
+    existingPurposes.length < MAX_PURPOSES_COUNT;
+
   const missingDuty = !Array.isArray(data.preapproved_duty);
 
   if (
     missingBootstrapAdmin ||
     !hasLocationsArray ||
     canAppendMissingRooms ||
+    !hasPurposesArray ||
+    canAppendMissingPurposes ||
     missingDuty
   ) {
     const nextLocations = !hasLocationsArray
       ? [...DEFAULT_AQUARIUM_LOCATIONS]
       : [...existingLocations, ...missingNewRooms].slice(0, MAX_LOCATIONS_COUNT);
 
+    const nextPurposes = !hasPurposesArray
+      ? [...DEFAULT_AQUARIUM_PURPOSES]
+      : [...existingPurposes, ...missingDefaultPurposes].slice(
+          0,
+          MAX_PURPOSES_COUNT
+        );
+
     await setDoc(
       ref,
       mergeWithDefaultSettings({
         ...data,
         locations: nextLocations,
+        purposes: nextPurposes,
       }),
       { merge: true }
     );

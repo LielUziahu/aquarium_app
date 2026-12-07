@@ -199,7 +199,6 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     settings.enable_daily_reminder_1300
   );
   const [purposes, setPurposes] = useState<string[]>(settings.purposes);
-  const [actionTypes, setActionTypes] = useState<string[]>(settings.action_types);
   const [malfunctionPresets, setMalfunctionPresets] = useState<string[]>(
     settings.malfunction_presets
   );
@@ -215,7 +214,6 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     setLeadCanRemove(settings.lead_student_can_remove_members);
     setEnableReminder1300(settings.enable_daily_reminder_1300);
     setPurposes(settings.purposes);
-    setActionTypes(settings.action_types);
     setMalfunctionPresets(settings.malfunction_presets);
     setLocations(settings.locations);
   }, [settings]);
@@ -227,7 +225,6 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       leadCanRemove !== settings.lead_student_can_remove_members ||
       enableReminder1300 !== settings.enable_daily_reminder_1300 ||
       JSON.stringify(purposes) !== JSON.stringify(settings.purposes) ||
-      JSON.stringify(actionTypes) !== JSON.stringify(settings.action_types) ||
       JSON.stringify(malfunctionPresets) !==
         JSON.stringify(settings.malfunction_presets) ||
       JSON.stringify(locations) !== JSON.stringify(settings.locations)
@@ -238,7 +235,6 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     leadCanRemove,
     enableReminder1300,
     purposes,
-    actionTypes,
     malfunctionPresets,
     locations,
     settings,
@@ -250,10 +246,6 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       setError('יש להשאיר לפחות ייעוד אקווריום אחד ברשימה.');
       return;
     }
-    if (actionTypes.length === 0) {
-      setError('יש להשאיר לפחות סוג פעולה אחד ברשימה.');
-      return;
-    }
 
     setSaving(true);
     try {
@@ -263,7 +255,10 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
         lead_student_can_remove_members: leadCanRemove,
         enable_daily_reminder_1300: enableReminder1300,
         purposes,
-        action_types: actionTypes,
+        action_types:
+          settings.action_types.length > 0
+            ? settings.action_types
+            : DEFAULT_SYSTEM_SETTINGS.action_types,
         malfunction_presets: malfunctionPresets,
         locations,
       });
@@ -283,7 +278,6 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     setLeadCanRemove(DEFAULT_SYSTEM_SETTINGS.lead_student_can_remove_members);
     setEnableReminder1300(DEFAULT_SYSTEM_SETTINGS.enable_daily_reminder_1300);
     setPurposes([...DEFAULT_SYSTEM_SETTINGS.purposes]);
-    setActionTypes([...DEFAULT_SYSTEM_SETTINGS.action_types]);
     setMalfunctionPresets([...DEFAULT_SYSTEM_SETTINGS.malfunction_presets]);
     setLocations([...DEFAULT_SYSTEM_SETTINGS.locations]);
     setError(null);
@@ -383,7 +377,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           <PresetListEditor
             title="מיקומים / חדרים וחממות"
             description="חדרי המגמה, אולמות, חממות וחצרות לבחירה ולסינון במעקב היומי"
@@ -400,24 +394,12 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
 
           <PresetListEditor
             title="ייעודי אקווריום"
-            description="לדוגמה: ניסוי, תצוגה, רבייה"
+            description="לדוגמה: תצוגה, עבודת גמר, ביוחקר, ניסוי"
             items={purposes}
             placeholder="הוספת ייעוד חדש..."
             minItems={1}
             onAdd={(val) => setPurposes((prev) => [...prev, val])}
             onRemove={(val) => setPurposes((prev) => prev.filter((item) => item !== val))}
-          />
-
-          <PresetListEditor
-            title="סוגי פעולות"
-            description="לדוגמה: האכלה, טיפול, בדיקת מים"
-            items={actionTypes}
-            placeholder="הוספת סוג פעולה..."
-            minItems={1}
-            onAdd={(val) => setActionTypes((prev) => [...prev, val])}
-            onRemove={(val) =>
-              setActionTypes((prev) => prev.filter((item) => item !== val))
-            }
           />
 
           <PresetListEditor

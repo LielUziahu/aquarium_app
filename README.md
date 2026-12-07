@@ -66,20 +66,23 @@
    - ניתן להוסיף כתובות דוא״ל נוספות לרשימת **מנהלים מאושרים מראש** (`preapproved_admins`) או **מורים מאושרים מראש** (`preapproved_teachers`) כדי שיקבלו את ההרשאה אוטומטית בכניסה (או לקדם משתמש קיים בלחיצה).
 3. לאחר יצירת אקווריומים, היכנסו לדף הדפסת ה-QR (`/#/aquariums/:id/qr`) או להדפסה מרוכזת בלוח המנהל והדפיסו מדבקות QR להדבקה על האקווריומים.
 
-### שלב 7 (אופציונלי): הפעלת תזכורת יומית אוטומטית במייל בשעה 13:00 (GitHub Actions)
-המאגר כולל workflow מוכן ב-[`.github/workflows/daily-reminder.yml`](./.github/workflows/daily-reminder.yml) וסקריפט ב-[`scripts/daily-reminder.mjs`](./scripts/daily-reminder.mjs) שרץ מדי יום בשעה **13:00 שעון ישראל** (מותאם אוטומטית לשעון קיץ וחורף) ושולח למורים ולמנהלים הפעילים סיכום בעברית של אקווריומים מתוכננים שטרם טופלו ותקלות פתוחות.
+### שלב 7 (אופציונלי): הפעלת תזכורת יומית בשעה 13:00 והתראות תקלות אוטומטיות במייל (GitHub Actions)
+המאגר כולל שני workflows מוכנים שמשתמשים ב**אותם סודות GitHub בדיוק**:
+- [`.github/workflows/daily-reminder.yml`](./.github/workflows/daily-reminder.yml) + [`scripts/daily-reminder.mjs`](./scripts/daily-reminder.mjs) — רץ מדי יום בשעה **13:00 שעון ישראל** (מותאם אוטומטית לשעון קיץ וחורף) ושולח למורים ולמנהלים הפעילים סיכום בעברית של אקווריומים מתוכננים שטרם טופלו (כולל אקווריומים מרובי-האכלות ביום) ותקלות פתוחות.
+- [`.github/workflows/issue-alerts.yml`](./.github/workflows/issue-alerts.yml) + [`scripts/issue-alerts.mjs`](./scripts/issue-alerts.mjs) — בודק אוטומטית כל 5 דקות דיווחי תקלות חדשים (`email_notified_at == null`) ושולח מייל בעברית לכל המורים ומנהלי המערכת הפעילים עם שם האקווריום, מיקום, מדווח, שעה, תיאור התקלה, צילום מצורף (אם הועלה) וקישור ישיר (ומסמן `email_notified_at` כדי למנוע שליחה כפולה).
 
-כדי להפעיל את השליחה בפועל:
-1. ב-**לוח מנהל (`/#/admin`) -> הגדרות מערכת**, הפעילו את המתג **`הפעל תזכורת יומית בשעה 13:00 לאקווריומים שלא טופלו`** ושמרו.
+כדי להפעיל את השליחה במייל בפועל:
+1. *(עבור תזכורת 13:00)* ב-**לוח מנהל (`/#/admin`) -> הגדרות מערכת**, הפעילו את המתג **`הפעל תזכורת יומית בשעה 13:00 לאקווריומים שלא טופלו`** ושמרו.
 2. ב-Firebase Console עברו אל **Project Settings -> Service accounts -> Generate new private key** והעתיקו את תוכן קובץ ה-JSON.
-3. במאגר GitHub עברו אל **Settings -> Secrets and variables -> Actions -> New repository secret** והגדירו את הסודות הבאים:
+3. במאגר GitHub עברו אל **Settings -> Secrets and variables -> Actions -> New repository secret** והגדירו את הסודות הבאים (משמשים הן לתזכורת 13:00 והן להתראות התקלות האוטומטיות):
    - `FIREBASE_SERVICE_ACCOUNT_JSON` — תוכן ה-JSON של חשבון השירות מ-Firebase.
    - `SMTP_HOST` — כתובת שרת ה-SMTP (לדוגמה `smtp.gmail.com` או `smtp.office365.com`).
    - `SMTP_PORT` — פורט השרת (בדרך כלל `587` עבור STARTTLS או `465` עבור SSL).
    - `SMTP_USER` — כתובת הדוא״ל השולחת (לדוגמה `mevohaki@gmail.com`).
    - `SMTP_PASS` — סיסמת אפליקציה (App Password) של חשבון השליחה.
    - `SMTP_FROM` — *(אופציונלי)* כתובת השולח המוצגת (ברירת מחדל: `SMTP_USER`).
-4. ניתן להריץ בדיקה מיידית בכל עת מתוך לשונית **Actions -> Daily 13:00 Aquarium Care Reminder -> Run workflow** (עם האפשרות `force_send: true`).
+   - `VITE_ISSUE_ALERT_WEBHOOK_URL` — *(אופציונלי)* כתובת Webhook (למשל Make / Zapier / Apps Script) לשליחה מיידית בשנייה שדיווח תקלה נשמר, בנוסף לשליחת המייל האוטומטית ב-GitHub Actions.
+4. ניתן להריץ בדיקה מיידית בכל עת מתוך לשונית **Actions -> Daily 13:00 Aquarium Care Reminder** (עם `force_send: true`) או **Actions -> Automated Malfunction Report Email Alerts -> Run workflow**.
 
 ---
 

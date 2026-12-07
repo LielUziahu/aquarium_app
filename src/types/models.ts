@@ -7,6 +7,15 @@ export const BOOTSTRAP_ADMIN_EMAILS: readonly string[] = [
   'liel245@gmail.com',
 ];
 
+export const DEFAULT_AQUARIUM_PURPOSES: readonly string[] = [
+  'תצוגה',
+  'עבודת גמר',
+  'ביוחקר',
+  'ניסוי',
+];
+
+export const DEFAULT_ACTION_TYPE = 'האכלה';
+
 export const DEFAULT_AQUARIUM_LOCATIONS: readonly string[] = [
   'אולם מספר 1',
   'אולם ים תיכון',
@@ -155,7 +164,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   preapproved_admins: [...BOOTSTRAP_ADMIN_EMAILS],
   preapproved_teachers: [],
   preapproved_duty: [],
-  purposes: ['ניסוי', 'תצוגה'],
+  purposes: [...DEFAULT_AQUARIUM_PURPOSES],
   action_types: ['האכלה', 'טיפול'],
   malfunction_presets: ['אין אוויר', 'אין מים', 'המשאבה לא עובדת'],
   locations: [...DEFAULT_AQUARIUM_LOCATIONS],
@@ -174,7 +183,7 @@ export interface CreateAquariumInput {
   schedule_days: number[];
   needs_holiday_care?: boolean;
   daily_feedings_count?: number;
-  action_type: string;
+  action_type?: string;
 }
 
 export interface UpdateAquariumInput {

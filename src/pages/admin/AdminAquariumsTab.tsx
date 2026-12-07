@@ -68,7 +68,6 @@ interface EditFormState {
   description: string;
   purpose: string;
   contents: string;
-  action_type: string;
   daily_feedings_count: number;
   photo_data_url: string | null;
   lead_student_id: string;
@@ -136,14 +135,6 @@ export function AdminAquariumsTab({
     }
     return Array.from(set);
   }, [settings.purposes, aquariums]);
-
-  const availableActionTypes = useMemo(() => {
-    const set = new Set<string>(settings.action_types);
-    for (const aq of aquariums) {
-      if (aq.action_type) set.add(aq.action_type);
-    }
-    return Array.from(set);
-  }, [settings.action_types, aquariums]);
 
   const availableLocations = useMemo(() => {
     const set = new Set<string>(settings.locations ?? []);
@@ -230,9 +221,8 @@ export function AdminAquariumsTab({
       code_or_name: aq.code_or_name,
       location: aq.location?.trim() ?? '',
       description: aq.description,
-      purpose: aq.purpose || settings.purposes[0] || 'ניסוי',
+      purpose: aq.purpose || settings.purposes[0] || 'תצוגה',
       contents: aq.contents,
-      action_type: aq.action_type || settings.action_types[0] || 'האכלה',
       daily_feedings_count: getAquariumDailyFeedingsCount(aq),
       photo_data_url: aq.photo_data_url ?? null,
       lead_student_id: aq.lead_student_id,
@@ -363,7 +353,6 @@ export function AdminAquariumsTab({
           description: editForm.description.trim(),
           purpose: editForm.purpose.trim(),
           contents: editForm.contents.trim(),
-          action_type: editForm.action_type.trim(),
           daily_feedings_count: editForm.daily_feedings_count,
           ...(editForm.photo_data_url !== originalPhoto
             ? { photo_data_url: editForm.photo_data_url }
@@ -908,45 +897,23 @@ export function AdminAquariumsTab({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div>
-                <label htmlFor="admin-aq-action" className="label-field">
-                  סוג פעולה נדרשת *
-                </label>
-                <select
-                  id="admin-aq-action"
-                  value={editForm.action_type}
-                  onChange={(e) =>
-                    setEditForm({ ...editForm, action_type: e.target.value })
-                  }
-                  className="input-field"
-                >
-                  {availableActionTypes.map((act) => (
-                    <option key={act} value={act}>
-                      {act}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label htmlFor="admin-aq-lead" className="label-field">
-                  תלמיד אחראי *
-                </label>
-                <select
-                  id="admin-aq-lead"
-                  value={editForm.lead_student_id}
-                  onChange={(e) => handleLeadChange(e.target.value)}
-                  className="input-field"
-                >
-                  <option value="">בחרו תלמיד אחראי...</option>
-                  {users.map((u) => (
-                    <option key={u.uid} value={u.uid}>
-                      {u.display_name} ({u.email || 'ללא דוא״ל'})
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div>
+              <label htmlFor="admin-aq-lead" className="label-field">
+                תלמיד אחראי *
+              </label>
+              <select
+                id="admin-aq-lead"
+                value={editForm.lead_student_id}
+                onChange={(e) => handleLeadChange(e.target.value)}
+                className="input-field"
+              >
+                <option value="">בחרו תלמיד אחראי...</option>
+                {users.map((u) => (
+                  <option key={u.uid} value={u.uid}>
+                    {u.display_name} ({u.email || 'ללא דוא״ל'})
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

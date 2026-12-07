@@ -17,6 +17,7 @@ import { useAuth } from '../contexts/AuthContext';
 import {
   canEditAquarium,
   canQuickLogCareWithoutQr,
+  canReportIssue,
   getAquariumDailyFeedingsCount,
   isAquariumLead,
   isAquariumMember,
@@ -45,6 +46,7 @@ import {
   LocationBadge,
   PhotoLightboxModal,
   PurposeBadge,
+  ReportIssueModal,
   useToast,
 } from '../components/common';
 
@@ -65,6 +67,7 @@ export function AquariumsListPage() {
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
+  const [reportAquarium, setReportAquarium] = useState<Aquarium | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     url: string;
     title: string;
@@ -414,6 +417,7 @@ export function AquariumsListPage() {
             const isDoneToday = completedCount >= dailyTarget;
             const userCanEdit = canEditAquarium(userProfile, aq, systemSettings);
             const userCanQuickLog = canQuickLogCareWithoutQr(userProfile, aq);
+            const userCanReport = canReportIssue(userProfile, aq);
             const isLoggingThis = Boolean(loggingById[aq.id]);
             const isLead = isAquariumLead(aq, userProfile.uid);
             const isMember = isAquariumMember(aq, userProfile.uid);
@@ -625,6 +629,17 @@ export function AquariumsListPage() {
                       פתיחת אקווריום
                     </Link>
 
+                    {aq.status === 'active' && userCanReport && (
+                      <button
+                        type="button"
+                        onClick={() => setReportAquarium(aq)}
+                        className="inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-extrabold text-rose-700 transition hover:bg-rose-100"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+                        דיווח תקלה
+                      </button>
+                    )}
+
                     <div className="flex items-center gap-1">
                       <Link
                         to={`/aquariums/${aq.id}/qr`}
@@ -660,6 +675,12 @@ export function AquariumsListPage() {
           })}
         </div>
       )}
+
+      <ReportIssueModal
+        isOpen={Boolean(reportAquarium)}
+        onClose={() => setReportAquarium(null)}
+        aquarium={reportAquarium}
+      />
 
       <PhotoLightboxModal
         isOpen={Boolean(lightboxPhoto)}

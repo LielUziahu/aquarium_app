@@ -32,6 +32,8 @@ import {
 } from '../services';
 import {
   DAILY_FEEDINGS_OPTIONS,
+  DEFAULT_ACTION_TYPE,
+  DEFAULT_AQUARIUM_PURPOSES,
   type Aquarium,
   type FeedingPlanItem,
   type User,
@@ -67,7 +69,9 @@ export function AquariumFormPage() {
   // Form fields
   const [codeOrName, setCodeOrName] = useState('');
   const [description, setDescription] = useState('');
-  const [purpose, setPurpose] = useState(systemSettings.purposes[0] ?? 'ניסוי');
+  const [purpose, setPurpose] = useState<string>(
+    systemSettings.purposes[0] ?? DEFAULT_AQUARIUM_PURPOSES[0]
+  );
   const [location, setLocation] = useState('');
   const [contents, setContents] = useState('');
   const [leadStudentId, setLeadStudentId] = useState(userProfile?.uid ?? '');
@@ -80,9 +84,6 @@ export function AquariumFormPage() {
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [photoLightboxOpen, setPhotoLightboxOpen] = useState<boolean>(false);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
-  const [actionType, setActionType] = useState(
-    systemSettings.action_types[0] ?? 'האכלה'
-  );
   const [feedingPlanRows, setFeedingPlanRows] = useState<FeedingPlanItem[]>(() =>
     isEditMode ? [] : [{ food: '', amount: '' }]
   );
@@ -133,7 +134,11 @@ export function AquariumFormPage() {
     if (isEditMode && existingAquarium && !formInitialized) {
       setCodeOrName(existingAquarium.code_or_name);
       setDescription(existingAquarium.description);
-      setPurpose(existingAquarium.purpose || systemSettings.purposes[0] || 'ניסוי');
+      setPurpose(
+        existingAquarium.purpose ||
+          systemSettings.purposes[0] ||
+          DEFAULT_AQUARIUM_PURPOSES[0]
+      );
       setLocation(existingAquarium.location ?? '');
       setContents(existingAquarium.contents);
       setLeadStudentId(existingAquarium.lead_student_id);
@@ -146,9 +151,6 @@ export function AquariumFormPage() {
       setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
       setDailyFeedingsCount(getAquariumDailyFeedingsCount(existingAquarium));
       setPhotoDataUrl(existingAquarium.photo_data_url ?? null);
-      setActionType(
-        existingAquarium.action_type || systemSettings.action_types[0] || 'האכלה'
-      );
       setFeedingPlanRows(
         existingAquarium.feeding_plan && existingAquarium.feeding_plan.length > 0
           ? existingAquarium.feeding_plan.map((item) => ({ ...item }))
@@ -171,7 +173,10 @@ export function AquariumFormPage() {
   );
 
   const purposeOptions = useMemo(() => {
-    const set = new Set<string>(systemSettings.purposes);
+    const set = new Set<string>([
+      ...DEFAULT_AQUARIUM_PURPOSES,
+      ...(systemSettings.purposes ?? []),
+    ]);
     if (purpose.trim()) set.add(purpose.trim());
     return Array.from(set);
   }, [systemSettings.purposes, purpose]);
@@ -181,12 +186,6 @@ export function AquariumFormPage() {
     if (location.trim()) set.add(location.trim());
     return Array.from(set);
   }, [systemSettings.locations, location]);
-
-  const actionTypeOptions = useMemo(() => {
-    const set = new Set<string>(systemSettings.action_types);
-    if (actionType.trim()) set.add(actionType.trim());
-    return Array.from(set);
-  }, [systemSettings.action_types, actionType]);
 
   const canEdit = useMemo(() => {
     if (!userProfile) return false;
@@ -325,11 +324,6 @@ export function AquariumFormPage() {
       return;
     }
 
-    if (!actionType.trim()) {
-      setSubmitError('יש לבחור סוג פעולה נדרשת.');
-      return;
-    }
-
     if (scheduleDays.length === 0) {
       setSubmitError('יש לבחור לפחות יום טיפול אחד בשבוע.');
       return;
@@ -377,7 +371,6 @@ export function AquariumFormPage() {
             contents: contents.trim(),
             schedule_days: scheduleDays,
             needs_holiday_care: needsHolidayCare,
-            action_type: actionType.trim(),
             ...(photoDataUrl ? { photo_data_url: photoDataUrl } : {}),
             ...(userCanEditDailyFeedings
               ? { daily_feedings_count: dailyFeedingsCount }
@@ -409,7 +402,7 @@ export function AquariumFormPage() {
             member_ids: finalMembers,
             schedule_days: scheduleDays,
             needs_holiday_care: needsHolidayCare,
-            action_type: actionType.trim(),
+            action_type: DEFAULT_ACTION_TYPE,
             feeding_plan: normalizedFeedingPlan,
             photo_data_url: photoDataUrl,
             ...(userCanEditDailyFeedings
@@ -549,24 +542,6 @@ export function AquariumFormPage() {
             </div>
 
             <div>
-              <label htmlFor="aq-action-type" className="label-field">
-                סוג פעולה נדרשת <span className="text-rose-600">*</span>
-              </label>
-              <select
-                id="aq-action-type"
-                value={actionType}
-                onChange={(e) => setActionType(e.target.value)}
-                className="input-field"
-              >
-                {actionTypeOptions.map((opt) => (
-                  <option key={opt} value={opt}>
-                    {opt}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="sm:col-span-2">
               <label htmlFor="aq-location" className="label-field">
                 מיקום / חממה
               </label>

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   DAILY_FEEDINGS_OPTIONS,
+  DEFAULT_ACTION_TYPE,
   DEFAULT_AQUARIUM_LOCATIONS,
+  DEFAULT_AQUARIUM_PURPOSES,
   DEFAULT_SYSTEM_SETTINGS,
   GRADUATION_YEARS,
   MAX_DAILY_FEEDINGS,
@@ -113,6 +115,11 @@ describe('Feature #4: Mevo\'ot Yam room/zone locations presets', () => {
       locations: ['אולם טרופי', 'חדר מדוזות', 'אולם טרופי'],
     });
     expect(mergedCustom.locations).toEqual(['אולם טרופי', 'חדר מדוזות']);
+
+    // Default purposes list & default action type
+    expect(DEFAULT_AQUARIUM_PURPOSES).toEqual(['תצוגה', 'עבודת גמר', 'ביוחקר', 'ניסוי']);
+    expect(DEFAULT_SYSTEM_SETTINGS.purposes).toEqual(['תצוגה', 'עבודת גמר', 'ביוחקר', 'ניסוי']);
+    expect(DEFAULT_ACTION_TYPE).toBe('האכלה');
   });
 });
 
