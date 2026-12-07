@@ -5,3 +5,5 @@ export * from './LoadingSpinner';
 export * from './ErrorAlert';
 export * from './EmptyState';
 export * from './deepLink';
+export * from './pwaInstall';
+export * from './InstallAppPrompt';

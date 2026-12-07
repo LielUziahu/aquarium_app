@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   ClipboardCheck,
+  Download,
   Fish,
   LogOut,
   Menu,
@@ -12,7 +13,17 @@ import {
 } from 'lucide-react';
 import schoolLogo from '../../assets/logo_white.jpg';
 import { useAuth } from '../../contexts/AuthContext';
-import { ErrorAlert, Modal, RoleBadge, useToast } from '../common';
+import {
+  ErrorAlert,
+  getCurrentInstallPlatform,
+  getDeferredInstallPrompt,
+  InstallAppPrompt,
+  isPwaMarkedInstalled,
+  Modal,
+  RoleBadge,
+  subscribeInstallPrompt,
+  useToast,
+} from '../common';
 
 interface AppLayoutProps {
   children: React.ReactNode;
@@ -37,6 +48,26 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [editLastName, setEditLastName] = useState('');
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
+
+  // PWA install prompt state
+  const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [isInstalledPwa, setIsInstalledPwa] = useState<boolean>(
+    () => getCurrentInstallPlatform() === 'standalone' || isPwaMarkedInstalled()
+  );
+  const [hasNativeInstallPrompt, setHasNativeInstallPrompt] = useState<boolean>(
+    () => Boolean(getDeferredInstallPrompt())
+  );
+
+  useEffect(() => {
+    const syncPwaState = () => {
+      setIsInstalledPwa(
+        getCurrentInstallPlatform() === 'standalone' || isPwaMarkedInstalled()
+      );
+      setHasNativeInstallPrompt(Boolean(getDeferredInstallPrompt()));
+    };
+    syncPwaState();
+    return subscribeInstallPrompt(syncPwaState);
+  }, []);
 
   const openEditNameModal = () => {
     if (!userProfile) return;
@@ -163,6 +194,17 @@ export function AppLayout({ children }: AppLayoutProps) {
 
           {/* Desktop User Info & Logout */}
           <div className="hidden md:flex items-center gap-3">
+            {!isInstalledPwa && hasNativeInstallPrompt && (
+              <button
+                type="button"
+                onClick={() => setInstallModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-bold text-teal-800 transition hover:bg-teal-100"
+              >
+                <Download className="h-4 w-4" aria-hidden="true" />
+                <span>התקנת אפליקציה</span>
+              </button>
+            )}
+
             {userProfile && (
               <div className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-1.5">
                 <div className="text-right">
@@ -271,6 +313,20 @@ export function AppLayout({ children }: AppLayoutProps) {
                 אקווריום חדש
               </Link>
 
+              {!isInstalledPwa && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    setInstallModalOpen(true);
+                  }}
+                  className="mt-1 flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-sm font-bold text-teal-800"
+                >
+                  <Download className="h-4 w-4" aria-hidden="true" />
+                  הוספה למסך הבית
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -290,6 +346,10 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 sm:px-6 md:py-7 md:pb-10">
+        <InstallAppPrompt
+          manualOpen={installModalOpen}
+          onManualClose={() => setInstallModalOpen(false)}
+        />
         {children}
       </main>
 
