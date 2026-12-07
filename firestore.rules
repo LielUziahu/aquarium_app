@@ -15,7 +15,7 @@ rules_version = '2';
 //   - last_name: string (optional, 0..60 chars)
 //   - profile_completed: bool (optional)
 //   - email: string (required, immutable, valid email <= 254 chars; lowercase on create)
-//   - role: string (required, enum: 'admin' | 'teacher' | 'student')
+//   - role: string (required, enum: 'admin' | 'teacher' | 'duty' | 'student')
 //   - is_active: bool (required; true on self-create; only admins may toggle)
 //   - created_at: timestamp (required, immutable, == request.time on create)
 // Note on directory reads:
@@ -29,7 +29,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 2 optional fields, no extraneous keys):
+// Fields (strict schema — 12 required + 3 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -44,6 +44,7 @@ rules_version = '2';
 //   - created_at: timestamp (required, immutable, == request.time on create)
 //   - closed_at: timestamp | null (required; null when active, == request.time when closing)
 //   - feeding_plan: list<map> (optional, 0..15 items, each { food: non-empty string <= 120, amount: non-empty string <= 80 }; any creator may set on create; immutable for students on update — only teachers/admins may edit)
+//   - needs_holiday_care: bool (optional; marks aquarium for weekend/holiday duty care)
 //
 // Collection: care_logs/{logId}
 // Document ID: `${aquarium_id}__${date_key}` (primary daily idempotent log),
@@ -79,13 +80,14 @@ rules_version = '2';
 //
 // Collection: system_settings/default
 // Document ID: strictly 'default'
-// Fields (strict schema — 9 required + 1 optional field, no extraneous keys):
+// Fields (strict schema — 9 required + 2 optional fields, no extraneous keys):
 //   - students_view_all_aquariums: bool (required)
 //   - group_members_can_edit_aquarium: bool (required)
 //   - lead_student_can_remove_members: bool (required)
 //   - enable_daily_reminder_1300: bool (required)
 //   - preapproved_admins: list<string> (required, 3..15 lowercase emails, must include 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
 //   - preapproved_teachers: list<string> (required, 0..25 lowercase emails, excludes 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
+//   - preapproved_duty: list<string> (optional, 0..25 lowercase emails, excludes 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
 //   - purposes: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - action_types: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - malfunction_presets: list<string> (required, 0..20 non-empty strings <= 120 chars)
@@ -220,7 +222,7 @@ service cloud.firestore {
         && isValidEmailRange5(arr, 10);
     }
 
-    function isValidPreapprovedTeachers(arr) {
+    function isValidPreapprovedNonAdminList(arr) {
       return arr is list
         && arr.size() <= 25
         && !arr.hasAny(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'])
@@ -375,6 +377,14 @@ service cloud.firestore {
         && authEmail() in settingsData().preapproved_teachers;
     }
 
+    function isPreapprovedDuty() {
+      return isEmailVerified()
+        && settingsExist()
+        && 'preapproved_duty' in settingsData()
+        && settingsData().preapproved_duty is list
+        && authEmail() in settingsData().preapproved_duty;
+    }
+
     // =========================================================================
     // User & RBAC Helpers (users/{uid})
     // =========================================================================
@@ -404,18 +414,23 @@ service cloud.firestore {
       return isActiveUser() && currentUserData().role == 'teacher';
     }
 
+    function isDuty() {
+      return isActiveUser() && currentUserData().role == 'duty';
+    }
+
     function isAdminOrTeacher() {
       return isAdmin() || isTeacher();
     }
 
     function isValidRole(role) {
-      return role in ['admin', 'teacher', 'student'];
+      return role in ['admin', 'teacher', 'duty', 'student'];
     }
 
     function canSelfAssignRole(role) {
       return (role == 'student')
         || (role == 'admin' && (isBootstrapAdmin() || isPreapprovedAdmin()))
-        || (role == 'teacher' && (isBootstrapAdmin() || isPreapprovedAdmin() || isPreapprovedTeacher()));
+        || (role == 'teacher' && (isBootstrapAdmin() || isPreapprovedAdmin() || isPreapprovedTeacher()))
+        || (role == 'duty' && (isBootstrapAdmin() || isPreapprovedAdmin() || isPreapprovedDuty()));
     }
 
     // =========================================================================
@@ -449,11 +464,18 @@ service cloud.firestore {
         && isAquariumMemberData(aquariumData(aquariumId));
     }
 
+    function isWeekendOrHolidayAquariumData(data) {
+      return ('needs_holiday_care' in data && data.needs_holiday_care == true)
+        || (5 in data.schedule_days)
+        || (6 in data.schedule_days);
+    }
+
     function isActiveAquariumAuthorized(aquariumId) {
       return aquariumExists(aquariumId)
         && aquariumData(aquariumId).status == 'active'
         && (isAdminOrTeacher()
-            || isAquariumMemberData(aquariumData(aquariumId)));
+            || isAquariumMemberData(aquariumData(aquariumId))
+            || (isDuty() && isWeekendOrHolidayAquariumData(aquariumData(aquariumId))));
     }
 
     // =========================================================================
@@ -507,7 +529,8 @@ service cloud.firestore {
           'status',
           'created_at',
           'closed_at',
-          'feeding_plan'
+          'feeding_plan',
+          'needs_holiday_care'
         ])
         && hasRequiredFields([
           'id',
@@ -542,7 +565,8 @@ service cloud.firestore {
           (data.status == 'active' && data.closed_at == null)
           || (data.status == 'closed' && data.closed_at is timestamp)
         )
-        && (!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan));
+        && (!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))
+        && (!('needs_holiday_care' in data) || data.needs_holiday_care is bool);
     }
 
     function isValidAquariumStatusTransition() {
@@ -675,6 +699,7 @@ service cloud.firestore {
           'enable_daily_reminder_1300',
           'preapproved_admins',
           'preapproved_teachers',
+          'preapproved_duty',
           'purposes',
           'action_types',
           'malfunction_presets',
@@ -696,7 +721,8 @@ service cloud.firestore {
         && data.lead_student_can_remove_members is bool
         && data.enable_daily_reminder_1300 is bool
         && isValidPreapprovedAdmins(data.preapproved_admins)
-        && isValidPreapprovedTeachers(data.preapproved_teachers)
+        && isValidPreapprovedNonAdminList(data.preapproved_teachers)
+        && (!('preapproved_duty' in data) || isValidPreapprovedNonAdminList(data.preapproved_duty))
         && isValidPresetList15(data.purposes, 1, 80)
         && isValidPresetList15(data.action_types, 1, 80)
         && isValidPresetList20(data.malfunction_presets, 0, 120)
@@ -721,7 +747,7 @@ service cloud.firestore {
       // - Must match authenticated UID and lowercase token email
       // - Must start active (is_active == true) with server timestamp
       // - Role restricted strictly to 'student' unless verified bootstrap admin
-      //   or verified email listed in preapproved_admins / preapproved_teachers
+      //   or verified email listed in preapproved_admins / preapproved_teachers / preapproved_duty
       allow create: if isOwner(uid)
         && uidUnchanged()
         && isValidUser(uid, request.resource.data)
@@ -741,8 +767,9 @@ service cloud.firestore {
       //    (keeping role, is_active, uid, email, and created_at unchanged).
       // 3. Active owners with a verified email matching their stored email may
       //    self-upgrade ONLY 'role' (keeping is_active and display_name
-      //    unchanged) strictly when qualifying as bootstrap/preapproved admin
-      //    or preapproved teacher (student -> teacher).
+      //    unchanged) strictly when qualifying as bootstrap/preapproved admin,
+      //    preapproved teacher (student/duty -> teacher), or preapproved duty
+      //    (student -> duty).
       allow update: if isValidUser(uid, request.resource.data)
         && uidNotModified()
         && areImmutableFieldsUnchanged(['uid', 'email', 'created_at'])
@@ -796,9 +823,12 @@ service cloud.firestore {
             && (
               (request.resource.data.role == 'admin'
                 && (isBootstrapAdmin() || isPreapprovedAdmin()))
-              || (resource.data.role == 'student'
+              || (resource.data.role in ['student', 'duty']
                   && request.resource.data.role == 'teacher'
                   && isPreapprovedTeacher())
+              || (resource.data.role == 'student'
+                  && request.resource.data.role == 'duty'
+                  && isPreapprovedDuty())
             )
           )
         );
@@ -813,6 +843,7 @@ service cloud.firestore {
 
     match /aquariums/{aquariumId} {
       allow get: if isAdminOrTeacher()
+        || isDuty()
         || (isActiveUser() && (
           resource == null
           || studentsCanViewAll()
@@ -820,9 +851,10 @@ service cloud.firestore {
         ));
 
       // Aligns with aquariumsService.ts:
-      // - Admin/Teacher or students_view_all_aquariums == true: unfiltered collection query
+      // - Admin/Teacher/Duty or students_view_all_aquariums == true: unfiltered collection query
       // - Restricted students: where('member_ids', 'array-contains', uid)
       allow list: if isAdminOrTeacher()
+        || isDuty()
         || (isActiveUser() && (
           studentsCanViewAll()
           || isAquariumMemberData(resource.data)
@@ -882,7 +914,8 @@ service cloud.firestore {
               'contents',
               'location',
               'schedule_days',
-              'action_type'
+              'action_type',
+              'needs_holiday_care'
             ])
           )
         );
@@ -898,6 +931,7 @@ service cloud.firestore {
       // resource == null allowed on get for active users so logCareAction's
       // idempotent runTransaction tx.get(doc) works on first log of the day.
       allow get: if isAdminOrTeacher()
+        || isDuty()
         || (isActiveUser() && (
           resource == null
           || studentsCanViewAll()
@@ -905,15 +939,17 @@ service cloud.firestore {
         ));
 
       // Aligns with careLogsService.ts queries:
-      // - Admin/Teacher or students_view_all_aquariums == true: date_key / global queries
+      // - Admin/Teacher/Duty or students_view_all_aquariums == true: date_key / global queries
       // - Restricted students: where('aquarium_id', '==', id) or where('aquarium_id', 'in', chunk)
       allow list: if isAdminOrTeacher()
+        || isDuty()
         || (isActiveUser() && (
           studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
         ));
 
-      // Admin, Teacher, or assigned group member can create care logs ONLY on active aquariums.
+      // Admin, Teacher, assigned group member, or Duty (on weekend/holiday aquariums)
+      // can create care logs ONLY on active aquariums.
       allow create: if isActiveUser()
         && isValidCareLog(logId, request.resource.data)
         && isValidCareLogId(logId, request.resource.data)
@@ -954,6 +990,7 @@ service cloud.firestore {
 
     match /issue_reports/{issueId} {
       allow get: if isAdminOrTeacher()
+        || isDuty()
         || (isActiveUser() && (
           resource == null
           || studentsCanViewAll()
@@ -961,14 +998,15 @@ service cloud.firestore {
         ));
 
       allow list: if isAdminOrTeacher()
+        || isDuty()
         || (isActiveUser() && (
           studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
         ));
 
       // Independent malfunction reporting: completely decoupled from care_logs
-      // and schedule_days; allowed for Admin, Teacher, or assigned group member
-      // on any active aquarium.
+      // and schedule_days; allowed for Admin, Teacher, assigned group member,
+      // or Duty (on weekend/holiday aquariums) on any active aquarium.
       allow create: if isActiveUser()
         && isValidIssueReport(issueId, request.resource.data)
         && request.resource.data.reported_by_user_id == request.auth.uid

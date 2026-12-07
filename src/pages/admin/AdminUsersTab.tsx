@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  CalendarClock,
   CheckCircle2,
   MailPlus,
   Pencil,
@@ -30,6 +31,7 @@ import {
   translateFirestoreError,
   updateUserFullName,
   updateUserRole,
+  type PreapprovedEmailListKey,
 } from '../../services';
 import { formatIsraelShortDate } from '../../utils/israelTime';
 import {
@@ -116,6 +118,7 @@ export function AdminUsersTab({
   // Pre-approved email inputs
   const [newAdminEmail, setNewAdminEmail] = useState('');
   const [newTeacherEmail, setNewTeacherEmail] = useState('');
+  const [newDutyEmail, setNewDutyEmail] = useState('');
   const [busyPreapprove, setBusyPreapprove] = useState<string | null>(null);
 
   const aquariumsByUserId = useMemo(() => {
@@ -156,6 +159,7 @@ export function AdminUsersTab({
       all: users.length,
       admin: users.filter((u) => u.role === 'admin').length,
       teacher: users.filter((u) => u.role === 'teacher').length,
+      duty: users.filter((u) => u.role === 'duty').length,
       student: users.filter((u) => u.role === 'student').length,
     };
   }, [users]);
@@ -208,12 +212,16 @@ export function AdminUsersTab({
   };
 
   const handleAddPreapproved = async (
-    list: 'preapproved_admins' | 'preapproved_teachers',
+    list: PreapprovedEmailListKey,
     e: React.FormEvent
   ) => {
     e.preventDefault();
     const rawEmail =
-      list === 'preapproved_admins' ? newAdminEmail : newTeacherEmail;
+      list === 'preapproved_admins'
+        ? newAdminEmail
+        : list === 'preapproved_teachers'
+          ? newTeacherEmail
+          : newDutyEmail;
     const cleaned = rawEmail.trim();
     if (!cleaned) {
       showToast('יש להזין כתובת דוא״ל לפני ההוספה.', 'warning');
@@ -229,10 +237,16 @@ export function AdminUsersTab({
           `הכתובת ${cleaned} נוספה לרשימת מנהלי המערכת המאושרים מראש`,
           'success'
         );
-      } else {
+      } else if (list === 'preapproved_teachers') {
         setNewTeacherEmail('');
         showToast(
           `הכתובת ${cleaned} נוספה לרשימת המורים המאושרים מראש`,
+          'success'
+        );
+      } else {
+        setNewDutyEmail('');
+        showToast(
+          `הכתובת ${cleaned} נוספה לרשימת התורנים המאושרים מראש`,
           'success'
         );
       }
@@ -247,7 +261,7 @@ export function AdminUsersTab({
   };
 
   const handleRemovePreapproved = async (
-    list: 'preapproved_admins' | 'preapproved_teachers',
+    list: PreapprovedEmailListKey,
     email: string
   ) => {
     setBusyPreapprove(`remove:${list}:${email}`);
@@ -279,7 +293,7 @@ export function AdminUsersTab({
                   משתמשים רשומים והרשאות ({users.length})
                 </h2>
                 <p className="text-xs text-slate-500">
-                  שינוי תפקידים בזמן אמת (מנהל מערכת / מורה / תלמיד) והשבתה או הפעלה של
+                  שינוי תפקידים בזמן אמת (מנהל מערכת / מורה / תורן / תלמיד) והשבתה או הפעלה של
                   חשבונות
                 </p>
               </div>
@@ -291,6 +305,9 @@ export function AdminUsersTab({
               </span>
               <span className="rounded-lg bg-teal-50 px-2.5 py-1 text-teal-800">
                 מורים: {roleCounts.teacher}
+              </span>
+              <span className="rounded-lg bg-amber-50 px-2.5 py-1 text-amber-900">
+                תורנים: {roleCounts.duty}
               </span>
               <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-sky-800">
                 תלמידים: {roleCounts.student}
@@ -324,6 +341,7 @@ export function AdminUsersTab({
                 <option value="all">כל התפקידים</option>
                 <option value="admin">מנהל מערכת</option>
                 <option value="teacher">מורה</option>
+                <option value="duty">תורן</option>
                 <option value="student">תלמיד</option>
               </select>
             </div>
@@ -441,6 +459,7 @@ export function AdminUsersTab({
                               className="rounded-xl border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 shadow-sm focus:border-teal-600 focus:outline-none focus:ring-2 focus:ring-teal-500/20 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-500"
                             >
                               <option value="student">תלמיד</option>
+                              <option value="duty">תורן</option>
                               <option value="teacher">מורה</option>
                               <option value="admin">מנהל מערכת</option>
                             </select>
@@ -557,13 +576,14 @@ export function AdminUsersTab({
               כתובות דוא״ל מאושרות מראש (הקצאת הרשאות בכניסה ראשונה)
             </h2>
             <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
-              משתמשים שכתובת הדוא״ל שלהם מופיעה כאן יקבלו אוטומטית הרשאת מנהל מערכת או
-              מורה מיד בהתחברות הראשונה שלהם למערכת, ללא צורך בהמתנה לקידום ידני.
+              משתמשים שכתובת הדוא״ל שלהם מופיעה כאן יקבלו אוטומטית הרשאת מנהל מערכת,
+              מורה או תורן סופ״ש וחגים מיד בהתחברות הראשונה שלהם למערכת, ללא צורך בהמתנה
+              לקידום ידני.
             </p>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
           {/* Pre-approved Admins */}
           <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-4 space-y-3">
             <div className="flex items-center gap-2">
@@ -684,6 +704,70 @@ export function AdminUsersTab({
                         handleRemovePreapproved('preapproved_teachers', email)
                       }
                       aria-label={`הסרת ${email} מרשימת מורים`}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                      הסרה
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {/* Pre-approved Duty Users */}
+          <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-4 space-y-3">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="h-4 w-4 text-amber-800" aria-hidden="true" />
+              <h3 className="text-sm font-bold text-amber-950">
+                תורנים מאושרים מראש ({(settings.preapproved_duty ?? []).length})
+              </h3>
+            </div>
+
+            <form
+              onSubmit={(e) => handleAddPreapproved('preapproved_duty', e)}
+              className="flex items-center gap-2"
+            >
+              <input
+                type="email"
+                value={newDutyEmail}
+                onChange={(e) => setNewDutyEmail(e.target.value)}
+                placeholder="הזינו כתובת דוא״ל של תורן..."
+                className="input-field py-2 text-xs"
+              />
+              <button
+                type="submit"
+                disabled={busyPreapprove === 'add:preapproved_duty'}
+                className="btn-primary shrink-0 px-3.5 py-2 text-xs"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                הוספה
+              </button>
+            </form>
+
+            {(settings.preapproved_duty ?? []).length === 0 ? (
+              <p className="rounded-xl border border-dashed border-amber-200 bg-white/70 px-3 py-4 text-center text-xs text-slate-500">
+                טרם הוגדרו כתובות דוא״ל מאושרות מראש לתורנים.
+              </p>
+            ) : (
+              <ul className="space-y-1.5">
+                {(settings.preapproved_duty ?? []).map((email) => (
+                  <li
+                    key={email}
+                    className="flex items-center justify-between gap-2 rounded-xl border border-amber-100 bg-white px-3 py-2 text-xs"
+                  >
+                    <span dir="ltr" className="font-mono font-medium text-slate-800">
+                      {email}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={
+                        busyPreapprove === `remove:preapproved_duty:${email}`
+                      }
+                      onClick={() =>
+                        handleRemovePreapproved('preapproved_duty', email)
+                      }
+                      aria-label={`הסרת ${email} מרשימת תורנים`}
                       className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-rose-600 transition hover:bg-rose-50"
                     >
                       <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />

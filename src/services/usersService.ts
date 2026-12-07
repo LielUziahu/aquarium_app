@@ -82,7 +82,10 @@ export function validateHebrewFullName(
 
 function mapUser(uid: string, data: Record<string, unknown>): User {
   const role: UserRole =
-    data.role === 'admin' || data.role === 'teacher' || data.role === 'student'
+    data.role === 'admin' ||
+    data.role === 'teacher' ||
+    data.role === 'duty' ||
+    data.role === 'student'
       ? data.role
       : 'student';
 

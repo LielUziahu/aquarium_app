@@ -11,6 +11,7 @@ import {
   Plus,
   QrCode,
   Shield,
+  Sun,
   X,
 } from 'lucide-react';
 import schoolLogo from '../../assets/logo_white.jpg';
@@ -43,6 +44,8 @@ export function AppLayout({ children }: AppLayoutProps) {
     userProfile,
     isAdmin,
     isTeacherOrAdmin,
+    isDuty,
+    canAccessDuty,
     completeProfileName,
     signOut,
   } = useAuth();
@@ -150,6 +153,12 @@ export function AppLayout({ children }: AppLayoutProps) {
       visible: isTeacherOrAdmin,
     },
     {
+      to: '/duty',
+      label: 'תורנות סופ״ש וחגים',
+      icon: Sun,
+      visible: canAccessDuty,
+    },
+    {
       to: '/compliance',
       label: 'דוח עמידה',
       icon: BarChart3,
@@ -171,7 +180,7 @@ export function AppLayout({ children }: AppLayoutProps) {
           {/* Brand + Desktop Nav */}
           <div className="flex items-center gap-6">
             <Link
-              to={isTeacherOrAdmin ? '/daily' : '/aquariums'}
+              to={isTeacherOrAdmin ? '/daily' : isDuty ? '/duty' : '/aquariums'}
               className="flex items-center gap-2.5 group"
             >
               <img
@@ -425,7 +434,21 @@ export function AppLayout({ children }: AppLayoutProps) {
             <span>סריקת QR</span>
           </button>
 
-          {!isTeacherOrAdmin && (
+          {isDuty && (
+            <NavLink
+              to="/duty"
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  isActive ? 'text-teal-700' : 'text-slate-500'
+                }`
+              }
+            >
+              <Sun className="h-5 w-5" aria-hidden="true" />
+              <span>תורנות</span>
+            </NavLink>
+          )}
+
+          {!isTeacherOrAdmin && !isDuty && (
             <NavLink
               to="/aquariums/new"
               className={({ isActive }) =>

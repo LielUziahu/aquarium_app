@@ -186,6 +186,7 @@ export function subscribeOpenIssuesForUser(
   if (
     user.role === 'admin' ||
     user.role === 'teacher' ||
+    user.role === 'duty' ||
     settings.students_view_all_aquariums
   ) {
     return subscribeOpenIssues(onData, onError);

@@ -42,6 +42,7 @@ export function mergeWithDefaultSettings(
       ...DEFAULT_SYSTEM_SETTINGS,
       preapproved_admins: [...DEFAULT_SYSTEM_SETTINGS.preapproved_admins],
       preapproved_teachers: [...DEFAULT_SYSTEM_SETTINGS.preapproved_teachers],
+      preapproved_duty: [...DEFAULT_SYSTEM_SETTINGS.preapproved_duty],
       purposes: [...DEFAULT_SYSTEM_SETTINGS.purposes],
       action_types: [...DEFAULT_SYSTEM_SETTINGS.action_types],
       malfunction_presets: [...DEFAULT_SYSTEM_SETTINGS.malfunction_presets],
@@ -57,6 +58,13 @@ export function mergeWithDefaultSettings(
   const preapprovedTeachers = normalizeEmailList(
     raw.preapproved_teachers ?? DEFAULT_SYSTEM_SETTINGS.preapproved_teachers
   ).filter((email) => !preapprovedAdmins.includes(email));
+
+  const preapprovedDuty = normalizeEmailList(
+    raw.preapproved_duty ?? DEFAULT_SYSTEM_SETTINGS.preapproved_duty
+  ).filter(
+    (email) =>
+      !preapprovedAdmins.includes(email) && !preapprovedTeachers.includes(email)
+  );
 
   return {
     students_view_all_aquariums:
@@ -77,6 +85,7 @@ export function mergeWithDefaultSettings(
         : DEFAULT_SYSTEM_SETTINGS.enable_daily_reminder_1300,
     preapproved_admins: preapprovedAdmins,
     preapproved_teachers: preapprovedTeachers,
+    preapproved_duty: preapprovedDuty,
     purposes: normalizePresetList(raw.purposes, DEFAULT_SYSTEM_SETTINGS.purposes),
     action_types: normalizePresetList(raw.action_types, DEFAULT_SYSTEM_SETTINGS.action_types),
     malfunction_presets: normalizePresetList(
@@ -145,7 +154,8 @@ export async function ensureDefaultSystemSettings(): Promise<void> {
     (email) => !existingAdmins.includes(email)
   );
   const missingLocations = !Array.isArray(data.locations);
-  if (missingBootstrapAdmin || missingLocations) {
+  const missingDuty = !Array.isArray(data.preapproved_duty);
+  if (missingBootstrapAdmin || missingLocations || missingDuty) {
     await setDoc(ref, mergeWithDefaultSettings(data), { merge: true });
   }
 }
@@ -181,8 +191,13 @@ export async function updateSystemSettings(
   }
 }
 
+export type PreapprovedEmailListKey =
+  | 'preapproved_admins'
+  | 'preapproved_teachers'
+  | 'preapproved_duty';
+
 export async function addPreapprovedEmail(
-  list: 'preapproved_admins' | 'preapproved_teachers',
+  list: PreapprovedEmailListKey,
   email: string
 ): Promise<SystemSettings> {
   const normalized = normalizeEmail(email);
@@ -199,26 +214,60 @@ export async function addPreapprovedEmail(
     const preapproved_teachers = current.preapproved_teachers.filter(
       (e) => e !== normalized
     );
-    return updateSystemSettings({ preapproved_admins, preapproved_teachers });
+    const preapproved_duty = current.preapproved_duty.filter(
+      (e) => e !== normalized
+    );
+    return updateSystemSettings({
+      preapproved_admins,
+      preapproved_teachers,
+      preapproved_duty,
+    });
   }
 
   if (isBootstrapAdminEmail(normalized)) {
     throw new AppServiceError(
-      `כתובת המנהל הראשי (${normalized}) קבועה ברשימת מנהלי המערכת ולא ניתן להעביר אותה לרשימת מורים.`,
+      `כתובת המנהל הראשי (${normalized}) קבועה ברשימת מנהלי המערכת ולא ניתן להעביר אותה לרשימה אחרת.`,
       'validation-error'
     );
   }
 
-  const preapproved_teachers = normalizeEmailList([
-    ...current.preapproved_teachers,
+  if (list === 'preapproved_teachers') {
+    const preapproved_teachers = normalizeEmailList([
+      ...current.preapproved_teachers,
+      normalized,
+    ]);
+    const preapproved_admins = current.preapproved_admins.filter(
+      (e) => e !== normalized
+    );
+    const preapproved_duty = current.preapproved_duty.filter(
+      (e) => e !== normalized
+    );
+    return updateSystemSettings({
+      preapproved_admins,
+      preapproved_teachers,
+      preapproved_duty,
+    });
+  }
+
+  const preapproved_duty = normalizeEmailList([
+    ...current.preapproved_duty,
     normalized,
   ]);
-  const preapproved_admins = current.preapproved_admins.filter((e) => e !== normalized);
-  return updateSystemSettings({ preapproved_admins, preapproved_teachers });
+  const preapproved_admins = current.preapproved_admins.filter(
+    (e) => e !== normalized
+  );
+  const preapproved_teachers = current.preapproved_teachers.filter(
+    (e) => e !== normalized
+  );
+  return updateSystemSettings({
+    preapproved_admins,
+    preapproved_teachers,
+    preapproved_duty,
+  });
 }
 
 export async function removePreapprovedEmail(
-  list: 'preapproved_admins' | 'preapproved_teachers',
+  list: PreapprovedEmailListKey,
   email: string
 ): Promise<SystemSettings> {
   const normalized = normalizeEmail(email);

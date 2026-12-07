@@ -21,7 +21,7 @@ export const DEFAULT_AQUARIUM_LOCATIONS: readonly string[] = [
   'חצר מערבית',
 ];
 
-export type UserRole = 'admin' | 'teacher' | 'student';
+export type UserRole = 'admin' | 'teacher' | 'duty' | 'student';
 export type AquariumStatus = 'active' | 'closed';
 export type IssueStatus = 'open' | 'in_progress' | 'resolved';
 export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -29,6 +29,7 @@ export type DayOfWeek = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export const ROLE_LABELS_HE: Record<UserRole, string> = {
   admin: 'מנהל מערכת',
   teacher: 'מורה',
+  duty: 'תורן',
   student: 'תלמיד',
 };
 
@@ -73,6 +74,8 @@ export interface Aquarium {
   member_ids: string[];
   /** Scheduled treatment days: 0 = Sunday .. 6 = Saturday */
   schedule_days: number[];
+  /** True when the aquarium requires feeding/care during holidays (visible to duty users) */
+  needs_holiday_care?: boolean;
   action_type: string;
   status: AquariumStatus;
   created_at: Timestamp | null;
@@ -125,6 +128,7 @@ export interface SystemSettings {
   enable_daily_reminder_1300: boolean;
   preapproved_admins: string[];
   preapproved_teachers: string[];
+  preapproved_duty: string[];
   purposes: string[];
   action_types: string[];
   malfunction_presets: string[];
@@ -138,6 +142,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   enable_daily_reminder_1300: false,
   preapproved_admins: [...BOOTSTRAP_ADMIN_EMAILS],
   preapproved_teachers: [],
+  preapproved_duty: [],
   purposes: ['ניסוי', 'תצוגה'],
   action_types: ['האכלה', 'טיפול'],
   malfunction_presets: ['אין אוויר', 'אין מים', 'המשאבה לא עובדת'],
@@ -154,6 +159,7 @@ export interface CreateAquariumInput {
   lead_student_id: string;
   member_ids: string[];
   schedule_days: number[];
+  needs_holiday_care?: boolean;
   action_type: string;
 }
 
@@ -167,6 +173,7 @@ export interface UpdateAquariumInput {
   lead_student_id?: string;
   member_ids?: string[];
   schedule_days?: number[];
+  needs_holiday_care?: boolean;
   action_type?: string;
 }
 

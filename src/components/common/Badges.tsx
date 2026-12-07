@@ -6,33 +6,39 @@ import {
   Clock,
   MapPin,
   Shield,
+  Sun,
   User,
   UserCheck,
   Wrench,
 } from 'lucide-react';
+import type { UserRole } from '../../types/models';
 
-export function getRoleHebrewLabel(role: 'admin' | 'teacher' | 'student'): string {
+export function getRoleHebrewLabel(role: UserRole): string {
   switch (role) {
     case 'admin':
       return 'מנהל מערכת';
     case 'teacher':
       return 'מורה';
+    case 'duty':
+      return 'תורן';
     case 'student':
     default:
       return 'תלמיד';
   }
 }
 
-export function RoleBadge({ role }: { role: 'admin' | 'teacher' | 'student' }) {
-  const styles: Record<'admin' | 'teacher' | 'student', string> = {
+export function RoleBadge({ role }: { role: UserRole }) {
+  const styles: Record<UserRole, string> = {
     admin: 'bg-indigo-100 text-indigo-800 border-indigo-200',
     teacher: 'bg-teal-100 text-teal-800 border-teal-200',
+    duty: 'bg-amber-100 text-amber-900 border-amber-200',
     student: 'bg-sky-100 text-sky-800 border-sky-200',
   };
 
-  const icons: Record<'admin' | 'teacher' | 'student', React.ReactNode> = {
+  const icons: Record<UserRole, React.ReactNode> = {
     admin: <Shield className="h-3.5 w-3.5" aria-hidden="true" />,
     teacher: <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />,
+    duty: <Sun className="h-3.5 w-3.5" aria-hidden="true" />,
     student: <User className="h-3.5 w-3.5" aria-hidden="true" />,
   };
 
@@ -145,6 +151,15 @@ export function LocationBadge({ location }: { location?: string | null }) {
     <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
       <MapPin className="h-3 w-3 shrink-0 text-teal-700" aria-hidden="true" />
       <span>{trimmed}</span>
+    </span>
+  );
+}
+
+export function HolidayBadge({ label = 'כולל חגים' }: { label?: string }) {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+      <Sun className="h-3 w-3 shrink-0 text-amber-600" aria-hidden="true" />
+      <span>{label}</span>
     </span>
   );
 }

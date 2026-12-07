@@ -36,6 +36,7 @@ export interface CsvAquariumRef {
   lead_student_id?: string;
   member_ids?: string[];
   schedule_days?: number[];
+  needs_holiday_care?: boolean;
   action_type?: string;
   feeding_plan?: readonly { food: string; amount: string }[];
   status?: AquariumStatus | string;
@@ -221,6 +222,7 @@ export function buildAquariumsCsv(
     'חברי קבוצה',
     'ימי טיפול',
     'תדירות שבועית',
+    'האכלה בחגים',
     'סוג פעולה נדרשת',
     'תפריט האכלה',
     'סטטוס',
@@ -245,6 +247,7 @@ export function buildAquariumsCsv(
       memberNames,
       formatScheduleDaysFullHebrew(aq.schedule_days),
       aq.schedule_days?.length ?? 0,
+      aq.needs_holiday_care ? 'כן' : 'לא',
       aq.action_type ?? '',
       formatFeedingPlanCsv(aq.feeding_plan),
       getAquariumStatusHebrew(aq.status),

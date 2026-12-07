@@ -236,6 +236,7 @@ export function subscribeCareLogsByDateForUser(
   if (
     user.role === 'admin' ||
     user.role === 'teacher' ||
+    user.role === 'duty' ||
     settings.students_view_all_aquariums
   ) {
     return subscribeCareLogsByDate(dateKey, onData, onError);

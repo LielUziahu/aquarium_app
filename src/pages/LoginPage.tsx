@@ -67,6 +67,7 @@ export function LoginPage() {
     error,
     isConfigured,
     isTeacherOrAdmin,
+    isDuty,
     isDeactivated,
     signInWithMicrosoft,
     signInWithGoogle,
@@ -97,10 +98,13 @@ export function LoginPage() {
       if (returnPath) {
         navigate(returnPath, { replace: true });
       } else {
-        navigate(isTeacherOrAdmin ? '/daily' : '/aquariums', { replace: true });
+        navigate(
+          isTeacherOrAdmin ? '/daily' : isDuty ? '/duty' : '/aquariums',
+          { replace: true }
+        );
       }
     }
-  }, [loading, firebaseUser, userProfile, isDeactivated, isTeacherOrAdmin, navigate]);
+  }, [loading, firebaseUser, userProfile, isDeactivated, isTeacherOrAdmin, isDuty, navigate]);
 
   const preLoginFirstInvalid = hasInvalidHebrewNameChars(preLoginFirstName);
   const preLoginLastInvalid = hasInvalidHebrewNameChars(preLoginLastName);

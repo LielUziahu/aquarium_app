@@ -34,6 +34,7 @@ import {
   CareStatusBadge,
   EmptyState,
   ErrorAlert,
+  HolidayBadge,
   IssueStatusBadge,
   LoadingSpinner,
   LocationBadge,
@@ -388,6 +389,7 @@ export function AquariumsListPage() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
                     <LocationBadge location={aq.location} />
+                    {aq.needs_holiday_care && <HolidayBadge label="כולל חגים" />}
 
                     {userProfile.role === 'student' && (
                       <span

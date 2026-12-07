@@ -9,6 +9,7 @@ import {
   Plus,
   Save,
   Search,
+  Sun,
   Trash2,
   Users,
   Utensils,
@@ -61,6 +62,7 @@ export function AquariumFormPage() {
   const [leadStudentId, setLeadStudentId] = useState(userProfile?.uid ?? '');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
+  const [needsHolidayCare, setNeedsHolidayCare] = useState<boolean>(false);
   const [actionType, setActionType] = useState(
     systemSettings.action_types[0] ?? 'האכלה'
   );
@@ -124,6 +126,7 @@ export function AquariumFormPage() {
         )
       );
       setScheduleDays(existingAquarium.schedule_days);
+      setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
       setActionType(
         existingAquarium.action_type || systemSettings.action_types[0] || 'האכלה'
       );
@@ -319,6 +322,7 @@ export function AquariumFormPage() {
             location: location.trim(),
             contents: contents.trim(),
             schedule_days: scheduleDays,
+            needs_holiday_care: needsHolidayCare,
             action_type: actionType.trim(),
             ...(userCanEditFeedingPlan
               ? { feeding_plan: normalizedFeedingPlan }
@@ -346,6 +350,7 @@ export function AquariumFormPage() {
             lead_student_id: effectiveLeadId,
             member_ids: finalMembers,
             schedule_days: scheduleDays,
+            needs_holiday_care: needsHolidayCare,
             action_type: actionType.trim(),
             feeding_plan: normalizedFeedingPlan,
           },
@@ -738,6 +743,26 @@ export function AquariumFormPage() {
               {formatWeeklyFrequencyHebrew(scheduleDays)}
             </span>
           </div>
+
+          {/* Holiday Duty Toggle */}
+          <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 transition hover:bg-amber-50">
+            <input
+              type="checkbox"
+              checked={needsHolidayCare}
+              onChange={(e) => setNeedsHolidayCare(e.target.checked)}
+              className="mt-0.5 h-5 w-5 rounded border-amber-400 text-amber-600 focus:ring-amber-500"
+            />
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-1.5 text-sm font-extrabold text-amber-950">
+                <Sun className="h-4 w-4 text-amber-600" aria-hidden="true" />
+                <span>דורש האכלה גם בחגים (תורן חגים)</span>
+              </div>
+              <p className="text-xs leading-relaxed text-amber-900/80">
+                אקווריומים המתוכננים לימי שישי או שבת, או שמסומנים כאן להאכלה
+                בחגים, יופיעו אוטומטית במסך התורנות של תורני הסופ״ש והחגים.
+              </p>
+            </div>
+          </label>
         </section>
 
         {/* Section 3: Lead Student & Group Members */}

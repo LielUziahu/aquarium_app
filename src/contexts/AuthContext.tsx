@@ -77,6 +77,8 @@ export interface AuthContextValue {
   isAdmin: boolean;
   isTeacher: boolean;
   isTeacherOrAdmin: boolean;
+  isDuty: boolean;
+  canAccessDuty: boolean;
   isStudent: boolean;
   isDeactivated: boolean;
   needsProfileCompletion: boolean;
@@ -151,7 +153,10 @@ function resolveFirebaseUserEmail(fbUser: FirebaseUser): string {
 
 function mapUserDoc(uid: string, data: Record<string, unknown>): User {
   const role =
-    data.role === 'admin' || data.role === 'teacher' || data.role === 'student'
+    data.role === 'admin' ||
+    data.role === 'teacher' ||
+    data.role === 'duty' ||
+    data.role === 'student'
       ? data.role
       : 'student';
 
@@ -597,6 +602,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const active = Boolean(userProfile?.is_active);
     const isAdmin = active && userProfile?.role === 'admin';
     const isTeacher = active && userProfile?.role === 'teacher';
+    const isDuty = active && userProfile?.role === 'duty';
     const isStudent = active && userProfile?.role === 'student';
     const isDeactivated = Boolean(userProfile && !userProfile.is_active);
     const needsProfileCompletion = Boolean(
@@ -613,6 +619,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isAdmin,
       isTeacher,
       isTeacherOrAdmin: isAdmin || isTeacher,
+      isDuty,
+      canAccessDuty: isDuty || isTeacher || isAdmin,
       isStudent,
       isDeactivated,
       needsProfileCompletion,

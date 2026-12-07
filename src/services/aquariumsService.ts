@@ -32,6 +32,8 @@ import {
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   canReopenAquarium,
+  isAquariumMember,
+  isWeekendOrHolidayAquarium,
 } from './permissions';
 
 export const AQUARIUMS_COLLECTION = 'aquariums';
@@ -131,6 +133,7 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     lead_student_id: leadId,
     member_ids: normalizeMemberIds(leadId, rawMembers),
     schedule_days: normalizeScheduleDays(rawSchedule),
+    needs_holiday_care: Boolean(data.needs_holiday_care),
     action_type: typeof data.action_type === 'string' ? data.action_type : 'האכלה',
     status: data.status === 'closed' ? 'closed' : 'active',
     created_at: (data.created_at as Timestamp | null) ?? null,
@@ -165,12 +168,13 @@ export function subscribeAquariums(
 
   const { user, settings, status = 'all' } = options;
   const colRef = collection(db, AQUARIUMS_COLLECTION);
-  const canReadAll =
+  const canReadAllCollection =
     user.role === 'admin' ||
     user.role === 'teacher' ||
+    user.role === 'duty' ||
     settings.students_view_all_aquariums;
 
-  const q = canReadAll
+  const q = canReadAllCollection
     ? colRef
     : query(colRef, where('member_ids', 'array-contains', user.uid));
 
@@ -180,6 +184,11 @@ export function subscribeAquariums(
       let items = snap.docs.map((d) =>
         mapAquarium(d.id, d.data() as Record<string, unknown>)
       );
+      if (user.role === 'duty' && !settings.students_view_all_aquariums) {
+        items = items.filter(
+          (aq) => isWeekendOrHolidayAquarium(aq) || isAquariumMember(aq, user.uid)
+        );
+      }
       if (status !== 'all') {
         items = items.filter((aq) => aq.status === status);
       }
@@ -302,7 +311,7 @@ export async function createAquarium(
   }
 
   const leadStudentId =
-    currentUser.role === 'student'
+    currentUser.role !== 'admin' && currentUser.role !== 'teacher'
       ? currentUser.uid
       : (input.lead_student_id || currentUser.uid).trim();
 
@@ -312,6 +321,7 @@ export async function createAquarium(
 
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
+  const needsHolidayCare = Boolean(input.needs_holiday_care);
   const feedingPlan = normalizeFeedingPlan(input.feeding_plan);
   const location = (input.location ?? '').trim();
   if (location.length > 100) {
@@ -335,6 +345,7 @@ export async function createAquarium(
       lead_student_id: leadStudentId,
       member_ids: memberIds,
       schedule_days: scheduleDays,
+      needs_holiday_care: needsHolidayCare,
       action_type: actionType,
       status: 'active' as const,
       created_at: serverTimestamp(),
@@ -354,6 +365,7 @@ export async function createAquarium(
       lead_student_id: payload.lead_student_id,
       member_ids: payload.member_ids,
       schedule_days: payload.schedule_days,
+      needs_holiday_care: payload.needs_holiday_care,
       action_type: payload.action_type,
       status: 'active',
       created_at: null,
@@ -430,6 +442,10 @@ export async function updateAquarium(
 
   if (updates.schedule_days !== undefined) {
     patch.schedule_days = normalizeScheduleDays(updates.schedule_days);
+  }
+
+  if (updates.needs_holiday_care !== undefined) {
+    patch.needs_holiday_care = Boolean(updates.needs_holiday_care);
   }
 
   if (updates.action_type !== undefined) {

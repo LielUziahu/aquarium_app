@@ -16,6 +16,7 @@ import {
   Plus,
   QrCode,
   Send,
+  Sun,
   Trash2,
   Users,
   Utensils,
@@ -64,6 +65,7 @@ import {
   AquariumStatusBadge,
   CareStatusBadge,
   ErrorAlert,
+  HolidayBadge,
   IssueStatusBadge,
   LoadingSpinner,
   LocationBadge,
@@ -575,6 +577,12 @@ export function AquariumDetailPage() {
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-teal-50">
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                     {aquarium.location}
+                  </span>
+                )}
+                {aquarium.needs_holiday_care && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-0.5 text-xs font-bold text-amber-100 ring-1 ring-inset ring-amber-300/40">
+                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                    תורנות חגים
                   </span>
                 )}
                 <span className="text-xs text-teal-100">
@@ -1164,6 +1172,9 @@ export function AquariumDetailPage() {
             <dd className="flex flex-wrap items-center gap-2">
               <PurposeBadge purpose={aquarium.purpose || 'כללי'} />
               <LocationBadge location={aquarium.location} />
+              {aquarium.needs_holiday_care && (
+                <HolidayBadge label="תורנות חגים" />
+              )}
             </dd>
           </div>
 

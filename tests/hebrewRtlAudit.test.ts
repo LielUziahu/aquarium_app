@@ -184,6 +184,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       '/aquariums/:id/history',
       '/aquariums/:id',
       '/daily',
+      '/duty',
       '/compliance',
       '/admin',
     ];
@@ -372,6 +373,20 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       'utf8'
     );
     expect(adminAquariumsSource).toContain('תפריט האכלה (מזון וכמות)');
+    expect(adminAquariumsSource).toContain('דורש האכלה בחגים');
+
+    // Duty role (תורן — weekend & holiday feeding) across UI & Admin
+    const dutySource = readFileSync(
+      resolve(SRC_DIR, 'pages/DutyTrackingPage.tsx'),
+      'utf8'
+    );
+    expect(dutySource).toContain('תורנות סופ״ש וחגים');
+    expect(dutySource).toContain('מה האקווריום אוכל');
+    expect(dutySource).toContain('isWeekendOrHolidayAquarium');
+    expect(layoutSource).toContain('תורנות סופ״ש וחגים');
+    expect(formSource).toContain('דורש האכלה גם בחגים');
+    expect(adminUsersSource).toContain('תורנים מאושרים מראש');
+    expect(adminUsersSource).toContain('תורן');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {

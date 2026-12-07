@@ -26,17 +26,38 @@ export function normalizeEmailList(emails: string[] | undefined | null): string[
   );
 }
 
+/** Israel weekend days: Friday (5) and Saturday (6) */
+export const WEEKEND_DAYS = [5, 6] as const;
+
+export function isWeekendOrHolidayAquarium(
+  aquarium: Pick<Aquarium, 'schedule_days' | 'needs_holiday_care'>
+): boolean {
+  return Boolean(
+    aquarium.needs_holiday_care ||
+      (Array.isArray(aquarium.schedule_days) &&
+        (aquarium.schedule_days.includes(5) ||
+          aquarium.schedule_days.includes(6)))
+  );
+}
+
 export function isBootstrapAdminEmail(email: string): boolean {
   const normalized = normalizeEmail(email);
   return normalized.length > 0 && BOOTSTRAP_ADMIN_EMAILS.includes(normalized);
 }
+
+export type PreapprovedRoleSettings = Pick<
+  SystemSettings,
+  'preapproved_admins' | 'preapproved_teachers'
+> & {
+  preapproved_duty?: string[];
+};
 
 /**
  * Resolves the initial role assigned to a user upon first sign-in.
  */
 export function resolveInitialUserRole(
   email: string,
-  settings?: Pick<SystemSettings, 'preapproved_admins' | 'preapproved_teachers'> | null
+  settings?: PreapprovedRoleSettings | null
 ): UserRole {
   const normalized = normalizeEmail(email);
   if (!normalized) return 'student';
@@ -59,6 +80,13 @@ export function resolveInitialUserRole(
     return 'teacher';
   }
 
+  const duty = normalizeEmailList(
+    settings?.preapproved_duty ?? DEFAULT_SYSTEM_SETTINGS.preapproved_duty
+  );
+  if (duty.includes(normalized)) {
+    return 'duty';
+  }
+
   return 'student';
 }
 
@@ -69,7 +97,7 @@ export function resolveInitialUserRole(
 export function resolveEffectiveUpgradeRole(
   currentRole: UserRole,
   email: string,
-  settings?: Pick<SystemSettings, 'preapproved_admins' | 'preapproved_teachers'> | null
+  settings?: PreapprovedRoleSettings | null
 ): UserRole {
   const normalized = normalizeEmail(email);
   if (!normalized) return currentRole;
@@ -81,12 +109,21 @@ export function resolveEffectiveUpgradeRole(
     return 'admin';
   }
 
-  if (currentRole === 'student') {
+  if (currentRole === 'student' || currentRole === 'duty') {
     const teachers = normalizeEmailList(
       settings?.preapproved_teachers ?? DEFAULT_SYSTEM_SETTINGS.preapproved_teachers
     );
     if (teachers.includes(normalized)) {
       return 'teacher';
+    }
+  }
+
+  if (currentRole === 'student') {
+    const duty = normalizeEmailList(
+      settings?.preapproved_duty ?? DEFAULT_SYSTEM_SETTINGS.preapproved_duty
+    );
+    if (duty.includes(normalized)) {
+      return 'duty';
     }
   }
 
@@ -122,6 +159,7 @@ export function canViewAquarium(
 ): boolean {
   if (!isActiveUser(user)) return false;
   if (user.role === 'admin' || user.role === 'teacher') return true;
+  if (user.role === 'duty' && isWeekendOrHolidayAquarium(aquarium)) return true;
   if (settings.students_view_all_aquariums) return true;
   return isAquariumMember(aquarium, user.uid);
 }
@@ -213,6 +251,7 @@ export function canLogCare(
   if (!isActiveUser(user)) return false;
   if (aquarium.status !== 'active') return false;
   if (user.role === 'admin' || user.role === 'teacher') return true;
+  if (user.role === 'duty' && isWeekendOrHolidayAquarium(aquarium)) return true;
   return isAquariumMember(aquarium, user.uid);
 }
 
@@ -223,7 +262,15 @@ export function canReportIssue(
   if (!isActiveUser(user)) return false;
   if (aquarium.status !== 'active') return false;
   if (user.role === 'admin' || user.role === 'teacher') return true;
+  if (user.role === 'duty' && isWeekendOrHolidayAquarium(aquarium)) return true;
   return isAquariumMember(aquarium, user.uid);
+}
+
+export function canAccessDutyView(user: User | null | undefined): boolean {
+  return (
+    isActiveUser(user) &&
+    (user.role === 'duty' || user.role === 'teacher' || user.role === 'admin')
+  );
 }
 
 export function canManageIssues(user: User | null | undefined): boolean {

@@ -31,6 +31,7 @@ import { AquariumHistoryPage } from './pages/AquariumHistoryPage';
 import { PrintableQrPage } from './pages/PrintableQrPage';
 import { DailyTrackingPage } from './pages/DailyTrackingPage';
 import { ComplianceReportPage } from './pages/ComplianceReportPage';
+import { DutyTrackingPage } from './pages/DutyTrackingPage';
 import AdminPortalPage from './pages/admin/AdminPortalPage';
 
 function RedirectToLoginWithReturn() {
@@ -327,8 +328,27 @@ function TeacherAdminRoute({ children }: { children: React.ReactNode }) {
   );
 }
 
+function DutyRoute({ children }: { children: React.ReactNode }) {
+  const { canAccessDuty } = useAuth();
+
+  return (
+    <ProtectedRoute>
+      {canAccessDuty ? (
+        children
+      ) : (
+        <AccessDeniedView
+          title="גישה לתורנים, מורים ומנהלים בלבד"
+          message="מסך תורנות סופ״ש וחגים מיועד לתורנים, מורים ומנהלי מערכת בלבד."
+          fallbackPath="/aquariums"
+          fallbackLabel="מעבר לרשימת האקווריומים"
+        />
+      )}
+    </ProtectedRoute>
+  );
+}
+
 function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
-  const { isAdmin, isTeacherOrAdmin } = useAuth();
+  const { isAdmin, isTeacherOrAdmin, isDuty } = useAuth();
 
   return (
     <ProtectedRoute>
@@ -338,9 +358,15 @@ function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
         <AccessDeniedView
           title="אין הרשאת גישה ללוח המנהל"
           message="אזור הניהול מיועד למנהלי מערכת מורשים בלבד."
-          fallbackPath={isTeacherOrAdmin ? '/daily' : '/aquariums'}
+          fallbackPath={
+            isTeacherOrAdmin ? '/daily' : isDuty ? '/duty' : '/aquariums'
+          }
           fallbackLabel={
-            isTeacherOrAdmin ? 'חזרה למעקב היומי' : 'חזרה לרשימת האקווריומים'
+            isTeacherOrAdmin
+              ? 'חזרה למעקב היומי'
+              : isDuty
+                ? 'חזרה לתורנות סופ״ש וחגים'
+                : 'חזרה לרשימת האקווריומים'
           }
         />
       )}
@@ -349,8 +375,13 @@ function AdminOnlyRoute({ children }: { children: React.ReactNode }) {
 }
 
 function HomeRedirect() {
-  const { isTeacherOrAdmin } = useAuth();
-  return <Navigate to={isTeacherOrAdmin ? '/daily' : '/aquariums'} replace />;
+  const { isTeacherOrAdmin, isDuty } = useAuth();
+  return (
+    <Navigate
+      to={isTeacherOrAdmin ? '/daily' : isDuty ? '/duty' : '/aquariums'}
+      replace
+    />
+  );
 }
 
 export function App() {
@@ -439,6 +470,15 @@ export function App() {
                 <TeacherAdminRoute>
                   <ComplianceReportPage />
                 </TeacherAdminRoute>
+              }
+            />
+
+            <Route
+              path="/duty"
+              element={
+                <DutyRoute>
+                  <DutyTrackingPage />
+                </DutyRoute>
               }
             />
 

@@ -51,6 +51,9 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(rulesText).toContain('isBootstrapAdmin()');
     expect(rulesText).toContain('preapproved_admins');
     expect(rulesText).toContain('preapproved_teachers');
+    expect(rulesText).toContain('preapproved_duty');
+    expect(rulesText).toContain('isDuty()');
+    expect(rulesText).toContain('isWeekendOrHolidayAquariumData(data)');
 
     const denyBlock = extractBlock(rulesText, 'match /{document=**}');
     expect(denyBlock).toMatch(/allow read, write:\s*if\s*false;/);
@@ -88,7 +91,9 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(usersBlock).toContain("affectedKeys().hasOnly(['role'])");
     expect(usersBlock).toContain('isBootstrapAdmin() || isPreapprovedAdmin()');
+    expect(usersBlock).toContain("resource.data.role in ['student', 'duty']");
     expect(usersBlock).toContain('isPreapprovedTeacher()');
+    expect(usersBlock).toContain('isPreapprovedDuty()');
     expect(usersBlock).toMatch(/allow delete:\s*if\s*false;/);
   });
 
@@ -101,6 +106,11 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("'location'");
     expect(validAqFn).toContain("(!('location' in data) || isBoundedString(data.location, 100))");
     expect(aqBlock).toContain("'location'");
+
+    // Optional needs_holiday_care boolean field for duty role visibility
+    expect(validAqFn).toContain("'needs_holiday_care'");
+    expect(validAqFn).toContain("(!('needs_holiday_care' in data) || data.needs_holiday_care is bool)");
+    expect(aqBlock).toContain('isDuty()');
 
     // Optional feeding_plan validated (<= 15 items, food <= 120, amount <= 80) and immutable for Lead Student & Group Members
     const validFeedingPlanFn = extractBlock(rulesText, 'function isValidFeedingPlan(arr)');
@@ -178,6 +188,7 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(activeAuthFn).toContain("status == 'active'");
     expect(activeAuthFn).toContain('isAdminOrTeacher()');
     expect(activeAuthFn).toContain('isAquariumMemberData(');
+    expect(activeAuthFn).toContain('isDuty() && isWeekendOrHolidayAquariumData(');
 
     // Only Admin can edit (stamping updated_by_admin_id + updated_at) or delete care logs
     expect(careBlock).toMatch(/allow update:\s*if\s*isAdmin\(\)/);
@@ -229,7 +240,11 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(settingsBlock).toContain('isValidSystemSettings(request.resource.data)');
     expect(settingsBlock).toMatch(/allow delete:\s*if\s*false;/);
     expect(validSettingsFn).toContain('isValidPreapprovedAdmins(data.preapproved_admins)');
-    expect(validSettingsFn).toContain('isValidPreapprovedTeachers(data.preapproved_teachers)');
+    expect(validSettingsFn).toContain('isValidPreapprovedNonAdminList(data.preapproved_teachers)');
+    expect(validSettingsFn).toContain("'preapproved_duty'");
+    expect(validSettingsFn).toContain(
+      "(!('preapproved_duty' in data) || isValidPreapprovedNonAdminList(data.preapproved_duty))"
+    );
     expect(validSettingsFn).toContain("'locations'");
     expect(validSettingsFn).toContain("(!('locations' in data) || isValidPresetList20(data.locations, 0, 100))");
   });

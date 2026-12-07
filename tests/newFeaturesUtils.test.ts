@@ -25,7 +25,22 @@ import {
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
 } from '../src/services/aquariumsService';
-import { canEditFeedingPlan } from '../src/services/permissions';
+import {
+  WEEKEND_DAYS,
+  canAccessAdminPortal,
+  canAccessDailyTracking,
+  canAccessDutyView,
+  canCloseAquarium,
+  canEditAquarium,
+  canEditFeedingPlan,
+  canLogCare,
+  canManageIssues,
+  canReportIssue,
+  canViewAquarium,
+  isWeekendOrHolidayAquarium,
+  resolveEffectiveUpgradeRole,
+  resolveInitialUserRole,
+} from '../src/services/permissions';
 
 describe('Feature #1: qrParse (extractAquariumIdFromQr)', () => {
   it('extracts aquarium IDs from GitHub Pages hash URLs, subpaths, paths, and raw IDs', () => {
@@ -415,5 +430,134 @@ describe('Aquarium Feeding Plan (normalizeFeedingPlan & canEditFeedingPlan)', ()
     expect(canEditFeedingPlan(leadStudent, activeTank)).toBe(false);
     expect(canEditFeedingPlan(groupMember, activeTank)).toBe(false);
     expect(canEditFeedingPlan(null, activeTank)).toBe(false);
+  });
+});
+
+describe('Duty Role (תורן) — weekend/holiday detection, RBAC, and preapproved_duty', () => {
+  const dutyUser: User = {
+    uid: 'duty-1',
+    display_name: 'תומר התורן',
+    email: 'duty@mevootyam.org.il',
+    role: 'duty',
+    is_active: true,
+    created_at: null,
+  };
+  const studentUser: User = {
+    uid: 'stu-1',
+    display_name: 'דנה כהן',
+    email: 'dana@student.il',
+    role: 'student',
+    is_active: true,
+    created_at: null,
+  };
+  const teacherUser: User = {
+    uid: 'tch-1',
+    display_name: 'נועה מורה',
+    email: 'teacher@mevootyam.org.il',
+    role: 'teacher',
+    is_active: true,
+    created_at: null,
+  };
+  const adminUser: User = {
+    uid: 'adm-1',
+    display_name: 'מנהל',
+    email: 'mevohaki@gmail.com',
+    role: 'admin',
+    is_active: true,
+    created_at: null,
+  };
+
+  const baseTank: Aquarium = {
+    id: 'aq-base',
+    code_or_name: 'אקווריום בסיס',
+    description: '',
+    purpose: 'ניסוי',
+    contents: '',
+    lead_student_id: 'stu-1',
+    member_ids: ['stu-1'],
+    schedule_days: [0, 2, 4], // Sun/Tue/Thu only
+    action_type: 'האכלה',
+    status: 'active',
+    created_at: null,
+    closed_at: null,
+    needs_holiday_care: false,
+  };
+
+  it('detects weekend (Friday=5 / Saturday=6) and holiday aquariums accurately', () => {
+    expect(WEEKEND_DAYS).toEqual([5, 6]);
+    expect(isWeekendOrHolidayAquarium({ schedule_days: [0, 1, 2, 3, 4], needs_holiday_care: false })).toBe(false);
+    expect(isWeekendOrHolidayAquarium({ schedule_days: [0, 5], needs_holiday_care: false })).toBe(true);
+    expect(isWeekendOrHolidayAquarium({ schedule_days: [6], needs_holiday_care: false })).toBe(true);
+    expect(isWeekendOrHolidayAquarium({ schedule_days: [0, 2], needs_holiday_care: true })).toBe(true);
+    expect(isWeekendOrHolidayAquarium({ schedule_days: [], needs_holiday_care: true })).toBe(true);
+  });
+
+  it('grants duty users view/care/issue access ONLY on weekend/holiday or assigned tanks and blocks edit/close/admin powers', () => {
+    const restrictedSettings = {
+      ...DEFAULT_SYSTEM_SETTINGS,
+      students_view_all_aquariums: false,
+      group_members_can_edit_aquarium: true,
+    };
+
+    const weekdayOnlyTank: Aquarium = { ...baseTank, id: 'aq-wkday', schedule_days: [0, 2, 4], needs_holiday_care: false };
+    const fridayTank: Aquarium = { ...baseTank, id: 'aq-fri', schedule_days: [1, 5], needs_holiday_care: false };
+    const holidayTank: Aquarium = { ...baseTank, id: 'aq-hol', schedule_days: [0, 2], needs_holiday_care: true };
+    const closedHolidayTank: Aquarium = { ...holidayTank, id: 'aq-closed', status: 'closed' };
+    const dutyAssignedWeekdayTank: Aquarium = {
+      ...weekdayOnlyTank,
+      id: 'aq-assigned',
+      member_ids: ['stu-1', 'duty-1'],
+    };
+
+    // Duty view access
+    expect(canAccessDutyView(dutyUser)).toBe(true);
+    expect(canAccessDutyView(teacherUser)).toBe(true);
+    expect(canAccessDutyView(adminUser)).toBe(true);
+    expect(canAccessDutyView(studentUser)).toBe(false);
+
+    // Weekday-only unassigned tank -> duty blocked
+    expect(canViewAquarium(dutyUser, weekdayOnlyTank, restrictedSettings)).toBe(false);
+    expect(canLogCare(dutyUser, weekdayOnlyTank)).toBe(false);
+    expect(canReportIssue(dutyUser, weekdayOnlyTank)).toBe(false);
+
+    // Friday/Saturday or Holiday active tanks -> duty can view, log care, report issues
+    for (const tank of [fridayTank, holidayTank, dutyAssignedWeekdayTank]) {
+      expect(canViewAquarium(dutyUser, tank, restrictedSettings)).toBe(true);
+      expect(canLogCare(dutyUser, tank)).toBe(true);
+      expect(canReportIssue(dutyUser, tank)).toBe(true);
+    }
+
+    // Closed holiday tank -> duty cannot log care or report issues
+    expect(canLogCare(dutyUser, closedHolidayTank)).toBe(false);
+    expect(canReportIssue(dutyUser, closedHolidayTank)).toBe(false);
+
+    // Elevated teacher/admin powers strictly blocked for duty on weekend/holiday tanks
+    expect(canEditAquarium(dutyUser, holidayTank, restrictedSettings)).toBe(false);
+    expect(canEditFeedingPlan(dutyUser, holidayTank)).toBe(false);
+    expect(canCloseAquarium(dutyUser, holidayTank)).toBe(false);
+    expect(canManageIssues(dutyUser)).toBe(false);
+    expect(canAccessDailyTracking(dutyUser)).toBe(false);
+    expect(canAccessAdminPortal(dutyUser)).toBe(false);
+  });
+
+  it('resolves initial and upgraded roles for preapproved_duty without overriding admins or teachers', () => {
+    const settings = {
+      preapproved_admins: ['mevohaki@gmail.com', 'admin2@school.il'],
+      preapproved_teachers: ['teacher@school.il'],
+      preapproved_duty: ['duty@school.il', 'teacher@school.il'],
+    };
+
+    expect(resolveInitialUserRole('duty@school.il', settings)).toBe('duty');
+    expect(resolveInitialUserRole('DUTY@SCHOOL.IL', settings)).toBe('duty');
+    expect(resolveInitialUserRole('teacher@school.il', settings)).toBe('teacher');
+    expect(resolveInitialUserRole('admin2@school.il', settings)).toBe('admin');
+    expect(resolveInitialUserRole('student@school.il', settings)).toBe('student');
+
+    // Upgrades: student -> duty, duty -> teacher, duty -> admin, teacher never demoted to duty
+    expect(resolveEffectiveUpgradeRole('student', 'duty@school.il', settings)).toBe('duty');
+    expect(resolveEffectiveUpgradeRole('duty', 'teacher@school.il', settings)).toBe('teacher');
+    expect(resolveEffectiveUpgradeRole('duty', 'admin2@school.il', settings)).toBe('admin');
+    expect(resolveEffectiveUpgradeRole('teacher', 'duty@school.il', settings)).toBe('teacher');
+    expect(resolveEffectiveUpgradeRole('admin', 'duty@school.il', settings)).toBe('admin');
   });
 });

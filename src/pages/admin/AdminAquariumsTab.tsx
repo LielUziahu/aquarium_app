@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
+  CalendarClock,
   CheckSquare,
   Edit3,
   Fish,
@@ -67,6 +68,7 @@ interface EditFormState {
   lead_student_id: string;
   member_ids: string[];
   schedule_days: number[];
+  needs_holiday_care: boolean;
   feeding_plan: FeedingPlanItem[];
 }
 
@@ -222,6 +224,7 @@ export function AdminAquariumsTab({
       lead_student_id: aq.lead_student_id,
       member_ids: [...aq.member_ids],
       schedule_days: [...aq.schedule_days],
+      needs_holiday_care: Boolean(aq.needs_holiday_care),
       feeding_plan: (aq.feeding_plan ?? []).map((item) => ({
         food: item.food,
         amount: item.amount,
@@ -329,6 +332,7 @@ export function AdminAquariumsTab({
             new Set([editForm.lead_student_id, ...editForm.member_ids])
           ),
           schedule_days: editForm.schedule_days,
+          needs_holiday_care: editForm.needs_holiday_care,
           feeding_plan: normalizedFeedingPlan,
         },
         currentAdmin,
@@ -617,6 +621,12 @@ export function AdminAquariumsTab({
                             <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
                               <MapPin className="h-3 w-3 text-teal-700" aria-hidden="true" />
                               {aq.location}
+                            </span>
+                          )}
+                          {aq.needs_holiday_care && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                              <CalendarClock className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                              חגים
                             </span>
                           )}
                         </div>
@@ -1036,6 +1046,29 @@ export function AdminAquariumsTab({
                   );
                 })}
               </div>
+
+              <label className="mt-3 flex cursor-pointer items-start gap-2.5 rounded-xl border border-amber-200/90 bg-amber-50/50 p-3 text-xs">
+                <input
+                  type="checkbox"
+                  checked={editForm.needs_holiday_care}
+                  onChange={(e) =>
+                    setEditForm({
+                      ...editForm,
+                      needs_holiday_care: e.target.checked,
+                    })
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-amber-300 text-amber-700 focus:ring-amber-500"
+                />
+                <span>
+                  <strong className="block font-bold text-amber-950">
+                    דורש האכלה בחגים (תורן)
+                  </strong>
+                  <span className="mt-0.5 block text-amber-900/80">
+                    אקווריומים המתוכננים לשישי/שבת או מסומנים כאן מוצגים אוטומטית למשתמשים
+                    בתפקיד תורן סופ״ש וחגים.
+                  </span>
+                </span>
+              </label>
             </div>
 
             {/* Group Members Checklist */}

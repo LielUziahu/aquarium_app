@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   ArrowLeft,
   BarChart3,
+  CalendarClock,
   CheckCircle2,
   Clock,
   Fish,
@@ -80,6 +81,7 @@ export function AdminOverviewTab({
     const activeUsers = users.filter((u) => u.is_active);
     const activeAdmins = activeUsers.filter((u) => u.role === 'admin').length;
     const activeTeachers = activeUsers.filter((u) => u.role === 'teacher').length;
+    const activeDuty = activeUsers.filter((u) => u.role === 'duty').length;
     const activeStudents = activeUsers.filter((u) => u.role === 'student').length;
     const inactiveUsersCount = users.length - activeUsers.length;
 
@@ -100,6 +102,7 @@ export function AdminOverviewTab({
       activeUsersCount: activeUsers.length,
       activeAdmins,
       activeTeachers,
+      activeDuty,
       activeStudents,
       inactiveUsersCount,
       recentCareLogs,
@@ -117,6 +120,14 @@ export function AdminOverviewTab({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/duty"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 shadow-sm transition hover:bg-amber-50"
+          >
+            <CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />
+            תצוגת תורן סופ״ש וחגים
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
           <Link
             to="/compliance"
             className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-white px-3 py-1.5 text-xs font-bold text-indigo-800 shadow-sm transition hover:bg-indigo-50"
@@ -276,6 +287,9 @@ export function AdminOverviewTab({
               </span>
               <span className="rounded-lg bg-teal-50 px-2 py-0.5 text-teal-800">
                 מורים: {stats.activeTeachers}
+              </span>
+              <span className="rounded-lg bg-amber-50 px-2 py-0.5 text-amber-900">
+                תורנים: {stats.activeDuty}
               </span>
               <span className="rounded-lg bg-sky-50 px-2 py-0.5 text-sky-800">
                 תלמידים: {stats.activeStudents}
