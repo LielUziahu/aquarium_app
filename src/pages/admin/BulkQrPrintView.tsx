@@ -2,6 +2,7 @@ import { ArrowRight, Printer, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Aquarium, User } from '../../types/models';
 import { formatScheduleDaysHebrew } from '../../utils/israelTime';
+import logoWhite from '../../assets/logo_white.jpg';
 import { buildAquariumQrUrl } from './adminTypes';
 
 const QR_LABEL_INSTRUCTION_HE =
@@ -82,7 +83,7 @@ export function BulkQrPrintView({
                 הדפסת תוויות QR מרוכזת ({aquariums.length})
               </h1>
               <p className="text-xs text-slate-500">
-                גודל כל תווית: 10×5 ס״מ • עד 10 תוויות בדף A4 לחיסכון בנייר (
+                גודל כל תווית: 5×10 ס״מ • עד 10 תוויות בדף A4 לרוחב לחיסכון בנייר (
                 {pageCount === 1 ? 'דף A4 אחד' : `${pageCount} דפי A4`})
               </p>
             </div>
@@ -99,7 +100,7 @@ export function BulkQrPrintView({
         </div>
       </div>
 
-      {/* Exact 2×5 A4 Printable Grid of 10cm × 5cm Horizontal RTL Labels */}
+      {/* Exact 5×2 A4 Landscape Printable Grid of 5cm × 10cm Portrait RTL Labels */}
       <div className="mx-auto overflow-x-auto px-4 py-6 print:overflow-visible print:p-0">
         <div className="qr-bulk-grid-a4">
           {aquariums.map((aq) => {
@@ -115,54 +116,58 @@ export function BulkQrPrintView({
               <article
                 key={aq.id}
                 dir="rtl"
-                className="qr-label-10x5 shadow-sm print:shadow-none"
+                className="qr-label-5x10 shadow-sm print:shadow-none"
               >
-                {/* Right side: Name, Students, Teachers, Feeding Days & Scan Instruction */}
-                <div className="flex h-full min-w-0 flex-1 flex-col justify-between text-right">
-                  <div className="space-y-1">
-                    <h2 className="truncate text-[15px] font-extrabold leading-tight text-slate-950">
-                      {aq.code_or_name}
-                    </h2>
+                {/* 1. Aquarium Name */}
+                <h2 className="line-clamp-2 text-center text-[15px] font-extrabold leading-tight text-slate-950">
+                  {aq.code_or_name}
+                </h2>
 
-                    <div className="space-y-0.5 text-[11px] leading-snug text-slate-900">
-                      <p className="line-clamp-2">
-                        <span className="font-bold">תלמידים: </span>
-                        <span>
-                          {allStudentNames.length > 0
-                            ? allStudentNames.join(', ')
-                            : 'לא שויכו'}
-                        </span>
-                      </p>
-
-                      {teacherNames.length > 0 && (
-                        <p className="line-clamp-1">
-                          <span className="font-bold">מורים: </span>
-                          <span>{teacherNames.join(', ')}</span>
-                        </p>
-                      )}
-
-                      <p className="line-clamp-1">
-                        <span className="font-bold">ימי האכלה: </span>
-                        <span>{feedingDaysText}</span>
-                      </p>
-                    </div>
-                  </div>
-
-                  <p className="border-t border-slate-300 pt-1 text-[10px] font-bold leading-tight text-slate-800">
-                    {QR_LABEL_INSTRUCTION_HE}
-                  </p>
-                </div>
-
-                {/* Left side: Crisp QR Code */}
+                {/* 2. Centered QR Code with Embedded Mevo'ot Yam Logo */}
                 <div className="flex shrink-0 items-center justify-center bg-white">
                   <QRCodeSVG
                     value={qrUrl}
-                    size={132}
-                    level="M"
+                    size={146}
+                    level="H"
                     includeMargin={false}
                     bgColor="#ffffff"
                     fgColor="#0f172a"
+                    imageSettings={{
+                      src: logoWhite,
+                      height: 30,
+                      width: 30,
+                      excavate: true,
+                    }}
                   />
+                </div>
+
+                {/* 3. Exact Scan Instruction */}
+                <p className="text-center text-[10px] font-bold leading-tight text-slate-800">
+                  {QR_LABEL_INSTRUCTION_HE}
+                </p>
+
+                {/* 4-6. Students, Teachers, Feeding Days */}
+                <div className="space-y-0.5 border-t border-slate-300 pt-1.5 text-right text-[10.5px] leading-snug text-slate-900">
+                  <p className="line-clamp-2">
+                    <span className="font-bold">תלמידים: </span>
+                    <span>
+                      {allStudentNames.length > 0
+                        ? allStudentNames.join(', ')
+                        : 'לא שויכו'}
+                    </span>
+                  </p>
+
+                  {teacherNames.length > 0 && (
+                    <p className="line-clamp-1">
+                      <span className="font-bold">מורים: </span>
+                      <span>{teacherNames.join(', ')}</span>
+                    </p>
+                  )}
+
+                  <p className="line-clamp-2">
+                    <span className="font-bold">ימי האכלה: </span>
+                    <span>{feedingDaysText}</span>
+                  </p>
                 </div>
               </article>
             );

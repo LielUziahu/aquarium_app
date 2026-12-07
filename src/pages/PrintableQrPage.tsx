@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Printer,
 } from 'lucide-react';
+import logoWhite from '../assets/logo_white.jpg';
 import { subscribeAquarium, subscribeUsers } from '../services';
 import type { Aquarium, User } from '../types/models';
 import { formatScheduleDaysHebrew } from '../utils/israelTime';
@@ -225,61 +226,67 @@ export function PrintableQrPage() {
 
       {/* Screen-only size guide */}
       <p className="no-print text-center text-xs font-medium text-slate-500">
-        גודל תווית להדפסה: 10×5 ס״מ • מותאם להדפסה על דף A4 (עד 10 תוויות בדף בהדפסה מרוכזת)
+        גודל תווית להדפסה: 5×10 ס״מ • מותאם להדפסה על דף A4 לרוחב (עד 10 תוויות בדף בהדפסה מרוכזת)
       </p>
 
-      {/* Print-Ready Exact 10cm × 5cm Horizontal RTL Label */}
+      {/* Print-Ready Exact 5cm × 10cm Portrait RTL Label */}
       <div className="flex justify-center overflow-x-auto py-1 print:block print:overflow-visible print:py-0">
         <article
           dir="rtl"
-          className="qr-label-10x5 shrink-0 shadow-md print:shadow-none"
+          className="qr-label-5x10 shrink-0 shadow-md print:shadow-none"
         >
-          {/* Right side: Name, Students, Teachers, Feeding Days & Scan Instruction */}
-          <div className="flex h-full min-w-0 flex-1 flex-col justify-between text-right">
-            <div className="space-y-1">
-              <h1 className="truncate text-[15px] font-extrabold leading-tight text-slate-950">
-                {aquarium.code_or_name}
-              </h1>
+          {/* 1. Aquarium Name */}
+          <h1 className="line-clamp-2 text-center text-[14px] font-extrabold leading-tight text-slate-950">
+            {aquarium.code_or_name}
+          </h1>
 
-              <div className="space-y-0.5 text-[11px] leading-snug text-slate-900">
-                <p className="line-clamp-2">
-                  <span className="font-bold">תלמידים: </span>
-                  <span>
-                    {allStudentNames.length > 0
-                      ? allStudentNames.join(', ')
-                      : 'לא שויכו'}
-                  </span>
-                </p>
-
-                {supervisingTeacherNames.length > 0 && (
-                  <p className="line-clamp-1">
-                    <span className="font-bold">מורים: </span>
-                    <span>{supervisingTeacherNames.join(', ')}</span>
-                  </p>
-                )}
-
-                <p className="line-clamp-1">
-                  <span className="font-bold">ימי האכלה: </span>
-                  <span>{feedingDaysText}</span>
-                </p>
-              </div>
+          {/* 2. Centered QR Code with embedded Mevo'ot Yam logo */}
+          <div className="flex flex-col items-center justify-center gap-1.5">
+            <div className="flex items-center justify-center bg-white">
+              <QRCodeSVG
+                value={qrUrl}
+                size={146}
+                level="H"
+                includeMargin={false}
+                bgColor="#ffffff"
+                fgColor="#0f172a"
+                imageSettings={{
+                  src: logoWhite,
+                  height: 30,
+                  width: 30,
+                  excavate: true,
+                }}
+              />
             </div>
 
-            <p className="border-t border-slate-300 pt-1 text-[10px] font-bold leading-tight text-slate-800">
+            {/* 3. Exact scan instruction */}
+            <p className="text-center text-[10px] font-bold leading-snug text-slate-800">
               {QR_LABEL_INSTRUCTION_HE}
             </p>
           </div>
 
-          {/* Left side: Crisp QR Code */}
-          <div className="flex shrink-0 items-center justify-center bg-white">
-            <QRCodeSVG
-              value={qrUrl}
-              size={132}
-              level="M"
-              includeMargin={false}
-              bgColor="#ffffff"
-              fgColor="#0f172a"
-            />
+          {/* 4-6. Students, Supervising Teachers & Feeding Days */}
+          <div className="space-y-1 border-t border-slate-300 pt-1.5 text-right text-[10.5px] leading-snug text-slate-900">
+            <p className="line-clamp-3">
+              <span className="font-bold">תלמידים: </span>
+              <span>
+                {allStudentNames.length > 0
+                  ? allStudentNames.join(', ')
+                  : 'לא שויכו'}
+              </span>
+            </p>
+
+            {supervisingTeacherNames.length > 0 && (
+              <p className="line-clamp-2">
+                <span className="font-bold">מורים: </span>
+                <span>{supervisingTeacherNames.join(', ')}</span>
+              </p>
+            )}
+
+            <p className="line-clamp-2">
+              <span className="font-bold">ימי האכלה: </span>
+              <span>{feedingDaysText}</span>
+            </p>
           </div>
         </article>
       </div>

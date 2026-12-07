@@ -164,16 +164,16 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(viteConfig).toMatch(/base:\s*['"]\.\/['"]/);
   });
 
-  it('configures src/index.css with RTL direction, @media print rules, and exact 10cm × 5cm A4 QR label classes', () => {
+  it('configures src/index.css with RTL direction, @media print rules, and exact 5cm × 10cm A4 landscape QR label classes', () => {
     const css = readFileSync(resolve(SRC_DIR, 'index.css'), 'utf8');
     expect(css).toMatch(/direction:\s*rtl/);
     expect(css).toContain('@media print');
-    expect(css).toContain('size: A4 portrait');
-    expect(css).toContain('.qr-label-10x5');
-    expect(css).toContain('width: 10cm');
-    expect(css).toContain('height: 5cm');
+    expect(css).toContain('size: A4 landscape');
+    expect(css).toContain('.qr-label-5x10');
+    expect(css).toContain('width: 5cm');
+    expect(css).toContain('height: 10cm');
     expect(css).toContain('.qr-bulk-grid-a4');
-    expect(css).toContain('repeat(2, 10cm)');
+    expect(css).toContain('repeat(5, 5cm)');
   });
 
   it('uses HashRouter (never BrowserRouter) and defines all 8 required Spec §7 routes', () => {
@@ -491,19 +491,24 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(formSource).toContain(qrEmailNotice);
     expect(qrSource).toContain(qrEmailNotice);
 
-    // Exact 10cm × 5cm A4 printable QR labels (only 6 minimal elements) & Admin multi-select bulk print
+    // Exact 5cm × 10cm portrait A4 printable QR labels with embedded center logo (only 6 minimal elements) & Admin bulk print
     const scanInstructionHe = 'סרקו במצלמת הטלפון לתיעוד האכלה או דיווח על תקלה';
     for (const [label, src] of [
       ['src/pages/PrintableQrPage.tsx', qrSource],
       ['src/pages/admin/BulkQrPrintView.tsx', bulkQrSource],
     ] as const) {
-      expect(src, `${label} must use .qr-label-10x5`).toContain('qr-label-10x5');
+      expect(src, `${label} must use .qr-label-5x10`).toContain('qr-label-5x10');
+      expect(src, `${label} must import logo_white.jpg`).toContain('logo_white.jpg');
+      expect(src, `${label} must use QR error correction level="H"`).toContain('level="H"');
+      expect(src, `${label} must configure imageSettings`).toContain('imageSettings');
+      expect(src, `${label} must excavate center logo`).toContain('excavate: true');
       for (const field of ['תלמידים:', 'מורים:', 'ימי האכלה:', scanInstructionHe]) {
         expect(src, `${label} missing QR label detail "${field}"`).toContain(field);
       }
     }
     expect(bulkQrSource).toContain('qr-bulk-grid-a4');
-    expect(bulkQrSource).toContain('10×5 ס״מ');
+    expect(bulkQrSource).toContain('5×10 ס״מ');
+    expect(adminAquariumsSource).toContain('5×10 ס״מ');
     expect(adminAquariumsSource).toContain('בחר הכל פעילים');
     expect(adminAquariumsSource).toContain('נקה בחירה');
     expect(adminAquariumsSource).toContain('תוויות QR בדף אחד');
