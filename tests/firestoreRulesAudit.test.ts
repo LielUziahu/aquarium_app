@@ -140,9 +140,17 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'feeding_plan'/);
 
-    // Mandatory square photo on create, Admin-only daily_feedings_count (1..5), and server-only qr_email_sent_at
+    // Mandatory square photo on create (O(1) prefix slicing via isValidPhotoDataUrl — never RE2 .matches on large base64),
+    // Admin-only daily_feedings_count (1..5), and server-only qr_email_sent_at
+    const validPhotoFn = extractBlock(rulesText, 'function isValidPhotoDataUrl(val)');
+    expect(validPhotoFn).toContain('val.size() <= 280000');
+    expect(validPhotoFn).toContain("val[0:23] == 'data:image/jpeg;base64,'");
+    expect(validPhotoFn).toContain("val[0:22] == 'data:image/png;base64,'");
+    expect(validPhotoFn).toContain("val[0:23] == 'data:image/webp;base64,'");
+    expect(validPhotoFn).not.toContain('.matches(');
+
     expect(validAqFn).toContain("'photo_data_url'");
-    expect(validAqFn).toContain('data.photo_data_url.size() <= 280000');
+    expect(validAqFn).toContain('isValidPhotoDataUrl(data.photo_data_url)');
     expect(validAqFn).toContain("'daily_feedings_count'");
     expect(validAqFn).toContain('data.daily_feedings_count is int');
     expect(validAqFn).toContain('data.daily_feedings_count >= 1');
@@ -247,12 +255,10 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(stripComments(issuesBlock)).not.toContain('care_logs');
 
-    // Photo attachment validation & immutability on update + server-only email_notified_at
+    // Photo attachment validation (O(1) isValidPhotoDataUrl) & immutability on update + server-only email_notified_at
     expect(validIssueFn).toContain("'photo_data_url'");
-    expect(validIssueFn).toContain('data.photo_data_url.size() <= 280000');
-    expect(validIssueFn).toContain(
-      "data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')"
-    );
+    expect(validIssueFn).toContain('isValidPhotoDataUrl(data.photo_data_url)');
+    expect(validIssueFn).not.toContain('photo_data_url.matches(');
     expect(validIssueFn).toContain("'email_notified_at'");
     expect(validIssueFn).toContain('data.email_notified_at is timestamp');
     expect(issuesBlock).toContain("'photo_data_url'");

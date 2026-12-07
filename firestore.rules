@@ -153,6 +153,19 @@ service cloud.firestore {
       return val == null || (val is string && val.size() <= maxLen);
     }
 
+    function isValidPhotoDataUrl(val) {
+      return val == null
+        || (val is string
+          && val.size() > 23
+          && val.size() <= 280000
+          && (
+            val[0:23] == 'data:image/jpeg;base64,'
+            || val[0:22] == 'data:image/png;base64,'
+            || val[0:23] == 'data:image/webp;base64,'
+            || val[0:22] == 'data:image/jpg;base64,'
+          ));
+    }
+
     function isValidUid(val) {
       return val is string && val.trim().size() > 0 && val.size() <= 128;
     }
@@ -591,11 +604,7 @@ service cloud.firestore {
         )
         && (!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))
         && (!('needs_holiday_care' in data) || data.needs_holiday_care is bool)
-        && (!('photo_data_url' in data)
-          || data.photo_data_url == null
-          || (data.photo_data_url is string
-            && data.photo_data_url.size() <= 280000
-            && data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')))
+        && (!('photo_data_url' in data) || isValidPhotoDataUrl(data.photo_data_url))
         && (!('daily_feedings_count' in data)
           || (data.daily_feedings_count is int
             && data.daily_feedings_count >= 1
@@ -710,11 +719,7 @@ service cloud.firestore {
         && isValidUid(data.reported_by_user_id)
         && isNonEmptyString(data.reported_by_name, 120)
         && isNonEmptyString(data.description, 2000)
-        && (!('photo_data_url' in data)
-          || data.photo_data_url == null
-          || (data.photo_data_url is string
-            && data.photo_data_url.size() <= 280000
-            && data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')))
+        && (!('photo_data_url' in data) || isValidPhotoDataUrl(data.photo_data_url))
         && data.reported_at is timestamp
         && data.status in ['open', 'in_progress', 'resolved']
         && isNullableBoundedString(data.resolution_note, 2000)
