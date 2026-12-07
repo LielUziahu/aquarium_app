@@ -3,6 +3,7 @@ import {
   QR_IMAGE_CID,
   buildQrPrintFileName,
   collectActiveAdminEmails,
+  collectQrPrintRecipients,
   filterAquariumsPendingQrEmail,
   renderQrPrintEmail,
 } from '../scripts/qr-print-emails.mjs';
@@ -53,6 +54,40 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     expect(emails).toEqual(['mevohaki@gmail.com', 'rafaely@gmail.com']);
   });
 
+  it('collectQrPrintRecipients includes all active Admins PLUS assigned active supervising teachers only', () => {
+    const allUsers = [
+      { uid: 'a1', role: 'admin', is_active: true, email: 'Mevohaki@gmail.com' },
+      { uid: 'a2', role: 'admin', is_active: true, email: 'rafaely@gmail.com' },
+      { uid: 'a-off', role: 'admin', is_active: false, email: 'oldadmin@gmail.com' },
+      { uid: 't1', role: 'teacher', is_active: true, email: 'noa@mevootyam.org.il' },
+      { uid: 't2', role: 'teacher', is_active: true, email: 'unassigned@mevootyam.org.il' },
+      { uid: 't-off', role: 'teacher', is_active: false, email: 'inactive-tch@mevootyam.org.il' },
+      { uid: 'd1', role: 'duty', is_active: true, email: 'duty@mevootyam.org.il' },
+      { uid: 's1', role: 'student', is_active: true, email: 'stu@mevootyam.org.il' },
+    ];
+    const usersById = new Map(allUsers.map((u) => [u.uid, u]));
+
+    // With assigned teacher t1 (and inactive t-off + student s1 ignored)
+    const recipients = collectQrPrintRecipients(
+      { id: 'aq-1', teacher_ids: ['t1', 't-off', 's1'] },
+      usersById,
+      allUsers
+    );
+    expect(recipients).toEqual([
+      'mevohaki@gmail.com',
+      'noa@mevootyam.org.il',
+      'rafaely@gmail.com',
+    ]);
+
+    // With no assigned teachers -> still emails all active Admins (never unassigned teachers)
+    const adminsOnly = collectQrPrintRecipients(
+      { id: 'aq-2', teacher_ids: [] },
+      usersById,
+      allUsers
+    );
+    expect(adminsOnly).toEqual(['mevohaki@gmail.com', 'rafaely@gmail.com']);
+  });
+
   it('sanitizes aquarium names into clean QR-*.png filenames', () => {
     expect(buildQrPrintFileName('אקווריום 12 / אלמוגים', 'aq-12')).toBe(
       'QR-אקווריום-12-אלמוגים.png'
@@ -100,6 +135,8 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     expect(rendered.html).toContain('lang="he" dir="rtl"');
     expect(rendered.html).toContain('המגמה לחקלאות ימית • מבואות ים');
     expect(rendered.html).not.toContain('מגמת חקלאות ימית');
+    expect(rendered.html).toContain('תאריך פתיחה:');
+    expect(rendered.html).toContain('06/12/2026');
     expect(rendered.html).toContain('06/12/2026 11:15');
     expect(rendered.html).toContain('אקווריום &quot;שונית&quot; &lt;7&gt;');
     expect(rendered.html).toContain('דנה &lt;כהן&gt;');
@@ -128,6 +165,10 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     });
     expect(rendered.fileName).toMatch(/^QR-.*\.png$/);
 
+    expect(rendered.text).toContain('תאריך פתיחה: 06/12/2026 (06/12/2026 11:15)');
+    expect(rendered.text).toContain('חברי קבוצה: דנה <כהן>, יואב לוי');
+    expect(rendered.text).toContain('מורים מלווים: נועה מזרחי');
+    expect(rendered.text).toContain('ימי טיפול: ראשון, שלישי, חמישי (כולל תורנות חגים)');
     expect(rendered.text).toContain('https://lieluziahu.github.io/aquarium_app/#/aquariums/aq-coral-7/qr');
     expect(rendered.text).toContain('ארטמיה: 2 גרם');
   });

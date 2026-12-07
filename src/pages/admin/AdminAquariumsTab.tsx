@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
@@ -92,6 +92,7 @@ export function AdminAquariumsTab({
   onOpenBulkQr,
 }: AdminAquariumsTabProps) {
   const { showToast } = useToast();
+  const navigate = useNavigate();
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -342,8 +343,7 @@ export function AdminAquariumsTab({
     });
   };
 
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveEdit = async (redirectToQr: boolean) => {
     if (!editingAquarium || !editForm) return;
 
     if (!editForm.code_or_name.trim()) {
@@ -366,11 +366,12 @@ export function AdminAquariumsTab({
       return;
     }
 
+    const targetAquariumId = editingAquarium.id;
     setSavingEdit(true);
     try {
       const originalPhoto = editingAquarium.photo_data_url ?? null;
       await updateAquarium(
-        editingAquarium.id,
+        targetAquariumId,
         {
           code_or_name: editForm.code_or_name.trim(),
           location: editForm.location.trim(),
@@ -396,6 +397,9 @@ export function AdminAquariumsTab({
       showToast(`פרטי האקווריום "${editForm.code_or_name.trim()}" עודכנו בהצלחה`, 'success');
       setEditingAquarium(null);
       setEditForm(null);
+      if (redirectToQr) {
+        navigate(`/aquariums/${targetAquariumId}/qr`);
+      }
     } catch (err) {
       showToast(
         translateFirestoreError(err, 'שגיאה בעדכון פרטי האקווריום.'),
@@ -404,6 +408,11 @@ export function AdminAquariumsTab({
     } finally {
       setSavingEdit(false);
     }
+  };
+
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await saveEdit(false);
   };
 
   const handleExecuteConfirmAction = async () => {
@@ -829,10 +838,10 @@ export function AdminAquariumsTab({
                           <Link
                             to={`/aquariums/${aq.id}/qr`}
                             aria-label={`הדפסת קוד QR עבור ${aq.code_or_name}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-100"
+                            className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1.5 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
                           >
                             <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
-                            תווית
+                            הדפסת QR
                           </Link>
 
                           <Link
@@ -917,6 +926,15 @@ export function AdminAquariumsTab({
               className="btn-secondary py-2"
             >
               ביטול
+            </button>
+            <button
+              type="button"
+              disabled={savingEdit}
+              onClick={() => void saveEdit(true)}
+              className="btn-secondary border-teal-300 bg-teal-50 py-2 text-teal-900 hover:bg-teal-100"
+            >
+              <Printer className="h-4 w-4" aria-hidden="true" />
+              {savingEdit ? 'שומר...' : 'שמירה והדפסת QR'}
             </button>
             <button
               type="submit"

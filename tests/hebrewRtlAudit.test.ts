@@ -484,6 +484,18 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(layoutSource).toContain('אקווריום חדש');
     expect(formSource).toContain(qrEmailNotice);
     expect(qrSource).toContain(qrEmailNotice);
+
+    // Rich printable QR labels (students, supervising teachers, start date, schedule days) & Admin reprint CTA
+    for (const [label, src] of [
+      ['src/pages/PrintableQrPage.tsx', qrSource],
+      ['src/pages/admin/BulkQrPrintView.tsx', bulkQrSource],
+    ] as const) {
+      for (const field of ['תלמיד אחראי', 'חברי קבוצה', 'מורים מלווים', 'תאריך פתיחה', 'ימי טיפול']) {
+        expect(src, `${label} missing QR label detail "${field}"`).toContain(field);
+      }
+    }
+    expect(adminAquariumsSource).toContain('הדפסת QR');
+    expect(adminAquariumsSource).toContain('שמירה והדפסת QR');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {

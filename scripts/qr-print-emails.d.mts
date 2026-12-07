@@ -21,12 +21,22 @@ export interface RenderedQrPrintEmail {
 
 export function escapeHtml(value: unknown): string;
 export function formatIsraelDateTime(value: unknown): string;
+export function formatIsraelShortDate(value: unknown): string;
 export function formatScheduleDaysHe(days: unknown): string;
 export function filterAquariumsPendingQrEmail<T extends Record<string, unknown>>(
   aquariums?: T[]
 ): T[];
 export function collectActiveAdminEmails(
   users?: Array<Record<string, unknown>>
+): string[];
+export function collectQrPrintRecipients(
+  aquarium: Record<string, unknown> | null | undefined,
+  usersById:
+    | Map<string, Record<string, unknown>>
+    | Record<string, Record<string, unknown>>
+    | null
+    | undefined,
+  allUsers?: Array<Record<string, unknown>>
 ): string[];
 export function buildQrPrintFileName(
   codeOrName: unknown,

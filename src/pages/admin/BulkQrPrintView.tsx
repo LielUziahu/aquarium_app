@@ -2,7 +2,10 @@ import React, { useState } from 'react';
 import { ArrowRight, Printer, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Aquarium, User } from '../../types/models';
-import { formatScheduleDaysHebrew } from '../../utils/israelTime';
+import {
+  formatIsraelShortDate,
+  formatScheduleDaysHebrew,
+} from '../../utils/israelTime';
 import schoolLogo from '../../assets/logo_white.jpg';
 import { buildAquariumQrUrl } from './adminTypes';
 
@@ -104,6 +107,14 @@ export function BulkQrPrintView({
           {aquariums.map((aq) => {
             const qrUrl = buildAquariumQrUrl(aq.id);
             const leadName = usersById[aq.lead_student_id]?.display_name || 'לא משויך';
+            const groupMemberNames = (aq.member_ids ?? [])
+              .filter((uid) => uid && uid !== aq.lead_student_id)
+              .map((uid) => usersById[uid]?.display_name)
+              .filter((name): name is string => Boolean(name));
+            const teacherNames = (aq.teacher_ids ?? [])
+              .map((uid) => usersById[uid]?.display_name)
+              .filter((name): name is string => Boolean(name));
+            const createdDateText = formatIsraelShortDate(aq.created_at);
             const scheduleText = formatScheduleDaysHebrew(aq.schedule_days, true);
 
             return (
@@ -134,9 +145,11 @@ export function BulkQrPrintView({
                     <span className="rounded-md border border-slate-300 bg-slate-50 px-2 py-0.5">
                       ייעוד: {aq.purpose || 'כללי'}
                     </span>
-                    <span className="rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-teal-900">
-                      פעולה: {aq.action_type}
-                    </span>
+                    {aq.needs_holiday_care && (
+                      <span className="rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-amber-900">
+                        כולל חגים
+                      </span>
+                    )}
                   </div>
                 </div>
 
@@ -154,9 +167,28 @@ export function BulkQrPrintView({
                     <span className="font-bold text-slate-900">תלמיד אחראי:</span>{' '}
                     {leadName}
                   </p>
+                  {groupMemberNames.length > 0 && (
+                    <p>
+                      <span className="font-bold text-slate-900">חברי קבוצה:</span>{' '}
+                      {groupMemberNames.join(', ')}
+                    </p>
+                  )}
+                  {teacherNames.length > 0 && (
+                    <p>
+                      <span className="font-bold text-slate-900">מורים מלווים:</span>{' '}
+                      {teacherNames.join(', ')}
+                    </p>
+                  )}
+                  {createdDateText && (
+                    <p>
+                      <span className="font-bold text-slate-900">תאריך פתיחה:</span>{' '}
+                      {createdDateText}
+                    </p>
+                  )}
                   <p>
                     <span className="font-bold text-slate-900">ימי טיפול:</span>{' '}
                     {scheduleText}
+                    {aq.needs_holiday_care ? ' • כולל חגים' : ''}
                   </p>
                   <p className="pt-1 text-center text-[11px] font-semibold text-slate-600">
                     סרקו עם מצלמת הטלפון לתיעוד טיפול או דיווח תקלה

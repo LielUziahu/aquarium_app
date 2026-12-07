@@ -56,6 +56,26 @@ export function formatIsraelDateTime(value) {
   return `${day}/${month}/${year} ${hour}:${minute}`;
 }
 
+/**
+ * Formats a timestamp strictly in Israel Time (Asia/Jerusalem) as DD/MM/YYYY.
+ */
+export function formatIsraelShortDate(value) {
+  const date = toJsDate(value);
+  if (!date) return 'לא צוין';
+
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: ISRAEL_TZ,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(date);
+
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const year = parts.find((p) => p.type === 'year')?.value ?? '1970';
+  return `${day}/${month}/${year}`;
+}
+
 export function formatScheduleDaysHe(days) {
   if (!Array.isArray(days) || days.length === 0) return 'ללא ימים קבועים';
   const valid = Array.from(
@@ -102,6 +122,42 @@ export function collectActiveAdminEmails(users = []) {
     }
   }
   return Array.from(emails).sort();
+}
+
+/**
+ * Collects deduplicated recipient emails for a new aquarium's QR print email:
+ * ALL active System Admins (`role === 'admin'`) PLUS ALL active assigned
+ * supervising teachers listed in `aquarium.teacher_ids`.
+ */
+export function collectQrPrintRecipients(aquarium, usersById, allUsers = []) {
+  const recipients = new Set(collectActiveAdminEmails(allUsers));
+
+  const rawTeacherIds = Array.isArray(aquarium?.teacher_ids)
+    ? aquarium.teacher_ids
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter(Boolean)
+    : [];
+
+  const lookupUser = (uid) => {
+    if (usersById instanceof Map) return usersById.get(uid);
+    if (usersById && typeof usersById === 'object') return usersById[uid];
+    return allUsers.find((u) => u && u.uid === uid);
+  };
+
+  for (const uid of rawTeacherIds) {
+    const teacher = lookupUser(uid);
+    if (
+      teacher &&
+      teacher.is_active === true &&
+      (teacher.role === 'teacher' || teacher.role === 'admin') &&
+      typeof teacher.email === 'string' &&
+      teacher.email.trim()
+    ) {
+      recipients.add(teacher.email.trim().toLowerCase());
+    }
+  }
+
+  return Array.from(recipients).sort();
 }
 
 /**
@@ -206,6 +262,7 @@ export function renderQrPrintEmail({
     : [];
 
   const createdTimeHe = formatIsraelDateTime(aquarium?.created_at);
+  const startDateHe = formatIsraelShortDate(aquarium?.created_at);
   const tankUrl = `${baseUrl}#/aquariums/${encodeURIComponent(aquariumId)}`;
   const printPageUrl = `${tankUrl}/qr`;
   const fileName = buildQrPrintFileName(codeOrName, aquariumId);
@@ -309,6 +366,10 @@ export function renderQrPrintEmail({
             <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#334155;text-align:right;">${escapeHtml(teacherNames.length > 0 ? teacherNames.join(', ') : 'לא שויכו')}</td>
           </tr>
           <tr>
+            <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#64748b;font-weight:700;text-align:right;">תאריך פתיחה:</td>
+            <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#334155;text-align:right;">${escapeHtml(startDateHe)} (${escapeHtml(createdTimeHe)})</td>
+          </tr>
+          <tr>
             <td style="padding:10px 14px;color:#64748b;font-weight:700;text-align:right;">ימי טיפול:</td>
             <td style="padding:10px 14px;color:#334155;text-align:right;">${escapeHtml(scheduleLabel)}${dailyFeedings > 1 ? ` • ${dailyFeedings} האכלות ביום` : ''}</td>
           </tr>
@@ -328,7 +389,7 @@ export function renderQrPrintEmail({
       </div>
 
       <div style="padding:14px 24px;background:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#64748b;text-align:right;">
-        הודעה זו נשלחה אוטומטית למנהלי המערכת ממערכת ניהול האקווריומים של המגמה לחקלאות ימית, מבואות ים.
+        הודעה זו נשלחה אוטומטית למנהלי המערכת ולמורים המלווים ממערכת ניהול האקווריומים של המגמה לחקלאות ימית, מבואות ים.
       </div>
     </div>
   </body>
@@ -342,8 +403,8 @@ export function renderQrPrintEmail({
     `תלמיד אחראי: ${leadName}`,
     `חברי קבוצה: ${memberNames.length > 0 ? memberNames.join(', ') : leadName}`,
     `מורים מלווים: ${teacherNames.length > 0 ? teacherNames.join(', ') : 'לא שויכו'}`,
+    `תאריך פתיחה: ${startDateHe} (${createdTimeHe})`,
     `ימי טיפול: ${scheduleLabel}${dailyFeedings > 1 ? ` (${dailyFeedings} האכלות ביום)` : ''}`,
-    `מועד יצירה (שעון ישראל): ${createdTimeHe}`,
   ];
 
   if (feedingPlan.length > 0) {
@@ -432,12 +493,6 @@ export async function runQrPrintEmails() {
   const usersSnap = await db.collection('users').get();
   const users = usersSnap.docs.map((d) => ({ uid: d.id, ...d.data() }));
   const usersById = new Map(users.map((u) => [u.uid, u]));
-  const adminEmails = collectActiveAdminEmails(users);
-
-  if (adminEmails.length === 0) {
-    console.warn('[qr-print-emails] No active System Admin email recipients found. Skipping.');
-    return;
-  }
 
   const transporter = nodemailer.createTransport({
     host: smtpHost,
@@ -450,6 +505,14 @@ export async function runQrPrintEmails() {
   let sentCount = 0;
 
   for (const aquarium of pendingAquariums) {
+    const recipientEmails = collectQrPrintRecipients(aquarium, usersById, users);
+    if (recipientEmails.length === 0) {
+      console.warn(
+        `[qr-print-emails] No active admin or assigned teacher recipients found for aquarium ${aquarium.id}. Skipping.`
+      );
+      continue;
+    }
+
     const qrUrl = `${baseUrl}#/aquariums/${encodeURIComponent(aquarium.id)}`;
     const qrPngBuffer = await QRCode.toBuffer(qrUrl, {
       type: 'png',
@@ -467,7 +530,7 @@ export async function runQrPrintEmails() {
 
     const info = await transporter.sendMail({
       from: smtpFrom,
-      to: adminEmails.join(', '),
+      to: recipientEmails.join(', '),
       subject: emailPayload.subject,
       text: emailPayload.text,
       html: emailPayload.html,
@@ -480,7 +543,7 @@ export async function runQrPrintEmails() {
 
     sentCount += 1;
     console.log(
-      `[qr-print-emails] Sent QR print email (${info.messageId || 'ok'}) for aquarium ${aquarium.id} (${aquarium.code_or_name || aquarium.id}) to ${adminEmails.length} admin(s).`
+      `[qr-print-emails] Sent QR print email (${info.messageId || 'ok'}) for aquarium ${aquarium.id} (${aquarium.code_or_name || aquarium.id}) to ${recipientEmails.length} recipient(s).`
     );
   }
 

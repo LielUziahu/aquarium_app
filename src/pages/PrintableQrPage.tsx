@@ -13,8 +13,10 @@ import schoolLogo from '../assets/logo_white.jpg';
 import { subscribeAquarium, subscribeUsers } from '../services';
 import type { Aquarium, User } from '../types/models';
 import {
+  formatIsraelShortDate,
   formatScheduleDaysHebrew,
   formatWeeklyFrequencyHebrew,
+  getIsraelDateKey,
 } from '../utils/israelTime';
 import {
   buildAquariumQrUrl,
@@ -74,13 +76,58 @@ export function PrintableQrPage() {
     [aquarium]
   );
 
+  const usersById = useMemo(() => {
+    const map = new Map<string, User>();
+    users.forEach((u) => map.set(u.uid, u));
+    return map;
+  }, [users]);
+
   const leadStudentName = useMemo(() => {
     if (!aquarium) return '';
     return (
-      users.find((u) => u.uid === aquarium.lead_student_id)?.display_name ??
-      'לא שויך'
+      usersById.get(aquarium.lead_student_id)?.display_name ?? 'לא שויך'
     );
-  }, [aquarium, users]);
+  }, [aquarium, usersById]);
+
+  const groupMemberNames = useMemo(() => {
+    if (!aquarium) return [];
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const uid of aquarium.member_ids ?? []) {
+      if (!uid || uid === aquarium.lead_student_id || seen.has(uid)) continue;
+      seen.add(uid);
+      const displayName = usersById.get(uid)?.display_name?.trim();
+      if (displayName) {
+        names.push(displayName);
+      }
+    }
+    return names;
+  }, [aquarium, usersById]);
+
+  const supervisingTeacherNames = useMemo(() => {
+    if (!aquarium) return [];
+    const seen = new Set<string>();
+    const names: string[] = [];
+    for (const uid of aquarium.teacher_ids ?? []) {
+      if (!uid || seen.has(uid)) continue;
+      seen.add(uid);
+      const displayName = usersById.get(uid)?.display_name?.trim();
+      if (displayName) {
+        names.push(displayName);
+      }
+    }
+    return names;
+  }, [aquarium, usersById]);
+
+  const printDateText = useMemo(
+    () => formatIsraelShortDate(getIsraelDateKey()),
+    []
+  );
+
+  const createdDateText = useMemo(() => {
+    if (!aquarium) return '';
+    return formatIsraelShortDate(aquarium.created_at) || printDateText;
+  }, [aquarium, printDateText]);
 
   const handlePrint = () => {
     window.print();
@@ -230,24 +277,24 @@ export function PrintableQrPage() {
         </div>
 
         {/* Centered QR Code */}
-        <div className="my-6 flex flex-col items-center justify-center">
-          <div className="rounded-2xl border-2 border-slate-900 bg-white p-4">
+        <div className="my-5 flex flex-col items-center justify-center">
+          <div className="rounded-2xl border-2 border-slate-900 bg-white p-3.5">
             <QRCodeSVG
               value={qrUrl}
-              size={224}
+              size={212}
               level="M"
               includeMargin={false}
               bgColor="#ffffff"
               fgColor="#0f172a"
             />
           </div>
-          <p className="mt-3 text-center text-sm font-bold text-slate-800">
+          <p className="mt-2.5 text-center text-sm font-bold text-slate-800">
             סרקו במצלמת הטלפון לתיעוד {aquarium.action_type} או דיווח על תקלה
           </p>
         </div>
 
         {/* Metadata Grid */}
-        <dl className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-xs">
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-3 rounded-2xl border border-slate-300 bg-slate-50 p-4 text-xs">
           <div>
             <dt className="font-semibold text-slate-500">תלמיד אחראי</dt>
             <dd className="mt-0.5 text-sm font-bold text-slate-900">
@@ -255,24 +302,50 @@ export function PrintableQrPage() {
             </dd>
           </div>
           <div>
-            <dt className="font-semibold text-slate-500">פעולה נדרשת</dt>
+            <dt className="font-semibold text-slate-500">תאריך פתיחה</dt>
             <dd className="mt-0.5 text-sm font-bold text-slate-900">
-              {aquarium.action_type}
+              {createdDateText}
             </dd>
           </div>
+
+          {groupMemberNames.length > 0 && (
+            <div className="col-span-2 border-t border-slate-200 pt-2.5">
+              <dt className="font-semibold text-slate-500">חברי קבוצה</dt>
+              <dd className="mt-0.5 text-sm font-bold text-slate-900">
+                {groupMemberNames.join(', ')}
+              </dd>
+            </div>
+          )}
+
+          {supervisingTeacherNames.length > 0 && (
+            <div className="col-span-2 border-t border-slate-200 pt-2.5">
+              <dt className="font-semibold text-slate-500">מורים מלווים</dt>
+              <dd className="mt-0.5 text-sm font-bold text-slate-900">
+                {supervisingTeacherNames.join(', ')}
+              </dd>
+            </div>
+          )}
+
           <div className="col-span-2 border-t border-slate-200 pt-2.5">
-            <dt className="font-semibold text-slate-500">ימי טיפול מתוכננים</dt>
-            <dd className="mt-0.5 text-sm font-bold text-slate-900">
-              {formatScheduleDaysHebrew(aquarium.schedule_days, false)} (
-              {formatWeeklyFrequencyHebrew(aquarium.schedule_days)})
+            <dt className="font-semibold text-slate-500">ימי טיפול</dt>
+            <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 text-sm font-bold text-slate-900">
+              <span>
+                {formatScheduleDaysHebrew(aquarium.schedule_days, false)} (
+                {formatWeeklyFrequencyHebrew(aquarium.schedule_days)})
+              </span>
+              {aquarium.needs_holiday_care && (
+                <span className="inline-flex items-center rounded-full border border-amber-400 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                  כולל חגים
+                </span>
+              )}
             </dd>
           </div>
         </dl>
 
         {/* Bottom Footer Note */}
-        <div className="mt-4 flex items-center justify-between text-[11px] text-slate-500">
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
+          <span>תאריך הדפסה: {printDateText}</span>
           <span>מזהה אקווריום: {aquarium.id}</span>
-          <span>התחברות נדרשת לתיעוד פעולות</span>
         </div>
       </div>
 
