@@ -54,7 +54,11 @@ import {
   getSystemSettings,
   subscribeSystemSettings,
 } from '../services/settingsService';
-import { updateUserFullName } from '../services/usersService';
+import {
+  isValidHebrewNamePart,
+  updateUserFullName,
+  validateHebrewFullName,
+} from '../services/usersService';
 
 export interface PendingNameInput {
   firstName: string;
@@ -98,11 +102,17 @@ function readPendingNameFromStorage(): PendingNameInput | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PendingNameInput> | null;
     const firstName =
-      typeof parsed?.firstName === 'string' ? parsed.firstName.trim() : '';
+      typeof parsed?.firstName === 'string'
+        ? parsed.firstName.trim().replace(/\s+/g, ' ')
+        : '';
     const lastName =
-      typeof parsed?.lastName === 'string' ? parsed.lastName.trim() : '';
-    if (!firstName || !lastName) return null;
-    return { firstName: firstName.slice(0, 60), lastName: lastName.slice(0, 60) };
+      typeof parsed?.lastName === 'string'
+        ? parsed.lastName.trim().replace(/\s+/g, ' ')
+        : '';
+    if (!isValidHebrewNamePart(firstName) || !isValidHebrewNamePart(lastName)) {
+      return null;
+    }
+    return { firstName, lastName };
   } catch {
     return null;
   }
@@ -400,28 +410,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setError(null);
 
       if (nameInput) {
-        const cleanFirst = nameInput.firstName.trim();
-        const cleanLast = nameInput.lastName.trim();
-        if ((cleanFirst && !cleanLast) || (!cleanFirst && cleanLast)) {
-          const msg = 'יש להזין גם שם פרטי וגם שם משפחה.';
-          setError(msg);
-          throw new Error(msg);
-        }
-        if (cleanFirst && cleanLast) {
-          if (
-            cleanFirst.length > 60 ||
-            cleanLast.length > 60 ||
-            cleanFirst.length + cleanLast.length + 1 > 120
-          ) {
+        const hasFirst = nameInput.firstName.trim().length > 0;
+        const hasLast = nameInput.lastName.trim().length > 0;
+        if (hasFirst || hasLast) {
+          try {
+            const validated = validateHebrewFullName(
+              nameInput.firstName,
+              nameInput.lastName
+            );
+            setPendingRegistrationName({
+              firstName: validated.firstName,
+              lastName: validated.lastName,
+            });
+          } catch (err) {
             const msg =
-              'השם הפרטי ושם המשפחה ארוכים מדי (עד 60 תווים לכל שדה ו-120 תווים יחד).';
+              err instanceof Error ? err.message : 'יש להזין שם פרטי ושם משפחה בעברית בלבד.';
             setError(msg);
-            throw new Error(msg);
+            throw err;
           }
-          setPendingRegistrationName({
-            firstName: cleanFirst,
-            lastName: cleanLast,
-          });
         } else {
           setPendingRegistrationName(null);
         }
@@ -498,34 +504,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
       }
 
-      const cleanFirst = firstName.trim();
-      const cleanLast = lastName.trim();
-      if (!cleanFirst || !cleanLast) {
-        const msg = 'יש להזין שם פרטי ושם משפחה.';
-        setError(msg);
-        throw new Error(msg);
-      }
-      if (
-        cleanFirst.length > 60 ||
-        cleanLast.length > 60 ||
-        cleanFirst.length + cleanLast.length + 1 > 120
-      ) {
+      let validated: { firstName: string; lastName: string; displayName: string };
+      try {
+        validated = validateHebrewFullName(firstName, lastName);
+      } catch (err) {
         const msg =
-          'השם הפרטי ושם המשפחה ארוכים מדי (עד 60 תווים לכל שדה ו-120 תווים יחד).';
+          err instanceof Error ? err.message : 'יש להזין שם פרטי ושם משפחה בעברית בלבד.';
         setError(msg);
-        throw new Error(msg);
+        throw err;
       }
 
-      const displayName = `${cleanFirst} ${cleanLast}`;
       setError(null);
-      setPendingRegistrationName({ firstName: cleanFirst, lastName: cleanLast });
+      setPendingRegistrationName({
+        firstName: validated.firstName,
+        lastName: validated.lastName,
+      });
       try {
         const credential = await createUserWithEmailAndPassword(
           auth,
           email.trim(),
           password
         );
-        await updateProfile(credential.user, { displayName });
+        await updateProfile(credential.user, {
+          displayName: validated.displayName,
+        });
         await ensureUserProfile(credential.user);
       } catch (err) {
         setPendingRegistrationName(null);
@@ -546,19 +548,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new Error(msg);
       }
 
-      const cleanFirst = firstName.trim();
-      const cleanLast = lastName.trim();
-      if (!cleanFirst || !cleanLast) {
-        const msg = 'יש להזין שם פרטי ושם משפחה.';
+      let validated: { firstName: string; lastName: string; displayName: string };
+      try {
+        validated = validateHebrewFullName(firstName, lastName);
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : 'יש להזין שם פרטי ושם משפחה בעברית בלבד.';
         setError(msg);
-        throw new Error(msg);
+        throw err;
       }
 
       setError(null);
-      await updateUserFullName(targetUid, cleanFirst, cleanLast);
+      await updateUserFullName(
+        targetUid,
+        validated.firstName,
+        validated.lastName
+      );
       if (auth?.currentUser) {
         void updateProfile(auth.currentUser, {
-          displayName: `${cleanFirst} ${cleanLast}`,
+          displayName: validated.displayName,
         }).catch(() => {
           // Best-effort sync to Firebase Auth profile
         });

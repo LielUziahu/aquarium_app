@@ -15,6 +15,71 @@ import { isBootstrapAdminEmail, normalizeEmail } from './permissions';
 
 export const USERS_COLLECTION = 'users';
 
+export const HEBREW_NAME_ERROR_HE =
+  'יש להזין שם פרטי ושם משפחה באותיות עברית בלבד (לפחות 2 אותיות בכל שדה).';
+
+const HEBREW_NAME_ALLOWED_PATTERN = /^[\u05D0-\u05EA \-'׳״]+$/;
+const HEBREW_LETTER_GLOBAL_PATTERN = /[\u05D0-\u05EA]/g;
+
+function normalizeHebrewNamePart(value: string): string {
+  return value.trim().replace(/\s+/g, ' ');
+}
+
+/**
+ * Returns true if the input contains any character disallowed in Hebrew names
+ * (e.g., English letters, digits, emojis, or unsupported symbols).
+ */
+export function hasInvalidHebrewNameChars(value: string): boolean {
+  const normalized = normalizeHebrewNamePart(value);
+  if (!normalized) return false;
+  return !HEBREW_NAME_ALLOWED_PATTERN.test(normalized);
+}
+
+/**
+ * Validates a single Hebrew first or last name part:
+ * - Only Hebrew letters (א-ת), spaces, hyphen (-), apostrophe ('), geresh (׳), gershayim (״)
+ * - At least 2 Hebrew letters
+ * - Total normalized length <= 60
+ */
+export function isValidHebrewNamePart(value: string): boolean {
+  if (typeof value !== 'string') return false;
+  const normalized = normalizeHebrewNamePart(value);
+  if (!normalized || normalized.length > 60) return false;
+  if (!HEBREW_NAME_ALLOWED_PATTERN.test(normalized)) return false;
+  const hebrewLetters = normalized.match(HEBREW_LETTER_GLOBAL_PATTERN);
+  return Boolean(hebrewLetters && hebrewLetters.length >= 2);
+}
+
+/**
+ * Validates both first and last name parts in Hebrew and returns trimmed/normalized values.
+ * Throws AppServiceError(HEBREW_NAME_ERROR_HE, 'validation-error') on invalid input.
+ */
+export function validateHebrewFullName(
+  firstName: string,
+  lastName: string
+): { firstName: string; lastName: string; displayName: string } {
+  const cleanFirst = normalizeHebrewNamePart(
+    typeof firstName === 'string' ? firstName : ''
+  );
+  const cleanLast = normalizeHebrewNamePart(
+    typeof lastName === 'string' ? lastName : ''
+  );
+
+  if (
+    !isValidHebrewNamePart(cleanFirst) ||
+    !isValidHebrewNamePart(cleanLast) ||
+    cleanFirst.length + cleanLast.length + 1 > 120
+  ) {
+    throw new AppServiceError(HEBREW_NAME_ERROR_HE, 'validation-error');
+  }
+
+  return {
+    firstName: cleanFirst,
+    lastName: cleanLast,
+    displayName: `${cleanFirst} ${cleanLast}`,
+  };
+}
+
 function mapUser(uid: string, data: Record<string, unknown>): User {
   const role: UserRole =
     data.role === 'admin' || data.role === 'teacher' || data.role === 'student'
@@ -215,25 +280,11 @@ export async function updateUserFullName(
   lastName: string
 ): Promise<void> {
   const firestore = getDbOrThrow();
-  const cleanFirst = firstName.trim();
-  const cleanLast = lastName.trim();
-  if (!cleanFirst || !cleanLast) {
-    throw new AppServiceError(
-      'יש להזין שם פרטי ושם משפחה.',
-      'validation-error'
-    );
-  }
-  if (
-    cleanFirst.length > 60 ||
-    cleanLast.length > 60 ||
-    cleanFirst.length + cleanLast.length + 1 > 120
-  ) {
-    throw new AppServiceError(
-      'השם הפרטי ושם המשפחה ארוכים מדי (עד 60 תווים לכל שדה ו-120 תווים יחד).',
-      'validation-error'
-    );
-  }
-  const displayName = `${cleanFirst} ${cleanLast}`;
+  const {
+    firstName: cleanFirst,
+    lastName: cleanLast,
+    displayName,
+  } = validateHebrewFullName(firstName, lastName);
   try {
     await updateDoc(doc(firestore, USERS_COLLECTION, uid), {
       display_name: displayName,

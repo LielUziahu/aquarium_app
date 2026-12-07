@@ -16,6 +16,11 @@ import {
 import schoolLogo from '../../assets/logo_white.jpg';
 import { useAuth } from '../../contexts/AuthContext';
 import {
+  hasInvalidHebrewNameChars,
+  HEBREW_NAME_ERROR_HE,
+  isValidHebrewNamePart,
+} from '../../services';
+import {
   ErrorAlert,
   getCurrentInstallPlatform,
   getDeferredInstallPrompt,
@@ -89,13 +94,17 @@ export function AppLayout({ children }: AppLayoutProps) {
     setNameModalOpen(true);
   };
 
+  const editFirstInvalid = hasInvalidHebrewNameChars(editFirstName);
+  const editLastInvalid = hasInvalidHebrewNameChars(editLastName);
+  const editNameHasInvalidChars = editFirstInvalid || editLastInvalid;
+
   const handleSaveName = async (e: React.FormEvent) => {
     e.preventDefault();
     setNameError(null);
     const cleanFirst = editFirstName.trim();
     const cleanLast = editLastName.trim();
-    if (!cleanFirst || !cleanLast) {
-      setNameError('יש להזין שם פרטי ושם משפחה.');
+    if (!isValidHebrewNamePart(cleanFirst) || !isValidHebrewNamePart(cleanLast)) {
+      setNameError(HEBREW_NAME_ERROR_HE);
       return;
     }
 
@@ -501,7 +510,7 @@ export function AppLayout({ children }: AppLayoutProps) {
             <button
               type="submit"
               form="edit-user-name-form"
-              disabled={savingName}
+              disabled={savingName || editNameHasInvalidChars}
               className="btn-primary"
             >
               {savingName ? 'שומר...' : 'שמירת שם'}
@@ -529,11 +538,19 @@ export function AppLayout({ children }: AppLayoutProps) {
                 required
                 maxLength={60}
                 value={editFirstName}
-                onChange={(e) => setEditFirstName(e.target.value)}
+                onChange={(e) => {
+                  setEditFirstName(e.target.value);
+                  if (nameError) setNameError(null);
+                }}
                 placeholder="הזינו שם פרטי"
                 autoComplete="given-name"
+                aria-invalid={editFirstInvalid}
                 disabled={savingName}
-                className="input-field"
+                className={`input-field ${
+                  editFirstInvalid
+                    ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                    : ''
+                }`}
               />
             </div>
             <div>
@@ -546,14 +563,32 @@ export function AppLayout({ children }: AppLayoutProps) {
                 required
                 maxLength={60}
                 value={editLastName}
-                onChange={(e) => setEditLastName(e.target.value)}
+                onChange={(e) => {
+                  setEditLastName(e.target.value);
+                  if (nameError) setNameError(null);
+                }}
                 placeholder="הזינו שם משפחה"
                 autoComplete="family-name"
+                aria-invalid={editLastInvalid}
                 disabled={savingName}
-                className="input-field"
+                className={`input-field ${
+                  editLastInvalid
+                    ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                    : ''
+                }`}
               />
             </div>
           </div>
+
+          {editNameHasInvalidChars ? (
+            <p role="alert" className="text-xs font-bold text-rose-700">
+              {HEBREW_NAME_ERROR_HE}
+            </p>
+          ) : (
+            <p className="text-xs text-slate-500">
+              יש להזין באותיות עברית בלבד
+            </p>
+          )}
         </form>
       </Modal>
     </div>

@@ -11,6 +11,11 @@ import { CheckCircle2, LogOut, ShieldAlert } from 'lucide-react';
 import schoolLogo from './assets/logo_white.jpg';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import {
+  hasInvalidHebrewNameChars,
+  HEBREW_NAME_ERROR_HE,
+  isValidHebrewNamePart,
+} from './services';
+import {
   ErrorAlert,
   LoadingSpinner,
   saveReturnPath,
@@ -115,14 +120,18 @@ function CompleteProfileScreen() {
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  const firstInvalidChars = hasInvalidHebrewNameChars(firstName);
+  const lastInvalidChars = hasInvalidHebrewNameChars(lastName);
+  const hasInvalidChars = firstInvalidChars || lastInvalidChars;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
 
     const cleanFirst = firstName.trim();
     const cleanLast = lastName.trim();
-    if (!cleanFirst || !cleanLast) {
-      setFormError('יש להזין שם פרטי ושם משפחה.');
+    if (!isValidHebrewNamePart(cleanFirst) || !isValidHebrewNamePart(cleanLast)) {
+      setFormError(HEBREW_NAME_ERROR_HE);
       return;
     }
 
@@ -187,11 +196,19 @@ function CompleteProfileScreen() {
                   required
                   maxLength={60}
                   value={firstName}
-                  onChange={(e) => setFirstName(e.target.value)}
-                  placeholder="הזינו שם פרטי"
+                  onChange={(e) => {
+                    setFirstName(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="לדוגמה: נועה"
                   autoComplete="given-name"
+                  aria-invalid={firstInvalidChars}
                   disabled={saving}
-                  className="input-field"
+                  className={`input-field ${
+                    firstInvalidChars
+                      ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                      : ''
+                  }`}
                 />
               </div>
 
@@ -205,18 +222,36 @@ function CompleteProfileScreen() {
                   required
                   maxLength={60}
                   value={lastName}
-                  onChange={(e) => setLastName(e.target.value)}
-                  placeholder="הזינו שם משפחה"
+                  onChange={(e) => {
+                    setLastName(e.target.value);
+                    if (formError) setFormError(null);
+                  }}
+                  placeholder="לדוגמה: כהן"
                   autoComplete="family-name"
+                  aria-invalid={lastInvalidChars}
                   disabled={saving}
-                  className="input-field"
+                  className={`input-field ${
+                    lastInvalidChars
+                      ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                      : ''
+                  }`}
                 />
               </div>
             </div>
 
+            {hasInvalidChars ? (
+              <p role="alert" className="text-xs font-bold text-rose-700">
+                {HEBREW_NAME_ERROR_HE}
+              </p>
+            ) : (
+              <p className="text-xs text-slate-500">
+                יש להזין באותיות עברית בלבד
+              </p>
+            )}
+
             <button
               type="submit"
-              disabled={saving}
+              disabled={saving || hasInvalidChars}
               className="btn-primary w-full py-3.5 text-base"
             >
               <CheckCircle2 className="h-5 w-5" aria-hidden="true" />

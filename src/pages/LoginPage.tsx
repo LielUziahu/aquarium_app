@@ -14,6 +14,11 @@ import schoolLogo from '../assets/logo_white.jpg';
 import { useAuth } from '../contexts/AuthContext';
 import { FIREBASE_NOT_CONFIGURED_ERROR_HE } from '../lib/firebase';
 import {
+  hasInvalidHebrewNameChars,
+  HEBREW_NAME_ERROR_HE,
+  isValidHebrewNamePart,
+} from '../services';
+import {
   consumeReturnPath,
   ErrorAlert,
   LoadingSpinner,
@@ -97,6 +102,11 @@ export function LoginPage() {
     }
   }, [loading, firebaseUser, userProfile, isDeactivated, isTeacherOrAdmin, navigate]);
 
+  const preLoginFirstInvalid = hasInvalidHebrewNameChars(preLoginFirstName);
+  const preLoginLastInvalid = hasInvalidHebrewNameChars(preLoginLastName);
+  const regFirstInvalid = hasInvalidHebrewNameChars(regFirstName);
+  const regLastInvalid = hasInvalidHebrewNameChars(regLastName);
+
   const resolvePreLoginName = (): {
     valid: boolean;
     nameInput?: { firstName: string; lastName: string };
@@ -107,6 +117,14 @@ export function LoginPage() {
       setLocalError(
         'יש להזין גם שם פרטי וגם שם משפחה, או להשאיר את שני השדות ריקים למשתמש קיים.'
       );
+      return { valid: false };
+    }
+    if (
+      cleanFirst &&
+      cleanLast &&
+      (!isValidHebrewNamePart(cleanFirst) || !isValidHebrewNamePart(cleanLast))
+    ) {
+      setLocalError(HEBREW_NAME_ERROR_HE);
       return { valid: false };
     }
     return {
@@ -162,8 +180,11 @@ export function LoginPage() {
       return;
     }
 
-    if (authMode === 'register' && (!regFirstName.trim() || !regLastName.trim())) {
-      setLocalError('יש להזין שם פרטי ושם משפחה לצורך הרשמה.');
+    if (
+      authMode === 'register' &&
+      (!isValidHebrewNamePart(regFirstName) || !isValidHebrewNamePart(regLastName))
+    ) {
+      setLocalError(HEBREW_NAME_ERROR_HE);
       return;
     }
 
@@ -347,10 +368,18 @@ export function LoginPage() {
                       type="text"
                       maxLength={60}
                       value={preLoginFirstName}
-                      onChange={(e) => setPreLoginFirstName(e.target.value)}
+                      onChange={(e) => {
+                        setPreLoginFirstName(e.target.value);
+                        if (localError) setLocalError(null);
+                      }}
                       placeholder="הזינו שם פרטי"
                       autoComplete="given-name"
-                      className="input-field py-2 text-sm"
+                      aria-invalid={preLoginFirstInvalid}
+                      className={`input-field py-2 text-sm ${
+                        preLoginFirstInvalid
+                          ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                          : ''
+                      }`}
                       disabled={submitting || !isConfigured}
                     />
                   </div>
@@ -363,14 +392,31 @@ export function LoginPage() {
                       type="text"
                       maxLength={60}
                       value={preLoginLastName}
-                      onChange={(e) => setPreLoginLastName(e.target.value)}
+                      onChange={(e) => {
+                        setPreLoginLastName(e.target.value);
+                        if (localError) setLocalError(null);
+                      }}
                       placeholder="הזינו שם משפחה"
                       autoComplete="family-name"
-                      className="input-field py-2 text-sm"
+                      aria-invalid={preLoginLastInvalid}
+                      className={`input-field py-2 text-sm ${
+                        preLoginLastInvalid
+                          ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                          : ''
+                      }`}
                       disabled={submitting || !isConfigured}
                     />
                   </div>
                 </div>
+                {preLoginFirstInvalid || preLoginLastInvalid ? (
+                  <p role="alert" className="text-xs font-bold text-rose-700">
+                    יש להזין באותיות עברית בלבד
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-teal-800/80">
+                    יש להזין באותיות עברית בלבד
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -473,41 +519,68 @@ export function LoginPage() {
                 </div>
 
                 {authMode === 'register' && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div>
-                      <label htmlFor="register-first-name" className="label-field">
-                        שם פרטי <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        id="register-first-name"
-                        type="text"
-                        required
-                        maxLength={60}
-                        value={regFirstName}
-                        onChange={(e) => setRegFirstName(e.target.value)}
-                        placeholder="הזינו שם פרטי"
-                        autoComplete="given-name"
-                        className="input-field"
-                        disabled={submitting || !isConfigured}
-                      />
+                  <div className="space-y-1.5">
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label htmlFor="register-first-name" className="label-field">
+                          שם פרטי <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          id="register-first-name"
+                          type="text"
+                          required
+                          maxLength={60}
+                          value={regFirstName}
+                          onChange={(e) => {
+                            setRegFirstName(e.target.value);
+                            if (localError) setLocalError(null);
+                          }}
+                          placeholder="הזינו שם פרטי"
+                          autoComplete="given-name"
+                          aria-invalid={regFirstInvalid}
+                          className={`input-field ${
+                            regFirstInvalid
+                              ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                              : ''
+                          }`}
+                          disabled={submitting || !isConfigured}
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="register-last-name" className="label-field">
+                          שם משפחה <span className="text-rose-600">*</span>
+                        </label>
+                        <input
+                          id="register-last-name"
+                          type="text"
+                          required
+                          maxLength={60}
+                          value={regLastName}
+                          onChange={(e) => {
+                            setRegLastName(e.target.value);
+                            if (localError) setLocalError(null);
+                          }}
+                          placeholder="הזינו שם משפחה"
+                          autoComplete="family-name"
+                          aria-invalid={regLastInvalid}
+                          className={`input-field ${
+                            regLastInvalid
+                              ? 'border-rose-500 focus:border-rose-600 focus:ring-rose-500/20'
+                              : ''
+                          }`}
+                          disabled={submitting || !isConfigured}
+                        />
+                      </div>
                     </div>
-                    <div>
-                      <label htmlFor="register-last-name" className="label-field">
-                        שם משפחה <span className="text-rose-600">*</span>
-                      </label>
-                      <input
-                        id="register-last-name"
-                        type="text"
-                        required
-                        maxLength={60}
-                        value={regLastName}
-                        onChange={(e) => setRegLastName(e.target.value)}
-                        placeholder="הזינו שם משפחה"
-                        autoComplete="family-name"
-                        className="input-field"
-                        disabled={submitting || !isConfigured}
-                      />
-                    </div>
+                    {regFirstInvalid || regLastInvalid ? (
+                      <p role="alert" className="text-xs font-bold text-rose-700">
+                        יש להזין באותיות עברית בלבד
+                      </p>
+                    ) : (
+                      <p className="text-xs text-slate-500">
+                        יש להזין באותיות עברית בלבד
+                      </p>
+                    )}
                   </div>
                 )}
 

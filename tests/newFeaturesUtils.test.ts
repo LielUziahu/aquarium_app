@@ -15,6 +15,12 @@ import {
   validateIssuePhotoDataUrl,
 } from '../src/services/issuesService';
 import { mergeWithDefaultSettings } from '../src/services/settingsService';
+import {
+  HEBREW_NAME_ERROR_HE,
+  hasInvalidHebrewNameChars,
+  isValidHebrewNamePart,
+  validateHebrewFullName,
+} from '../src/services/usersService';
 
 describe('Feature #1: qrParse (extractAquariumIdFromQr)', () => {
   it('extracts aquarium IDs from GitHub Pages hash URLs, subpaths, paths, and raw IDs', () => {
@@ -264,5 +270,57 @@ describe('Feature #6: imageCompress scaling & issue photo Data URL validation', 
     const oversized =
       'data:image/jpeg;base64,' + 'A'.repeat(MAX_ISSUE_PHOTO_DATA_URL_LENGTH);
     expect(() => validateIssuePhotoDataUrl(oversized)).toThrow(/גדולה מדי/);
+  });
+});
+
+describe('Hebrew-only first & last name validation (usersService)', () => {
+  it('accepts authentic Israeli Hebrew names (including hyphen, apostrophe, geresh, spaces)', () => {
+    expect(isValidHebrewNamePart('ישראל')).toBe(true);
+    expect(isValidHebrewNamePart('בן-דוד')).toBe(true);
+    expect(isValidHebrewNamePart("ג'ורג'")).toBe(true);
+    expect(isValidHebrewNamePart('ג׳ורג׳')).toBe(true);
+    expect(isValidHebrewNamePart('מרים כהן')).toBe(true);
+    expect(isValidHebrewNamePart('  דנה   לוי  ')).toBe(true);
+    expect(isValidHebrewNamePart('ד״ר')).toBe(true);
+
+    expect(hasInvalidHebrewNameChars('ישראל')).toBe(false);
+    expect(hasInvalidHebrewNameChars('בן-דוד')).toBe(false);
+    expect(hasInvalidHebrewNameChars("ג'ורג'")).toBe(false);
+    expect(hasInvalidHebrewNameChars('')).toBe(false);
+
+    expect(validateHebrewFullName('  ישראל  ', '  בן-דוד ')).toEqual({
+      firstName: 'ישראל',
+      lastName: 'בן-דוד',
+      displayName: 'ישראל בן-דוד',
+    });
+    expect(validateHebrewFullName("ג'ורג'", 'מרים   כהן')).toEqual({
+      firstName: "ג'ורג'",
+      lastName: 'מרים כהן',
+      displayName: "ג'ורג' מרים כהן",
+    });
+  });
+
+  it('rejects English names, digits, symbols, emojis, single letters, and >60-char inputs', () => {
+    expect(isValidHebrewNamePart('Test')).toBe(false);
+    expect(isValidHebrewNamePart('User')).toBe(false);
+    expect(isValidHebrewNamePart('Liel123')).toBe(false);
+    expect(isValidHebrewNamePart('א')).toBe(false);
+    expect(isValidHebrewNamePart('')).toBe(false);
+    expect(isValidHebrewNamePart('   ')).toBe(false);
+    expect(isValidHebrewNamePart('דנה123')).toBe(false);
+    expect(isValidHebrewNamePart('דנה😀')).toBe(false);
+    expect(isValidHebrewNamePart('---')).toBe(false);
+    expect(isValidHebrewNamePart('א'.repeat(61))).toBe(false);
+
+    expect(hasInvalidHebrewNameChars('Test')).toBe(true);
+    expect(hasInvalidHebrewNameChars('Liel123')).toBe(true);
+    expect(hasInvalidHebrewNameChars('דנה1')).toBe(true);
+    expect(hasInvalidHebrewNameChars('דנה!')).toBe(true);
+
+    expect(() => validateHebrewFullName('Test', 'User')).toThrow(HEBREW_NAME_ERROR_HE);
+    expect(() => validateHebrewFullName('ישראל', 'User')).toThrow(HEBREW_NAME_ERROR_HE);
+    expect(() => validateHebrewFullName('Liel123', 'כהן')).toThrow(HEBREW_NAME_ERROR_HE);
+    expect(() => validateHebrewFullName('א', 'כהן')).toThrow(HEBREW_NAME_ERROR_HE);
+    expect(() => validateHebrewFullName('דנה', 'ב')).toThrow(HEBREW_NAME_ERROR_HE);
   });
 });

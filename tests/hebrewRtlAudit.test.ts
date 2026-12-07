@@ -332,6 +332,21 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(adminUsersSource).toContain('עריכת שם');
     expect(adminUsersSource).toContain('updateUserFullName');
 
+    // Hebrew-only name enforcement across all 4 registration/editing UI surfaces
+    for (const [label, src] of [
+      ['src/App.tsx', appSource],
+      ['src/pages/LoginPage.tsx', loginSource],
+      ['src/components/layout/AppLayout.tsx', layoutSource],
+      ['src/pages/admin/AdminUsersTab.tsx', adminUsersSource],
+    ] as const) {
+      expect(src, `${label} must enforce isValidHebrewNamePart`).toContain(
+        'isValidHebrewNamePart'
+      );
+      expect(src, `${label} must show Hebrew-only guidance`).toContain(
+        'יש להזין באותיות עברית בלבד'
+      );
+    }
+
     const adminSettingsSource = readFileSync(
       resolve(SRC_DIR, 'pages/admin/AdminSettingsTab.tsx'),
       'utf8'

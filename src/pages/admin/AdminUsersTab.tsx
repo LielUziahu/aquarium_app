@@ -21,7 +21,10 @@ import {
 } from '../../types/models';
 import {
   addPreapprovedEmail,
+  hasInvalidHebrewNameChars,
+  HEBREW_NAME_ERROR_HE,
   isBootstrapAdminEmail,
+  isValidHebrewNamePart,
   removePreapprovedEmail,
   setUserActiveStatus,
   translateFirestoreError,
@@ -62,7 +65,11 @@ export function AdminUsersTab({
   const [editingNameUser, setEditingNameUser] = useState<User | null>(null);
   const [editFirstName, setEditFirstName] = useState('');
   const [editLastName, setEditLastName] = useState('');
+  const [editNameError, setEditNameError] = useState<string | null>(null);
   const [savingName, setSavingName] = useState(false);
+
+  const firstHasInvalidChars = hasInvalidHebrewNameChars(editFirstName);
+  const lastHasInvalidChars = hasInvalidHebrewNameChars(editLastName);
 
   const openEditNameModal = (user: User) => {
     let initialFirst = user.first_name?.trim() ?? '';
@@ -75,18 +82,20 @@ export function AdminUsersTab({
     setEditingNameUser(user);
     setEditFirstName(initialFirst);
     setEditLastName(initialLast);
+    setEditNameError(null);
   };
 
   const handleSaveUserName = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingNameUser) return;
-    const cleanFirst = editFirstName.trim();
-    const cleanLast = editLastName.trim();
-    if (!cleanFirst || !cleanLast) {
-      showToast('יש להזין שם פרטי ושם משפחה.', 'warning');
+    if (!isValidHebrewNamePart(editFirstName) || !isValidHebrewNamePart(editLastName)) {
+      setEditNameError(HEBREW_NAME_ERROR_HE);
       return;
     }
 
+    const cleanFirst = editFirstName.trim().replace(/\s+/g, ' ');
+    const cleanLast = editLastName.trim().replace(/\s+/g, ' ');
+    setEditNameError(null);
     setSavingName(true);
     try {
       await updateUserFullName(editingNameUser.uid, cleanFirst, cleanLast);
@@ -96,10 +105,9 @@ export function AdminUsersTab({
       );
       setEditingNameUser(null);
     } catch (err) {
-      showToast(
-        translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.'),
-        'error'
-      );
+      const message = translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.');
+      setEditNameError(message);
+      showToast(message, 'error');
     } finally {
       setSavingName(false);
     }
@@ -714,7 +722,7 @@ export function AdminUsersTab({
             <button
               type="submit"
               form="admin-edit-user-name-form"
-              disabled={savingName}
+              disabled={savingName || firstHasInvalidChars || lastHasInvalidChars}
               className="btn-primary py-2"
             >
               {savingName ? 'שומר שם...' : 'שמירת שם'}
@@ -728,6 +736,10 @@ export function AdminUsersTab({
             onSubmit={handleSaveUserName}
             className="space-y-4"
           >
+            <p className="rounded-xl border border-teal-200 bg-teal-50/70 px-3.5 py-2 text-xs font-semibold text-teal-950">
+              יש להזין באותיות עברית בלבד (לפחות 2 אותיות בכל שדה).
+            </p>
+
             <div>
               <label htmlFor="admin-edit-first-name" className="label-field">
                 שם פרטי *
@@ -738,10 +750,23 @@ export function AdminUsersTab({
                 required
                 maxLength={60}
                 value={editFirstName}
-                onChange={(e) => setEditFirstName(e.target.value)}
+                onChange={(e) => {
+                  setEditFirstName(e.target.value);
+                  if (editNameError) setEditNameError(null);
+                }}
                 placeholder="הזינו שם פרטי בעברית..."
-                className="input-field"
+                aria-invalid={firstHasInvalidChars}
+                className={`input-field ${
+                  firstHasInvalidChars
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
+                    : ''
+                }`}
               />
+              {firstHasInvalidChars && (
+                <p className="mt-1 text-xs font-semibold text-rose-700">
+                  יש להזין באותיות עברית בלבד
+                </p>
+              )}
             </div>
 
             <div>
@@ -754,11 +779,33 @@ export function AdminUsersTab({
                 required
                 maxLength={60}
                 value={editLastName}
-                onChange={(e) => setEditLastName(e.target.value)}
+                onChange={(e) => {
+                  setEditLastName(e.target.value);
+                  if (editNameError) setEditNameError(null);
+                }}
                 placeholder="הזינו שם משפחה בעברית..."
-                className="input-field"
+                aria-invalid={lastHasInvalidChars}
+                className={`input-field ${
+                  lastHasInvalidChars
+                    ? 'border-rose-400 focus:border-rose-500 focus:ring-rose-500/20'
+                    : ''
+                }`}
               />
+              {lastHasInvalidChars && (
+                <p className="mt-1 text-xs font-semibold text-rose-700">
+                  יש להזין באותיות עברית בלבד
+                </p>
+              )}
             </div>
+
+            {editNameError && (
+              <p
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-800"
+              >
+                {editNameError}
+              </p>
+            )}
           </form>
         )}
       </Modal>
