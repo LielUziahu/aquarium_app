@@ -458,6 +458,17 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       'utf8'
     );
     expect(dailyTrackingSource).toContain('האקווריומים שלי בלבד');
+
+    // Standalone 'duty' (תורן) separation from student working groups & graduation cohorts
+    expect(formSource).toContain("u.role === 'duty'");
+    expect(formSource).toContain("const isStudent = u.role === 'student'");
+    expect(adminUsersSource).toContain(
+      "const cohortEligible = users.filter((u) => u.role === 'student')"
+    );
+    expect(adminAquariumsSource).toContain('availableLeadStudentsForEdit');
+    expect(appSource).toContain(
+      "const requiresGraduationYear = userProfile?.role === 'student'"
+    );
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {

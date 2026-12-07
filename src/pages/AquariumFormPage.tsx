@@ -165,17 +165,52 @@ export function AquariumFormPage() {
     }
   }, [isEditMode, existingAquarium, formInitialized, systemSettings]);
 
-  // Ensure default leadStudentId in create mode
-  useEffect(() => {
-    if (!isEditMode && userProfile && !leadStudentId) {
-      setLeadStudentId(userProfile.uid);
-    }
-  }, [isEditMode, userProfile, leadStudentId]);
-
   const activeUsers = useMemo(
     () => users.filter((u) => u.is_active),
     [users]
   );
+
+  // Lead student selector is strictly limited to active students (never standalone 'duty' accounts),
+  // keeping only a legacy already-assigned UID in edit mode if present.
+  const leadStudentOptions = useMemo(() => {
+    const legacyLeadUid = isEditMode
+      ? existingAquarium?.lead_student_id ?? null
+      : null;
+    const students = activeUsers.filter((u) => u.role === 'student');
+    if (legacyLeadUid && !students.some((u) => u.uid === legacyLeadUid)) {
+      const legacyUser = users.find((u) => u.uid === legacyLeadUid);
+      if (legacyUser) {
+        return [legacyUser, ...students];
+      }
+    }
+    if (students.length === 0 && !isEditMode && userProfile) {
+      return [userProfile];
+    }
+    return students;
+  }, [activeUsers, users, isEditMode, existingAquarium, userProfile]);
+
+  // Ensure default leadStudentId in create mode matches an available option
+  useEffect(() => {
+    if (isEditMode || !userProfile) return;
+    if (isTeacherOrAdmin) {
+      if (
+        leadStudentOptions.length > 0 &&
+        !leadStudentOptions.some((u) => u.uid === leadStudentId)
+      ) {
+        const defaultLead = leadStudentOptions[0].uid;
+        setLeadStudentId(defaultLead);
+        setSelectedMemberIds((prev) => prev.filter((uid) => uid !== defaultLead));
+      }
+    } else if (!leadStudentId) {
+      setLeadStudentId(userProfile.uid);
+    }
+  }, [
+    isEditMode,
+    isTeacherOrAdmin,
+    userProfile,
+    leadStudentId,
+    leadStudentOptions,
+  ]);
 
   const purposeOptions = useMemo(() => {
     const set = new Set<string>([
@@ -279,16 +314,31 @@ export function AquariumFormPage() {
     const q = memberSearch.trim().toLowerCase();
     return activeUsers.filter((u) => {
       if (u.uid === leadStudentId) return false;
-      const isStudentOrDuty = u.role === 'student' || u.role === 'duty';
-      const alreadyAssigned = selectedMemberIds.includes(u.uid);
-      if (!isStudentOrDuty && !alreadyAssigned) return false;
+      // Standalone 'duty' (תורן) role is NOT part of student working groups
+      // and must never be shown to students in group pickers.
+      if (
+        u.role === 'duty' &&
+        (!isTeacherOrAdmin || !isEditMode || !originalMemberSet.has(u.uid))
+      ) {
+        return false;
+      }
+      const isStudent = u.role === 'student';
+      const isLegacyAssigned = isEditMode && originalMemberSet.has(u.uid);
+      if (!isStudent && !isLegacyAssigned) return false;
       if (!q) return true;
       return (
         u.display_name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q)
       );
     });
-  }, [activeUsers, leadStudentId, selectedMemberIds, memberSearch]);
+  }, [
+    activeUsers,
+    leadStudentId,
+    isTeacherOrAdmin,
+    isEditMode,
+    originalMemberSet,
+    memberSearch,
+  ]);
 
   const allActiveTeachers = useMemo(
     () =>
@@ -976,7 +1026,7 @@ export function AquariumFormPage() {
                 }}
                 className="input-field"
               >
-                {activeUsers.map((u) => (
+                {leadStudentOptions.map((u) => (
                   <option key={u.uid} value={u.uid}>
                     {u.display_name} ({u.email})
                   </option>
@@ -1032,14 +1082,14 @@ export function AquariumFormPage() {
                     type="search"
                     value={memberSearch}
                     onChange={(e) => setMemberSearch(e.target.value)}
-                    placeholder="חיפוש משתמש רשום לפי שם או דוא״ל..."
+                    placeholder="חיפוש תלמיד רשום לפי שם או דוא״ל..."
                     className="input-field pr-10"
                   />
                 </div>
 
                 {candidateMembers.length === 0 ? (
                   <p className="rounded-xl border border-dashed border-slate-200 py-6 text-center text-xs text-slate-500">
-                    לא נמצאו משתמשים נוספים לבחירה
+                    לא נמצאו תלמידים נוספים לבחירה
                   </p>
                 ) : (
                   <div className="max-h-56 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-200 bg-white">

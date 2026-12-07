@@ -441,15 +441,32 @@ export function AdminAquariumsTab({
     [users]
   );
 
-  const filteredUsersForEdit = useMemo(() => {
-    const q = memberSearch.trim().toLowerCase();
-    if (!q) return users;
+  const availableLeadStudentsForEdit = useMemo(() => {
+    const legacyLeadIds = new Set(
+      [editingAquarium?.lead_student_id, editForm?.lead_student_id].filter(Boolean)
+    );
     return users.filter(
+      (u) => u.role === 'student' || legacyLeadIds.has(u.uid)
+    );
+  }, [users, editingAquarium, editForm?.lead_student_id]);
+
+  const filteredUsersForEdit = useMemo(() => {
+    const legacyMemberIds = new Set([
+      ...(editingAquarium?.member_ids ?? []),
+      ...(editForm?.member_ids ?? []),
+      ...(editForm?.lead_student_id ? [editForm.lead_student_id] : []),
+    ]);
+    const eligible = users.filter(
+      (u) => u.role === 'student' || legacyMemberIds.has(u.uid)
+    );
+    const q = memberSearch.trim().toLowerCase();
+    if (!q) return eligible;
+    return eligible.filter(
       (u) =>
         u.display_name.toLowerCase().includes(q) ||
         u.email.toLowerCase().includes(q)
     );
-  }, [users, memberSearch]);
+  }, [users, editingAquarium, editForm?.member_ids, editForm?.lead_student_id, memberSearch]);
 
   const allFilteredSelected =
     filteredAquariums.length > 0 &&
@@ -953,7 +970,7 @@ export function AdminAquariumsTab({
                 className="input-field"
               >
                 <option value="">בחרו תלמיד אחראי...</option>
-                {users.map((u) => (
+                {availableLeadStudentsForEdit.map((u) => (
                   <option key={u.uid} value={u.uid}>
                     {u.display_name} ({u.email || 'ללא דוא״ל'})
                   </option>

@@ -129,8 +129,7 @@ function CompleteProfileScreen() {
   const firstInvalidChars = hasInvalidHebrewNameChars(firstName);
   const lastInvalidChars = hasInvalidHebrewNameChars(lastName);
   const hasInvalidChars = firstInvalidChars || lastInvalidChars;
-  const requiresGraduationYear =
-    userProfile?.role === 'student' || userProfile?.role === 'duty';
+  const requiresGraduationYear = userProfile?.role === 'student';
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -278,7 +277,7 @@ function CompleteProfileScreen() {
                   <span className="text-rose-600">*</span>
                 ) : (
                   <span className="text-xs font-normal text-slate-400">
-                    (אופציונלי לצוות)
+                    (אופציונלי)
                   </span>
                 )}
               </label>

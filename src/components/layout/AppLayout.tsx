@@ -647,7 +647,7 @@ export function AppLayout({ children }: AppLayoutProps) {
               ))}
             </select>
             <p className="mt-1 text-xs text-slate-500">
-              לתלמידים — מורים ומנהלים יכולים להשאיר ריק
+              לתלמידים — מורים, מנהלים ותורנים יכולים להשאיר ריק
             </p>
           </div>
         </form>

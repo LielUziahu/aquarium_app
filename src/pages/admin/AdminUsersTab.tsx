@@ -198,9 +198,7 @@ export function AdminUsersTab({
   }, [users, searchQuery, roleFilter, statusFilter, graduationYearFilter]);
 
   const graduationCohorts = useMemo(() => {
-    const cohortEligible = users.filter(
-      (u) => u.role === 'student' || u.role === 'duty'
-    );
+    const cohortEligible = users.filter((u) => u.role === 'student');
 
     const groups: Array<{
       key: string;
@@ -718,8 +716,8 @@ export function AdminUsersTab({
                 תלמידים לפי שנת סיום לימודים — מחזורים
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 leading-relaxed">
-                קיבוץ כל התלמידים והתורנים לפי מחזור הסיום שלהם, כולל אפשרות להשבית מחזור
-                בוגר שלם בלחיצה אחת עם סיום הלימודים (תוך שמירת מלוא ההיסטוריה).
+                קיבוץ כל התלמידים לפי מחזור הסיום שלהם, כולל אפשרות להשבית מחזור בוגר
+                שלם בלחיצה אחת עם סיום הלימודים (תוך שמירת מלוא ההיסטוריה).
               </p>
             </div>
           </div>
@@ -1233,7 +1231,7 @@ export function AdminUsersTab({
                 ))}
               </select>
               <p className="mt-1 text-xs text-slate-500">
-                משמש לקיבוץ תלמידים ותורנים לפי מחזור. עבור מורים ומנהלים ניתן להשאיר ריק.
+                משמש לקיבוץ תלמידים לפי מחזור. עבור מורים, תורנים ומנהלים ניתן להשאיר ריק.
               </p>
             </div>
 
