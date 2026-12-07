@@ -387,6 +387,22 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(formSource).toContain('דורש האכלה גם בחגים');
     expect(adminUsersSource).toContain('תורנים מאושרים מראש');
     expect(adminUsersSource).toContain('תורן');
+
+    // Graduation year (בחר שנת סיום לימודים 2027-2032) & Admin cohort management
+    for (const [label, src] of [
+      ['src/pages/LoginPage.tsx', loginSource],
+      ['src/App.tsx', appSource],
+      ['src/components/layout/AppLayout.tsx', layoutSource],
+      ['src/pages/admin/AdminUsersTab.tsx', adminUsersSource],
+    ] as const) {
+      expect(src, `${label} must include graduation year selector`).toContain(
+        'בחר שנת סיום לימודים'
+      );
+      expect(src, `${label} must use GRADUATION_YEARS`).toContain('GRADUATION_YEARS');
+    }
+    expect(adminUsersSource).toContain('תלמידים לפי שנת סיום לימודים');
+    expect(adminUsersSource).toContain('השבתת כל מחזור');
+    expect(adminUsersSource).toContain('bulkSetUsersActiveStatus');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
