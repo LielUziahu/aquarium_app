@@ -124,9 +124,12 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("(!('teacher_ids' in data) || isValidTeacherIdList(data.teacher_ids))");
     expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'teacher_ids'/);
 
-    // Optional needs_holiday_care boolean field for duty role visibility
+    // Optional needs_holiday_care boolean field for duty role visibility + optional cleaning_days schedule
     expect(validAqFn).toContain("'needs_holiday_care'");
     expect(validAqFn).toContain("(!('needs_holiday_care' in data) || data.needs_holiday_care is bool)");
+    expect(validAqFn).toContain("'cleaning_days'");
+    expect(validAqFn).toContain("(!('cleaning_days' in data) || isValidScheduleDays(data.cleaning_days))");
+    expect(aqBlock).toContain("'cleaning_days'");
     expect(aqBlock).toContain('isDuty()');
 
     // Optional feeding_plan validated (<= 15 items, food <= 120, amount <= 80) and immutable for Lead Student & Group Members

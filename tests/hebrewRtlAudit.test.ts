@@ -164,16 +164,18 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(viteConfig).toMatch(/base:\s*['"]\.\/['"]/);
   });
 
-  it('configures src/index.css with RTL direction, @media print rules, and exact 5cm × 10cm A4 landscape QR label classes', () => {
+  it('configures src/index.css with RTL direction, @media print rules, and exact 5cm × 7cm A4 portrait QR label classes (16 per sheet)', () => {
     const css = readFileSync(resolve(SRC_DIR, 'index.css'), 'utf8');
     expect(css).toMatch(/direction:\s*rtl/);
     expect(css).toContain('@media print');
-    expect(css).toContain('size: A4 landscape');
-    expect(css).toContain('.qr-label-5x10');
+    expect(css).toContain('size: A4 portrait');
+    expect(css).toContain('margin: 5mm');
+    expect(css).toContain('.qr-label-5x7');
+    expect(css).not.toContain('.qr-label-5x10');
     expect(css).toContain('width: 5cm');
-    expect(css).toContain('height: 10cm');
+    expect(css).toContain('height: 7cm');
     expect(css).toContain('.qr-bulk-grid-a4');
-    expect(css).toContain('repeat(5, 5cm)');
+    expect(css).toContain('repeat(4, 5cm)');
   });
 
   it('uses HashRouter (never BrowserRouter) and defines all 8 required Spec §7 routes', () => {
@@ -387,7 +389,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       'utf8'
     );
     expect(adminAquariumsSource).toContain('תפריט האכלה (מזון וכמות)');
-    expect(adminAquariumsSource).toContain('דורש האכלה בחגים');
+    expect(adminAquariumsSource).toContain('כולל שבתות וחגים');
 
     // Duty role (תורן — weekend & holiday feeding) across UI & Admin
     const dutySource = readFileSync(
@@ -398,7 +400,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(dutySource).toContain('מה האקווריום אוכל');
     expect(dutySource).toContain('isWeekendOrHolidayAquarium');
     expect(layoutSource).toContain('תורנות סופ״ש וחגים');
-    expect(formSource).toContain('דורש האכלה גם בחגים');
+    expect(formSource).toContain('כולל שבתות וחגים');
     expect(adminUsersSource).toContain('תורנים מאושרים מראש');
     expect(adminUsersSource).toContain('תורן');
 
@@ -491,24 +493,59 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(formSource).toContain(qrEmailNotice);
     expect(qrSource).toContain(qrEmailNotice);
 
-    // Exact 5cm × 10cm portrait A4 printable QR labels with embedded center logo (only 6 minimal elements) & Admin bulk print
+    // Separate cleaning days (ימי ניקוי / cleaning_days) & updated "כולל שבתות וחגים" wording across forms, views & labels
+    for (const [label, src] of [
+      ['src/pages/AquariumFormPage.tsx', formSource],
+      ['src/pages/admin/AdminAquariumsTab.tsx', adminAquariumsSource],
+      ['src/pages/PrintableQrPage.tsx', qrSource],
+      ['src/pages/admin/BulkQrPrintView.tsx', bulkQrSource],
+    ] as const) {
+      expect(src, `${label} must include ימי ניקוי`).toContain('ימי ניקוי');
+      expect(src, `${label} must wire cleaning_days`).toContain('cleaning_days');
+      expect(src, `${label} must use "כולל שבתות וחגים"`).toContain('כולל שבתות וחגים');
+      expect(src, `${label} must not contain stale "כולל חגים"`).not.toContain('כולל חגים');
+    }
+    expect(detailSource).toContain('ימי ניקוי');
+    expect(detailSource).toContain('cleaning_days');
+    expect(detailSource).toContain('כולל שבתות וחגים');
+    expect(aquariumsListSource).toContain('ימי ניקוי');
+    expect(aquariumsListSource).toContain('cleaning_days');
+    expect(aquariumsListSource).toContain('כולל שבתות וחגים');
+    expect(dutySource).toContain('כולל שבתות וחגים');
+
+    // Exact 5cm × 7cm portrait A4 printable QR labels (4×4 = 16 per sheet) with embedded center logo & Admin bulk print
     const scanInstructionHe = 'סרקו במצלמת הטלפון לתיעוד האכלה או דיווח על תקלה';
     for (const [label, src] of [
       ['src/pages/PrintableQrPage.tsx', qrSource],
       ['src/pages/admin/BulkQrPrintView.tsx', bulkQrSource],
     ] as const) {
-      expect(src, `${label} must use .qr-label-5x10`).toContain('qr-label-5x10');
+      expect(src, `${label} must use .qr-label-5x7`).toContain('qr-label-5x7');
+      expect(src, `${label} must not use stale .qr-label-5x10`).not.toContain('qr-label-5x10');
       expect(src, `${label} must import logo_white.jpg`).toContain('logo_white.jpg');
+      expect(src, `${label} must use QR size={106}`).toContain('size={106}');
       expect(src, `${label} must use QR error correction level="H"`).toContain('level="H"');
       expect(src, `${label} must configure imageSettings`).toContain('imageSettings');
       expect(src, `${label} must excavate center logo`).toContain('excavate: true');
-      for (const field of ['תלמידים:', 'מורים:', 'ימי האכלה:', scanInstructionHe]) {
+      expect(src, `${label} must indicate 5×7 ס״מ size`).toContain('5×7 ס״מ');
+      expect(src, `${label} must not contain stale 5×10 ס״מ`).not.toContain('5×10 ס״מ');
+      for (const field of [
+        'תלמידים:',
+        'מורים:',
+        'ימי האכלה:',
+        'ימי ניקוי:',
+        'כולל שבתות וחגים',
+        scanInstructionHe,
+      ]) {
         expect(src, `${label} missing QR label detail "${field}"`).toContain(field);
       }
     }
+    expect(qrSource).toContain('16 תוויות');
     expect(bulkQrSource).toContain('qr-bulk-grid-a4');
-    expect(bulkQrSource).toContain('5×10 ס״מ');
-    expect(adminAquariumsSource).toContain('5×10 ס״מ');
+    expect(bulkQrSource).toContain('16 תוויות');
+    expect(bulkQrSource).toContain('Math.ceil(aquariums.length / 16)');
+    expect(adminAquariumsSource).toContain('5×7 ס״מ');
+    expect(adminAquariumsSource).not.toContain('5×10 ס״מ');
+    expect(adminAquariumsSource).toContain('16 תוויות');
     expect(adminAquariumsSource).toContain('בחר הכל פעילים');
     expect(adminAquariumsSource).toContain('נקה בחירה');
     expect(adminAquariumsSource).toContain('תוויות QR בדף אחד');

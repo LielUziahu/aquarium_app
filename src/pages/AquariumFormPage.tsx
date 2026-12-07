@@ -10,6 +10,7 @@ import {
   Plus,
   Save,
   Search,
+  Sparkles,
   Sun,
   Trash2,
   UserCheck,
@@ -37,6 +38,7 @@ import {
   DEFAULT_ACTION_TYPE,
   DEFAULT_AQUARIUM_PURPOSES,
   type Aquarium,
+  type DayOfWeek,
   type FeedingPlanItem,
   type User,
 } from '../types/models';
@@ -80,6 +82,7 @@ export function AquariumFormPage() {
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [selectedTeacherIds, setSelectedTeacherIds] = useState<string[]>([]);
   const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
+  const [cleaningDays, setCleaningDays] = useState<DayOfWeek[]>([]);
   const [needsHolidayCare, setNeedsHolidayCare] = useState<boolean>(false);
   const [dailyFeedingsCount, setDailyFeedingsCount] = useState<number>(1);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
@@ -153,6 +156,7 @@ export function AquariumFormPage() {
       );
       setSelectedTeacherIds(existingAquarium.teacher_ids ?? []);
       setScheduleDays(existingAquarium.schedule_days);
+      setCleaningDays(existingAquarium.cleaning_days ?? []);
       setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
       setDailyFeedingsCount(getAquariumDailyFeedingsCount(existingAquarium));
       setPhotoDataUrl(existingAquarium.photo_data_url ?? null);
@@ -384,6 +388,14 @@ export function AquariumFormPage() {
     );
   };
 
+  const toggleCleaningDay = (day: DayOfWeek) => {
+    setCleaningDays((prev) =>
+      prev.includes(day)
+        ? prev.filter((d) => d !== day)
+        : ([...prev, day].sort((a, b) => a - b) as DayOfWeek[])
+    );
+  };
+
   const toggleMember = (uid: string) => {
     if (!canManageMembers) return;
     const isCurrentlySelected = selectedMemberIds.includes(uid);
@@ -464,6 +476,7 @@ export function AquariumFormPage() {
             location: location.trim(),
             contents: contents.trim(),
             schedule_days: scheduleDays,
+            cleaning_days: cleaningDays,
             needs_holiday_care: needsHolidayCare,
             ...(photoDataUrl ? { photo_data_url: photoDataUrl } : {}),
             ...(userCanEditDailyFeedings
@@ -497,6 +510,7 @@ export function AquariumFormPage() {
             member_ids: finalMembers,
             teacher_ids: selectedTeacherIds,
             schedule_days: scheduleDays,
+            cleaning_days: cleaningDays,
             needs_holiday_care: needsHolidayCare,
             action_type: DEFAULT_ACTION_TYPE,
             feeding_plan: normalizedFeedingPlan,
@@ -891,13 +905,13 @@ export function AquariumFormPage() {
           )}
         </section>
 
-        {/* Section 3: Treatment Schedule */}
+        {/* Section 3: Feeding & Cleaning Schedule */}
         <section className="card p-5 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
             <div className="flex items-center gap-2">
               <Calendar className="h-5 w-5 text-teal-700" aria-hidden="true" />
               <h2 className="text-base font-bold text-slate-900">
-                ימי טיפול בשבוע <span className="text-rose-600">*</span>
+                ימי האכלה בשבוע <span className="text-rose-600">*</span>
               </h2>
             </div>
 
@@ -921,7 +935,7 @@ export function AquariumFormPage() {
                 onClick={() => setScheduleDays([])}
                 className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100"
               >
-                ניקוי
+                איפוס
               </button>
             </div>
           </div>
@@ -949,13 +963,13 @@ export function AquariumFormPage() {
           </div>
 
           <div className="flex items-center justify-between rounded-xl bg-teal-50/80 px-4 py-2.5 text-sm text-teal-900">
-            <span className="font-semibold">תדירות שבועית מחושבת:</span>
+            <span className="font-semibold">תדירות האכלה שבועית:</span>
             <span className="font-extrabold">
               {formatWeeklyFrequencyHebrew(scheduleDays)}
             </span>
           </div>
 
-          {/* Holiday Duty Toggle */}
+          {/* Holiday & Weekend Duty Toggle */}
           <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/60 p-3.5 transition hover:bg-amber-50">
             <input
               type="checkbox"
@@ -966,14 +980,71 @@ export function AquariumFormPage() {
             <div className="space-y-0.5">
               <div className="flex items-center gap-1.5 text-sm font-extrabold text-amber-950">
                 <Sun className="h-4 w-4 text-amber-600" aria-hidden="true" />
-                <span>דורש האכלה גם בחגים (תורן חגים)</span>
+                <span>כולל שבתות וחגים</span>
               </div>
               <p className="text-xs leading-relaxed text-amber-900/80">
-                אקווריומים המתוכננים לימי שישי או שבת, או שמסומנים כאן להאכלה
-                בחגים, יופיעו אוטומטית במסך התורנות של תורני הסופ״ש והחגים.
+                דורש האכלה גם בשבתות ובחגים — אקווריומים המתוכננים לימי שישי או
+                שבת, או שמסומנים כאן ככולל שבתות וחגים, יופיעו אוטומטית במסך
+                התורנות של תורני הסופ״ש והחגים.
               </p>
             </div>
           </label>
+
+          {/* Separate Cleaning Days Selector (Optional) */}
+          <div className="border-t border-slate-100 pt-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-5 w-5 text-sky-600" aria-hidden="true" />
+                <h3 className="text-base font-bold text-slate-900">
+                  ימי ניקוי
+                </h3>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                  אופציונלי
+                </span>
+              </div>
+
+              {cleaningDays.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setCleaningDays([])}
+                  className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100"
+                >
+                  איפוס ימי ניקוי
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
+              {DAY_INDICES.map((dayIdx) => {
+                const selected = cleaningDays.includes(dayIdx);
+                return (
+                  <button
+                    key={`clean-${dayIdx}`}
+                    type="button"
+                    onClick={() => toggleCleaningDay(dayIdx)}
+                    aria-pressed={selected}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl border-2 px-3 py-3 text-sm font-bold transition ${
+                      selected
+                        ? 'border-sky-600 bg-sky-600 text-white shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-sky-300 hover:bg-sky-50/50'
+                    }`}
+                  >
+                    {selected && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                    <span>{HEBREW_DAYS[dayIdx]}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center justify-between rounded-xl bg-sky-50/80 px-4 py-2.5 text-sm text-sky-900">
+              <span className="font-semibold">תדירות ניקוי שבועית:</span>
+              <span className="font-extrabold">
+                {cleaningDays.length === 0
+                  ? 'לא הוגדרו ימי ניקוי'
+                  : formatWeeklyFrequencyHebrew(cleaningDays)}
+              </span>
+            </div>
+          </div>
 
           {/* Admin-only Daily Feedings Count Selector */}
           {userCanEditDailyFeedings && (

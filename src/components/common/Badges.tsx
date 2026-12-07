@@ -188,7 +188,7 @@ export function LocationBadge({ location }: { location?: string | null }) {
   );
 }
 
-export function HolidayBadge({ label = 'כולל חגים' }: { label?: string }) {
+export function HolidayBadge({ label = 'כולל שבתות וחגים' }: { label?: string }) {
   return (
     <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
       <Sun className="h-3 w-3 shrink-0 text-amber-600" aria-hidden="true" />

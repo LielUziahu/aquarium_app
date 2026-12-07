@@ -116,7 +116,14 @@ export function PrintableQrPage() {
   const feedingDaysText = useMemo(() => {
     if (!aquarium) return '';
     const days = formatScheduleDaysHebrew(aquarium.schedule_days, true);
-    return aquarium.needs_holiday_care ? `${days} • כולל חגים` : days;
+    return aquarium.needs_holiday_care ? `${days} • כולל שבתות וחגים` : days;
+  }, [aquarium]);
+
+  const cleaningDaysText = useMemo(() => {
+    if (!aquarium?.cleaning_days || aquarium.cleaning_days.length === 0) {
+      return '';
+    }
+    return formatScheduleDaysHebrew(aquarium.cleaning_days, true);
   }, [aquarium]);
 
   const handlePrint = () => {
@@ -226,48 +233,48 @@ export function PrintableQrPage() {
 
       {/* Screen-only size guide */}
       <p className="no-print text-center text-xs font-medium text-slate-500">
-        גודל תווית להדפסה: 5×10 ס״מ • מותאם להדפסה על דף A4 לרוחב (עד 10 תוויות בדף בהדפסה מרוכזת)
+        גודל תווית להדפסה: 5×7 ס״מ • מותאם להדפסה על דף A4 (עד 16 תוויות בדף בהדפסה מרוכזת)
       </p>
 
-      {/* Print-Ready Exact 5cm × 10cm Portrait RTL Label */}
+      {/* Print-Ready Exact 5cm × 7cm Portrait RTL Label */}
       <div className="flex justify-center overflow-x-auto py-1 print:block print:overflow-visible print:py-0">
         <article
           dir="rtl"
-          className="qr-label-5x10 shrink-0 shadow-md print:shadow-none"
+          className="qr-label-5x7 shrink-0 shadow-md print:shadow-none"
         >
           {/* 1. Aquarium Name */}
-          <h1 className="line-clamp-2 text-center text-[14px] font-extrabold leading-tight text-slate-950">
+          <h1 className="truncate text-center text-[12px] font-extrabold leading-tight text-slate-950">
             {aquarium.code_or_name}
           </h1>
 
           {/* 2. Centered QR Code with embedded Mevo'ot Yam logo */}
-          <div className="flex flex-col items-center justify-center gap-1.5">
+          <div className="flex flex-col items-center justify-center gap-1">
             <div className="flex items-center justify-center bg-white">
               <QRCodeSVG
                 value={qrUrl}
-                size={146}
+                size={106}
                 level="H"
                 includeMargin={false}
                 bgColor="#ffffff"
                 fgColor="#0f172a"
                 imageSettings={{
                   src: logoWhite,
-                  height: 30,
-                  width: 30,
+                  height: 22,
+                  width: 22,
                   excavate: true,
                 }}
               />
             </div>
 
             {/* 3. Exact scan instruction */}
-            <p className="text-center text-[10px] font-bold leading-snug text-slate-800">
+            <p className="text-center text-[8.5px] font-bold leading-[1.15] text-slate-800">
               {QR_LABEL_INSTRUCTION_HE}
             </p>
           </div>
 
-          {/* 4-6. Students, Supervising Teachers & Feeding Days */}
-          <div className="space-y-1 border-t border-slate-300 pt-1.5 text-right text-[10.5px] leading-snug text-slate-900">
-            <p className="line-clamp-3">
+          {/* 4-7. Students, Supervising Teachers, Feeding Days & Cleaning Days */}
+          <div className="space-y-0.5 border-t border-slate-300 pt-1 text-right text-[8.5px] leading-[1.2] text-slate-900">
+            <p className="line-clamp-2">
               <span className="font-bold">תלמידים: </span>
               <span>
                 {allStudentNames.length > 0
@@ -277,7 +284,7 @@ export function PrintableQrPage() {
             </p>
 
             {supervisingTeacherNames.length > 0 && (
-              <p className="line-clamp-2">
+              <p className="line-clamp-1">
                 <span className="font-bold">מורים: </span>
                 <span>{supervisingTeacherNames.join(', ')}</span>
               </p>
@@ -287,6 +294,13 @@ export function PrintableQrPage() {
               <span className="font-bold">ימי האכלה: </span>
               <span>{feedingDaysText}</span>
             </p>
+
+            {cleaningDaysText && (
+              <p className="line-clamp-1">
+                <span className="font-bold">ימי ניקוי: </span>
+                <span>{cleaningDaysText}</span>
+              </p>
+            )}
           </div>
         </article>
       </div>

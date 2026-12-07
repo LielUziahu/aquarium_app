@@ -114,6 +114,7 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
         member_ids: ['stu-1', 'stu-2'],
         teacher_ids: ['tch-1'],
         schedule_days: [0, 2, 4],
+        cleaning_days: [1, 4],
         needs_holiday_care: true,
         daily_feedings_count: 2,
         feeding_plan: [
@@ -143,7 +144,9 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     expect(rendered.html).toContain('יואב לוי');
     expect(rendered.html).toContain('נועה מזרחי');
     expect(rendered.html).toContain('ביוחקר');
-    expect(rendered.html).toContain('ראשון, שלישי, חמישי (כולל תורנות חגים)');
+    expect(rendered.html).toContain('ראשון, שלישי, חמישי (כולל שבתות וחגים)');
+    expect(rendered.html).toContain('ימי ניקוי:');
+    expect(rendered.html).toContain('שני, חמישי');
     expect(rendered.html).toContain('2 האכלות ביום');
     expect(rendered.html).toContain('ארטמיה');
     expect(rendered.html).toContain('כופתיות &lt;2 מ״מ&gt;');
@@ -168,7 +171,8 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     expect(rendered.text).toContain('תאריך פתיחה: 06/12/2026 (06/12/2026 11:15)');
     expect(rendered.text).toContain('חברי קבוצה: דנה <כהן>, יואב לוי');
     expect(rendered.text).toContain('מורים מלווים: נועה מזרחי');
-    expect(rendered.text).toContain('ימי טיפול: ראשון, שלישי, חמישי (כולל תורנות חגים)');
+    expect(rendered.text).toContain('ימי האכלה: ראשון, שלישי, חמישי (כולל שבתות וחגים)');
+    expect(rendered.text).toContain('ימי ניקוי: שני, חמישי');
     expect(rendered.text).toContain('https://lieluziahu.github.io/aquarium_app/#/aquariums/aq-coral-7/qr');
     expect(rendered.text).toContain('ארטמיה: 2 גרם');
   });

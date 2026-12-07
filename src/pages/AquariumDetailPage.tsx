@@ -536,7 +536,7 @@ export function AquariumDetailPage() {
                   {aquarium.needs_holiday_care && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-0.5 text-xs font-bold text-amber-100 ring-1 ring-inset ring-amber-300/40">
                       <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                      תורנות חגים
+                      כולל שבתות וחגים
                     </span>
                   )}
                   {dailyTarget > 1 && (
@@ -594,7 +594,7 @@ export function AquariumDetailPage() {
         )}
 
         {/* Quick Metadata Summary */}
-        <div className="grid grid-cols-1 gap-3 p-5 text-sm sm:grid-cols-3 sm:px-6">
+        <div className="grid grid-cols-1 gap-3 p-5 text-sm sm:grid-cols-2 lg:grid-cols-4 sm:px-6">
           <div className="rounded-xl bg-slate-50 p-3">
             <div className="text-xs font-semibold text-slate-500">
               פעולה נדרשת
@@ -606,14 +606,31 @@ export function AquariumDetailPage() {
 
           <div className="rounded-xl bg-slate-50 p-3">
             <div className="text-xs font-semibold text-slate-500">
-              ימי טיפול בשבוע
+              ימי האכלה
             </div>
             <div className="mt-0.5 font-bold text-slate-800">
               {formatScheduleDaysHebrew(aquarium.schedule_days, true)}
             </div>
             <div className="text-xs text-slate-500">
               {formatWeeklyFrequencyHebrew(aquarium.schedule_days)}
+              {aquarium.needs_holiday_care ? ' • כולל שבתות וחגים' : ''}
             </div>
+          </div>
+
+          <div className="rounded-xl bg-sky-50/70 p-3">
+            <div className="text-xs font-semibold text-sky-700">
+              ימי ניקוי
+            </div>
+            <div className="mt-0.5 font-bold text-slate-800">
+              {aquarium.cleaning_days && aquarium.cleaning_days.length > 0
+                ? formatScheduleDaysHebrew(aquarium.cleaning_days, true)
+                : 'לא הוגדרו'}
+            </div>
+            {aquarium.cleaning_days && aquarium.cleaning_days.length > 0 && (
+              <div className="text-xs text-sky-800/80">
+                {formatWeeklyFrequencyHebrew(aquarium.cleaning_days)}
+              </div>
+            )}
           </div>
 
           <div className="rounded-xl bg-slate-50 p-3">
@@ -1066,7 +1083,7 @@ export function AquariumDetailPage() {
               <PurposeBadge purpose={aquarium.purpose || 'כללי'} />
               <LocationBadge location={aquarium.location} />
               {aquarium.needs_holiday_care && (
-                <HolidayBadge label="תורנות חגים" />
+                <HolidayBadge label="כולל שבתות וחגים" />
               )}
             </dd>
           </div>

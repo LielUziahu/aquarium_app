@@ -10,6 +10,7 @@ import {
   Plus,
   QrCode,
   Search,
+  Sparkles,
   UserCheck,
   Users,
   Utensils,
@@ -490,7 +491,9 @@ export function AquariumsListPage() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
                     <LocationBadge location={aq.location} />
-                    {aq.needs_holiday_care && <HolidayBadge label="כולל חגים" />}
+                    {aq.needs_holiday_care && (
+                      <HolidayBadge label="כולל שבתות וחגים" />
+                    )}
                     {dailyTarget > 1 && (
                       <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
                         {dailyTarget} האכלות ביום
@@ -572,17 +575,38 @@ export function AquariumsListPage() {
                     )}
 
                     <div className="flex items-center justify-between gap-2">
-                      <dt className="inline-flex items-center gap-1.5 font-semibold text-slate-500">
+                      <dt className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-slate-500">
                         <Calendar className="h-3.5 w-3.5 text-teal-600" aria-hidden="true" />
-                        לוח טיפולים
+                        ימי האכלה
                       </dt>
                       <dd className="truncate font-medium text-slate-800">
-                        {formatScheduleDaysHebrew(aq.schedule_days, true)} •{' '}
+                        {formatScheduleDaysHebrew(aq.schedule_days, true)}
+                        {aq.needs_holiday_care && (
+                          <span className="font-semibold text-amber-800">
+                            {' '}• כולל שבתות וחגים
+                          </span>
+                        )}
+                        {' • '}
                         <span className="text-slate-500">
                           {formatWeeklyFrequencyHebrew(aq.schedule_days)}
                         </span>
                       </dd>
                     </div>
+
+                    {aq.cleaning_days && aq.cleaning_days.length > 0 && (
+                      <div className="flex items-center justify-between gap-2">
+                        <dt className="inline-flex shrink-0 items-center gap-1.5 font-semibold text-slate-500">
+                          <Sparkles className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                          ימי ניקוי
+                        </dt>
+                        <dd className="truncate font-medium text-sky-900">
+                          {formatScheduleDaysHebrew(aq.cleaning_days, true)} •{' '}
+                          <span className="text-slate-500">
+                            {formatWeeklyFrequencyHebrew(aq.cleaning_days)}
+                          </span>
+                        </dd>
+                      </div>
+                    )}
 
                     {aq.contents && (
                       <div className="flex items-start justify-between gap-2">

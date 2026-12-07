@@ -239,8 +239,20 @@ export function renderQrPrintEmail({
 
   const scheduleBase = formatScheduleDaysHe(aquarium?.schedule_days);
   const scheduleLabel = aquarium?.needs_holiday_care
-    ? `${scheduleBase} (כולל תורנות חגים)`
+    ? `${scheduleBase} (כולל שבתות וחגים)`
     : scheduleBase;
+
+  const validCleaningDays = Array.isArray(aquarium?.cleaning_days)
+    ? Array.from(
+        new Set(
+          aquarium.cleaning_days.filter(
+            (d) => Number.isInteger(d) && d >= 0 && d <= 6
+          )
+        )
+      ).sort((a, b) => a - b)
+    : [];
+  const cleaningLabel =
+    validCleaningDays.length > 0 ? formatScheduleDaysHe(validCleaningDays) : '';
 
   const dailyFeedings =
     typeof aquarium?.daily_feedings_count === 'number' &&
@@ -370,9 +382,17 @@ export function renderQrPrintEmail({
             <td style="padding:10px 14px;border-bottom:1px solid #e2e8f0;color:#334155;text-align:right;">${escapeHtml(startDateHe)} (${escapeHtml(createdTimeHe)})</td>
           </tr>
           <tr>
-            <td style="padding:10px 14px;color:#64748b;font-weight:700;text-align:right;">ימי טיפול:</td>
-            <td style="padding:10px 14px;color:#334155;text-align:right;">${escapeHtml(scheduleLabel)}${dailyFeedings > 1 ? ` • ${dailyFeedings} האכלות ביום` : ''}</td>
-          </tr>
+            <td style="padding:10px 14px;${cleaningLabel ? 'border-bottom:1px solid #e2e8f0;' : ''}color:#64748b;font-weight:700;text-align:right;">ימי האכלה:</td>
+            <td style="padding:10px 14px;${cleaningLabel ? 'border-bottom:1px solid #e2e8f0;' : ''}color:#334155;text-align:right;">${escapeHtml(scheduleLabel)}${dailyFeedings > 1 ? ` • ${dailyFeedings} האכלות ביום` : ''}</td>
+          </tr>${
+            cleaningLabel
+              ? `
+          <tr>
+            <td style="padding:10px 14px;color:#64748b;font-weight:700;text-align:right;">ימי ניקוי:</td>
+            <td style="padding:10px 14px;color:#334155;text-align:right;">${escapeHtml(cleaningLabel)}</td>
+          </tr>`
+              : ''
+          }
         </table>
 
         ${feedingPlanHtml}
@@ -404,7 +424,8 @@ export function renderQrPrintEmail({
     `חברי קבוצה: ${memberNames.length > 0 ? memberNames.join(', ') : leadName}`,
     `מורים מלווים: ${teacherNames.length > 0 ? teacherNames.join(', ') : 'לא שויכו'}`,
     `תאריך פתיחה: ${startDateHe} (${createdTimeHe})`,
-    `ימי טיפול: ${scheduleLabel}${dailyFeedings > 1 ? ` (${dailyFeedings} האכלות ביום)` : ''}`,
+    `ימי האכלה: ${scheduleLabel}${dailyFeedings > 1 ? ` (${dailyFeedings} האכלות ביום)` : ''}`,
+    ...(cleaningLabel ? [`ימי ניקוי: ${cleaningLabel}`] : []),
   ];
 
   if (feedingPlan.length > 0) {

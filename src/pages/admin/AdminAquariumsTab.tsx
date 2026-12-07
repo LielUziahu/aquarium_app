@@ -15,6 +15,7 @@ import {
   QrCode,
   RotateCcw,
   Search,
+  Sparkles,
   Square,
   Trash2,
   UserCheck,
@@ -24,6 +25,7 @@ import {
 import {
   DAILY_FEEDINGS_OPTIONS,
   type Aquarium,
+  type DayOfWeek,
   type FeedingPlanItem,
   type IssueReport,
   type SystemSettings,
@@ -78,6 +80,7 @@ interface EditFormState {
   member_ids: string[];
   teacher_ids: string[];
   schedule_days: number[];
+  cleaning_days: DayOfWeek[];
   needs_holiday_care: boolean;
   feeding_plan: FeedingPlanItem[];
 }
@@ -235,6 +238,7 @@ export function AdminAquariumsTab({
       member_ids: [...aq.member_ids],
       teacher_ids: [...(aq.teacher_ids ?? [])],
       schedule_days: [...aq.schedule_days],
+      cleaning_days: [...(aq.cleaning_days ?? [])],
       needs_holiday_care: Boolean(aq.needs_holiday_care),
       feeding_plan: (aq.feeding_plan ?? []).map((item) => ({
         food: item.food,
@@ -300,6 +304,16 @@ export function AdminAquariumsTab({
       schedule_days: editForm.schedule_days.includes(day)
         ? editForm.schedule_days.filter((d) => d !== day)
         : [...editForm.schedule_days, day].sort((a, b) => a - b),
+    });
+  };
+
+  const handleToggleCleaningDay = (day: DayOfWeek) => {
+    if (!editForm) return;
+    setEditForm({
+      ...editForm,
+      cleaning_days: editForm.cleaning_days.includes(day)
+        ? editForm.cleaning_days.filter((d) => d !== day)
+        : ([...editForm.cleaning_days, day].sort((a, b) => a - b) as DayOfWeek[]),
     });
   };
 
@@ -388,6 +402,7 @@ export function AdminAquariumsTab({
           ),
           teacher_ids: normalizeTeacherIds(editForm.teacher_ids),
           schedule_days: editForm.schedule_days,
+          cleaning_days: editForm.cleaning_days,
           needs_holiday_care: editForm.needs_holiday_care,
           feeding_plan: normalizedFeedingPlan,
         },
@@ -541,8 +556,8 @@ export function AdminAquariumsTab({
 
         <p className="text-xs text-slate-500">
           {selectedAquariums.length > 0
-            ? `נבחרו ${selectedAquariums.length} אקווריומים להדפסה משותפת (גודל כל תווית 5×10 ס״מ • עד 10 תוויות בדף A4 לרוחב).`
-            : 'סמנו מספר אקווריומים בתיבות הסימון למטה כדי להדפיס עד 10 תוויות QR (5×10 ס״מ) על דף A4 אחד לחיסכון בנייר.'}
+            ? `נבחרו ${selectedAquariums.length} אקווריומים להדפסה משותפת (גודל כל תווית 5×7 ס״מ • עד 16 תוויות בדף A4).`
+            : 'סמנו מספר אקווריומים בתיבות הסימון למטה כדי להדפיס עד 16 תוויות QR (5×7 ס״מ) על דף A4 אחד לחיסכון בנייר.'}
         </p>
       </div>
 
@@ -766,7 +781,7 @@ export function AdminAquariumsTab({
                               {aq.needs_holiday_care && (
                                 <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
                                   <CalendarClock className="h-3 w-3 text-amber-700" aria-hidden="true" />
-                                  חגים
+                                  כולל שבתות וחגים
                                 </span>
                               )}
                             </div>
@@ -813,8 +828,16 @@ export function AdminAquariumsTab({
                           )}
                         </div>
                         <p className="mt-1 text-xs text-slate-700">
+                          <span className="font-semibold text-slate-900">ימי האכלה:</span>{' '}
                           {formatScheduleDaysHebrew(aq.schedule_days, true)}
+                          {aq.needs_holiday_care ? ' • כולל שבתות וחגים' : ''}
                         </p>
+                        {aq.cleaning_days && aq.cleaning_days.length > 0 && (
+                          <p className="mt-0.5 text-xs text-cyan-900">
+                            <span className="font-semibold">ימי ניקוי:</span>{' '}
+                            {formatScheduleDaysHebrew(aq.cleaning_days, true)}
+                          </p>
+                        )}
                         <p className="text-[11px] text-slate-400">
                           {formatWeeklyFrequencyHebrew(aq.schedule_days)}
                         </p>
@@ -1232,11 +1255,11 @@ export function AdminAquariumsTab({
               </p>
             </div>
 
-            {/* Schedule Days */}
+            {/* Feeding Schedule Days */}
             <div>
               <div className="mb-1.5 flex items-center justify-between">
                 <span className="text-sm font-semibold text-slate-700">
-                  ימי טיפול בשבוע
+                  ימי האכלה בשבוע
                 </span>
                 <span className="text-xs font-bold text-teal-700">
                   {formatWeeklyFrequencyHebrew(editForm.schedule_days)}
@@ -1276,7 +1299,7 @@ export function AdminAquariumsTab({
                 />
                 <span>
                   <strong className="block font-bold text-amber-950">
-                    דורש האכלה בחגים (תורן)
+                    כולל שבתות וחגים (תורן)
                   </strong>
                   <span className="mt-0.5 block text-amber-900/80">
                     אקווריומים המתוכננים לשישי/שבת או מסומנים כאן מוצגים אוטומטית למשתמשים
@@ -1284,6 +1307,41 @@ export function AdminAquariumsTab({
                   </span>
                 </span>
               </label>
+            </div>
+
+            {/* Cleaning Schedule Days */}
+            <div className="rounded-2xl border border-cyan-200/80 bg-cyan-50/40 p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                  <Sparkles className="h-4 w-4 text-cyan-700" aria-hidden="true" />
+                  ימי ניקוי (אופציונלי)
+                </span>
+                <span className="text-xs font-bold text-cyan-800">
+                  {editForm.cleaning_days.length > 0
+                    ? formatScheduleDaysHebrew(editForm.cleaning_days, true)
+                    : 'לא נבחרו ימי ניקוי'}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {HEBREW_DAYS.map((dayName, dayIndex) => {
+                  const day = dayIndex as DayOfWeek;
+                  const active = editForm.cleaning_days.includes(day);
+                  return (
+                    <button
+                      key={`clean-${dayName}`}
+                      type="button"
+                      onClick={() => handleToggleCleaningDay(day)}
+                      className={`rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                        active
+                          ? 'border-cyan-600 bg-cyan-600 text-white shadow-sm'
+                          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {dayName}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             {/* Supervising Teachers Checklist */}

@@ -463,7 +463,7 @@ export function DutyTrackingPage() {
           }
           description={
             dutyAquariums.length === 0
-              ? 'אקווריומים עם ימי טיפול בשישי או בשבת, או שמסומנים כ"דורש האכלה גם בחגים", יופיעו כאן אוטומטית.'
+              ? 'אקווריומים עם ימי האכלה בשישי או בשבת, או שמסומנים כ"כולל שבתות וחגים", יופיעו כאן אוטומטית.'
               : 'נסו לנקות את מילות החיפוש או לשנות את מסנן המיקום והסטטוס.'
           }
           action={
@@ -571,7 +571,9 @@ export function DutyTrackingPage() {
                         שבת
                       </span>
                     )}
-                    {aq.needs_holiday_care && <HolidayBadge label="חגים" />}
+                    {aq.needs_holiday_care && (
+                      <HolidayBadge label="כולל שבתות וחגים" />
+                    )}
                   </div>
 
                   {/* Today's Execution Info */}

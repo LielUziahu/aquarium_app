@@ -68,22 +68,22 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Exact 5cm × 10cm portrait printable QR label & A4 landscape 5×2 bulk grid */
-.qr-label-5x10 {
+/* Exact 5cm × 7cm portrait printable QR label & A4 portrait 4×4 bulk grid (16 per sheet) */
+.qr-label-5x7 {
   width: 5cm;
-  height: 10cm;
+  height: 7cm;
   box-sizing: border-box;
   direction: rtl;
   text-align: right;
   background-color: #ffffff;
   color: #0f172a;
   border: 1px solid #1e293b;
-  padding: 3mm 2.5mm;
+  padding: 2mm;
   display: flex;
   flex-direction: column;
   align-items: stretch;
   justify-content: space-between;
-  gap: 2mm;
+  gap: 1mm;
   overflow: hidden;
   break-inside: avoid;
   page-break-inside: avoid;
@@ -96,11 +96,11 @@
   justify-content: center;
 }
 
-/* Print optimization for single & bulk 5cm × 10cm A4 landscape QR labels (5×2 = 10 per sheet) */
+/* Print optimization for single & bulk 5cm × 7cm A4 portrait QR labels (4×4 = 16 per sheet) */
 @media print {
   @page {
-    size: A4 landscape;
-    margin: 4mm;
+    size: A4 portrait;
+    margin: 5mm;
   }
 
   html,
@@ -129,9 +129,9 @@
     max-width: none !important;
   }
 
-  .qr-label-5x10 {
+  .qr-label-5x7 {
     width: 5cm !important;
-    height: 10cm !important;
+    height: 7cm !important;
     box-sizing: border-box !important;
     box-shadow: none !important;
     border: 1px solid #1e293b !important;
@@ -142,7 +142,7 @@
 
   .qr-bulk-grid-a4 {
     display: grid !important;
-    grid-template-columns: repeat(5, 5cm) !important;
+    grid-template-columns: repeat(4, 5cm) !important;
     gap: 0 !important;
     justify-content: center !important;
     margin: 0 auto !important;
