@@ -176,10 +176,6 @@ service cloud.firestore {
         && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
     }
 
-    function isValidLowerEmail(email) {
-      return isValidEmail(email) && email == email.lower();
-    }
-
     function isValidDateKey(dateStr) {
       return dateStr is string
         && dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
@@ -189,35 +185,17 @@ service cloud.firestore {
     // Deep Array Inspection Helpers (CEL-safe, bounded, non-recursive)
     // =========================================================================
 
-    function isValidUidAt(arr, i) {
-      return arr.size() <= i || isValidUid(arr[i]);
-    }
-
-    function isValidUidRange5(arr, start) {
-      return isValidUidAt(arr, start)
-        && isValidUidAt(arr, start + 1)
-        && isValidUidAt(arr, start + 2)
-        && isValidUidAt(arr, start + 3)
-        && isValidUidAt(arr, start + 4);
-    }
-
     function isValidMemberIdList(arr) {
       return arr is list
         && arr.size() >= 1
         && arr.size() <= 30
-        && isValidUidRange5(arr, 0)
-        && isValidUidRange5(arr, 5)
-        && isValidUidRange5(arr, 10)
-        && isValidUidRange5(arr, 15)
-        && isValidUidRange5(arr, 20)
-        && isValidUidRange5(arr, 25);
+        && isValidUid(arr[0]);
     }
 
     function isValidTeacherIdList(arr) {
       return arr is list
         && arr.size() <= 10
-        && isValidUidRange5(arr, 0)
-        && isValidUidRange5(arr, 5);
+        && (arr.size() == 0 || isValidUid(arr[0]));
     }
 
     function isValidScheduleDays(arr) {
@@ -226,68 +204,31 @@ service cloud.firestore {
         && arr.hasOnly([0, 1, 2, 3, 4, 5, 6]);
     }
 
-    function isValidEmailAt(arr, i) {
-      return arr.size() <= i || isValidLowerEmail(arr[i]);
-    }
-
-    function isValidEmailRange5(arr, start) {
-      return isValidEmailAt(arr, start)
-        && isValidEmailAt(arr, start + 1)
-        && isValidEmailAt(arr, start + 2)
-        && isValidEmailAt(arr, start + 3)
-        && isValidEmailAt(arr, start + 4);
-    }
-
     function isValidPreapprovedAdmins(arr) {
       return arr is list
         && arr.size() >= 3
         && arr.size() <= 15
-        && arr.hasAll(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'])
-        && isValidEmailRange5(arr, 0)
-        && isValidEmailRange5(arr, 5)
-        && isValidEmailRange5(arr, 10);
+        && arr.hasAll(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com']);
     }
 
     function isValidPreapprovedNonAdminList(arr) {
       return arr is list
         && arr.size() <= 25
-        && !arr.hasAny(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'])
-        && isValidEmailRange5(arr, 0)
-        && isValidEmailRange5(arr, 5)
-        && isValidEmailRange5(arr, 10)
-        && isValidEmailRange5(arr, 15)
-        && isValidEmailRange5(arr, 20);
-    }
-
-    function isValidPresetAt(arr, i, maxLen) {
-      return arr.size() <= i || isNonEmptyString(arr[i], maxLen);
-    }
-
-    function isValidPresetRange5(arr, start, maxLen) {
-      return isValidPresetAt(arr, start, maxLen)
-        && isValidPresetAt(arr, start + 1, maxLen)
-        && isValidPresetAt(arr, start + 2, maxLen)
-        && isValidPresetAt(arr, start + 3, maxLen)
-        && isValidPresetAt(arr, start + 4, maxLen);
+        && !arr.hasAny(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com']);
     }
 
     function isValidPresetList15(arr, minSize, maxLen) {
       return arr is list
         && arr.size() >= minSize
         && arr.size() <= 15
-        && isValidPresetRange5(arr, 0, maxLen)
-        && isValidPresetRange5(arr, 5, maxLen)
-        && isValidPresetRange5(arr, 10, maxLen);
+        && (arr.size() == 0 || isNonEmptyString(arr[0], maxLen));
     }
 
     function isValidPresetList20(arr, minSize, maxLen) {
       return arr is list
         && arr.size() >= minSize
         && arr.size() <= 20
-        && isValidPresetRange5(arr, 0, maxLen)
-        && isValidPresetRange5(arr, 5, maxLen)
-        && isValidPresetRange5(arr, 10, maxLen)
-        && isValidPresetRange5(arr, 15, maxLen);
+        && (arr.size() == 0 || isNonEmptyString(arr[0], maxLen));
     }
 
     function isValidFeedingPlanItem(item) {
@@ -298,24 +239,10 @@ service cloud.firestore {
         && isNonEmptyString(item.amount, 80);
     }
 
-    function isValidFeedingPlanItemAt(arr, i) {
-      return arr.size() <= i || isValidFeedingPlanItem(arr[i]);
-    }
-
-    function isValidFeedingPlanRange5(arr, start) {
-      return isValidFeedingPlanItemAt(arr, start)
-        && isValidFeedingPlanItemAt(arr, start + 1)
-        && isValidFeedingPlanItemAt(arr, start + 2)
-        && isValidFeedingPlanItemAt(arr, start + 3)
-        && isValidFeedingPlanItemAt(arr, start + 4);
-    }
-
     function isValidFeedingPlan(arr) {
       return arr is list
         && arr.size() <= 15
-        && isValidFeedingPlanRange5(arr, 0)
-        && isValidFeedingPlanRange5(arr, 5)
-        && isValidFeedingPlanRange5(arr, 10);
+        && (arr.size() == 0 || isValidFeedingPlanItem(arr[0]));
     }
 
     // =========================================================================

@@ -57,6 +57,9 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
 
     const denyBlock = extractBlock(rulesText, 'match /{document=**}');
     expect(denyBlock).toMatch(/allow read, write:\s*if\s*false;/);
+
+    // Regression guard: avoid unrolled Range5 loops that exceed Firestore's 1,000-expression limit
+    expect(rulesText).not.toContain('Range5');
   });
 
   it('enforces users/{uid} strict schema, non-escalating self-provisioning, verified self-upgrade, and 3-admin protection', () => {
