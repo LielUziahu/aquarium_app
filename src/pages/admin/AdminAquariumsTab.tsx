@@ -433,11 +433,19 @@ export function AdminAquariumsTab({
     }
   };
 
-  const availableTeachers = useMemo(
-    () =>
-      users.filter(
-        (u) => u.is_active && (u.role === 'teacher' || u.role === 'admin')
-      ),
+  const availableTeachers = useMemo(() => {
+    const legacyTeacherIds = new Set([
+      ...(editingAquarium?.teacher_ids ?? []),
+      ...(editForm?.teacher_ids ?? []),
+    ]);
+    return users.filter(
+      (u) =>
+        u.role === 'teacher' && (u.is_active || legacyTeacherIds.has(u.uid))
+    );
+  }, [users, editingAquarium, editForm?.teacher_ids]);
+
+  const studentFilterOptions = useMemo(
+    () => users.filter((u) => u.role === 'student'),
     [users]
   );
 
@@ -446,7 +454,10 @@ export function AdminAquariumsTab({
       [editingAquarium?.lead_student_id, editForm?.lead_student_id].filter(Boolean)
     );
     return users.filter(
-      (u) => u.role === 'student' || legacyLeadIds.has(u.uid)
+      (u) =>
+        u.role !== 'admin' &&
+        u.role !== 'duty' &&
+        (u.role === 'student' || legacyLeadIds.has(u.uid))
     );
   }, [users, editingAquarium, editForm?.lead_student_id]);
 
@@ -457,7 +468,10 @@ export function AdminAquariumsTab({
       ...(editForm?.lead_student_id ? [editForm.lead_student_id] : []),
     ]);
     const eligible = users.filter(
-      (u) => u.role === 'student' || legacyMemberIds.has(u.uid)
+      (u) =>
+        u.role !== 'admin' &&
+        u.role !== 'duty' &&
+        (u.role === 'student' || legacyMemberIds.has(u.uid))
     );
     const q = memberSearch.trim().toLowerCase();
     if (!q) return eligible;
@@ -586,7 +600,7 @@ export function AdminAquariumsTab({
               className="input-field"
             >
               <option value="all">כל התלמידים האחראים</option>
-              {users.map((u) => (
+              {studentFilterOptions.map((u) => (
                 <option key={u.uid} value={u.uid}>
                   {u.display_name}
                 </option>
@@ -1254,7 +1268,7 @@ export function AdminAquariumsTab({
               </div>
               {availableTeachers.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-teal-200 bg-white/70 px-3 py-3 text-center text-xs text-slate-500">
-                  לא נמצאו מורים או מנהלים פעילים במערכת.
+                  לא נמצאו מורים פעילים במערכת.
                 </p>
               ) : (
                 <div className="max-h-40 space-y-1 overflow-y-auto pr-1">

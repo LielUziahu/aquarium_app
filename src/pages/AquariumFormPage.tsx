@@ -170,24 +170,27 @@ export function AquariumFormPage() {
     [users]
   );
 
-  // Lead student selector is strictly limited to active students (never standalone 'duty' accounts),
-  // keeping only a legacy already-assigned UID in edit mode if present.
+  // Lead student selector is strictly limited to active students
+  // (never 'admin' or 'duty' accounts); only a legacy non-admin/non-duty UID
+  // may appear for teachers/admins when editing an existing aquarium.
   const leadStudentOptions = useMemo(() => {
-    const legacyLeadUid = isEditMode
-      ? existingAquarium?.lead_student_id ?? null
-      : null;
     const students = activeUsers.filter((u) => u.role === 'student');
+    const legacyLeadUid =
+      isEditMode && isTeacherOrAdmin
+        ? existingAquarium?.lead_student_id ?? null
+        : null;
     if (legacyLeadUid && !students.some((u) => u.uid === legacyLeadUid)) {
       const legacyUser = users.find((u) => u.uid === legacyLeadUid);
-      if (legacyUser) {
+      if (
+        legacyUser &&
+        legacyUser.role !== 'admin' &&
+        legacyUser.role !== 'duty'
+      ) {
         return [legacyUser, ...students];
       }
     }
-    if (students.length === 0 && !isEditMode && userProfile) {
-      return [userProfile];
-    }
     return students;
-  }, [activeUsers, users, isEditMode, existingAquarium, userProfile]);
+  }, [activeUsers, users, isEditMode, isTeacherOrAdmin, existingAquarium]);
 
   // Ensure default leadStudentId in create mode matches an available option
   useEffect(() => {
@@ -314,16 +317,14 @@ export function AquariumFormPage() {
     const q = memberSearch.trim().toLowerCase();
     return activeUsers.filter((u) => {
       if (u.uid === leadStudentId) return false;
-      // Standalone 'duty' (תורן) role is NOT part of student working groups
-      // and must never be shown to students in group pickers.
-      if (
-        u.role === 'duty' &&
-        (!isTeacherOrAdmin || !isEditMode || !originalMemberSet.has(u.uid))
-      ) {
+      // Standalone 'duty' (תורן) and 'admin' (מנהל מערכת) roles are NOT part of
+      // student working groups and must never be shown to students in group pickers.
+      if (u.role === 'duty' || u.role === 'admin') {
         return false;
       }
       const isStudent = u.role === 'student';
-      const isLegacyAssigned = isEditMode && originalMemberSet.has(u.uid);
+      const isLegacyAssigned =
+        isEditMode && isTeacherOrAdmin && originalMemberSet.has(u.uid);
       if (!isStudent && !isLegacyAssigned) return false;
       if (!q) return true;
       return (
@@ -340,9 +341,10 @@ export function AquariumFormPage() {
     memberSearch,
   ]);
 
+  // Supervising teachers picker is strictly scoped to 'teacher' accounts
+  // (system admins already automatically receive all malfunction alerts).
   const allActiveTeachers = useMemo(
-    () =>
-      activeUsers.filter((u) => u.role === 'teacher' || u.role === 'admin'),
+    () => activeUsers.filter((u) => u.role === 'teacher'),
     [activeUsers]
   );
 
@@ -1016,9 +1018,14 @@ export function AquariumFormPage() {
             {isTeacherOrAdmin ? (
               <select
                 id="aq-lead"
-                value={leadStudentId}
+                value={
+                  leadStudentOptions.some((u) => u.uid === leadStudentId)
+                    ? leadStudentId
+                    : ''
+                }
                 onChange={(e) => {
                   const nextLead = e.target.value;
+                  if (!nextLead) return;
                   setLeadStudentId(nextLead);
                   setSelectedMemberIds((prev) =>
                     prev.filter((uid) => uid !== nextLead)
@@ -1026,11 +1033,20 @@ export function AquariumFormPage() {
                 }}
                 className="input-field"
               >
-                {leadStudentOptions.map((u) => (
-                  <option key={u.uid} value={u.uid}>
-                    {u.display_name} ({u.email})
-                  </option>
-                ))}
+                {leadStudentOptions.length === 0 ? (
+                  <option value="">אין תלמידים פעילים רשומים במערכת</option>
+                ) : (
+                  <>
+                    {!leadStudentOptions.some((u) => u.uid === leadStudentId) && (
+                      <option value="">בחרו תלמיד אחראי...</option>
+                    )}
+                    {leadStudentOptions.map((u) => (
+                      <option key={u.uid} value={u.uid}>
+                        {u.display_name} ({u.email})
+                      </option>
+                    ))}
+                  </>
+                )}
               </select>
             ) : (
               <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm">

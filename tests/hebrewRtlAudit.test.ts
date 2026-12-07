@@ -459,13 +459,20 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     );
     expect(dailyTrackingSource).toContain('האקווריומים שלי בלבד');
 
-    // Standalone 'duty' (תורן) separation from student working groups & graduation cohorts
-    expect(formSource).toContain("u.role === 'duty'");
+    // Standalone 'duty' (תורן) & 'admin' (מנהל מערכת) separation from student working groups,
+    // graduation cohorts, and teacher-only 'מורים מלווים' pickers
+    expect(formSource).toContain("u.role === 'duty' || u.role === 'admin'");
     expect(formSource).toContain("const isStudent = u.role === 'student'");
+    expect(formSource).toContain("activeUsers.filter((u) => u.role === 'teacher')");
+    expect(formSource).not.toContain("u.role === 'teacher' || u.role === 'admin'");
     expect(adminUsersSource).toContain(
       "const cohortEligible = users.filter((u) => u.role === 'student')"
     );
     expect(adminAquariumsSource).toContain('availableLeadStudentsForEdit');
+    expect(adminAquariumsSource).toContain("u.role !== 'admin'");
+    expect(adminAquariumsSource).toContain("u.role !== 'duty'");
+    expect(adminAquariumsSource).toContain("u.role === 'teacher' &&");
+    expect(adminAquariumsSource).not.toContain("u.role === 'teacher' || u.role === 'admin'");
     expect(appSource).toContain(
       "const requiresGraduationYear = userProfile?.role === 'student'"
     );
