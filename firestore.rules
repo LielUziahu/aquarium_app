@@ -30,7 +30,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 3 optional fields, no extraneous keys):
+// Fields (strict schema — 12 required + 5 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -46,6 +46,8 @@ rules_version = '2';
 //   - closed_at: timestamp | null (required; null when active, == request.time when closing)
 //   - feeding_plan: list<map> (optional, 0..15 items, each { food: non-empty string <= 120, amount: non-empty string <= 80 }; any creator may set on create; immutable for students on update — only teachers/admins may edit)
 //   - needs_holiday_care: bool (optional; marks aquarium for weekend/holiday duty care)
+//   - photo_data_url: string | null (mandatory non-empty image data URL <= 280000 chars on create; optional/backward-compatible on update)
+//   - daily_feedings_count: int (optional, 1..5; on create non-admins may omit or set 1; only admins may set > 1 or modify on update)
 //
 // Collection: care_logs/{logId}
 // Document ID: `${aquarium_id}__${date_key}` (primary daily idempotent log),
@@ -537,7 +539,9 @@ service cloud.firestore {
           'created_at',
           'closed_at',
           'feeding_plan',
-          'needs_holiday_care'
+          'needs_holiday_care',
+          'photo_data_url',
+          'daily_feedings_count'
         ])
         && hasRequiredFields([
           'id',
@@ -573,7 +577,16 @@ service cloud.firestore {
           || (data.status == 'closed' && data.closed_at is timestamp)
         )
         && (!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))
-        && (!('needs_holiday_care' in data) || data.needs_holiday_care is bool);
+        && (!('needs_holiday_care' in data) || data.needs_holiday_care is bool)
+        && (!('photo_data_url' in data)
+          || data.photo_data_url == null
+          || (data.photo_data_url is string
+            && data.photo_data_url.size() <= 280000
+            && data.photo_data_url.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$')))
+        && (!('daily_feedings_count' in data)
+          || (data.daily_feedings_count is int
+            && data.daily_feedings_count >= 1
+            && data.daily_feedings_count <= 5));
     }
 
     function isValidAquariumStatusTransition() {
@@ -872,6 +885,12 @@ service cloud.firestore {
 
       allow create: if isActiveUser()
         && isValidAquarium(aquariumId, request.resource.data)
+        && 'photo_data_url' in request.resource.data
+        && request.resource.data.photo_data_url is string
+        && request.resource.data.photo_data_url.size() > 0
+        && (!('daily_feedings_count' in request.resource.data)
+          || request.resource.data.daily_feedings_count == 1
+          || isAdmin())
         && request.resource.data.status == 'active'
         && request.resource.data.closed_at == null
         && request.resource.data.created_at == request.time
@@ -887,30 +906,31 @@ service cloud.firestore {
         && areImmutableFieldsUnchanged(['id', 'created_at'])
         && isValidAquariumStatusTransition()
         && (
-          // 1. Admin: full override — edit active/closed (including feeding_plan), reassign members/lead, close, or reopen
+          // 1. Admin: full override — edit active/closed (including feeding_plan, photo_data_url, daily_feedings_count), reassign members/lead, close, or reopen
           isAdmin()
 
-          // 2. Teacher: edit details/members/lead/schedule/feeding_plan and close any active aquarium (cannot reopen)
+          // 2. Teacher: edit details/members/lead/schedule/feeding_plan/photo_data_url and close any active aquarium (cannot modify daily_feedings_count or reopen)
           || (
             isTeacher()
             && resource.data.status == 'active'
+            && areImmutableFieldsUnchanged(['id', 'created_at', 'daily_feedings_count'])
           )
 
-          // 3. Lead Student: edit own active aquarium, manage members (respecting removal policy),
-          //    and close it (cannot transfer lead_student_id, modify feeding_plan, or reopen)
+          // 3. Lead Student: edit own active aquarium (including photo_data_url), manage members (respecting removal policy),
+          //    and close it (cannot transfer lead_student_id, modify feeding_plan or daily_feedings_count, or reopen)
           || (
             isActiveUser()
             && resource.data.status == 'active'
             && isAquariumLeadData(resource.data)
-            && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan'])
+            && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count'])
             && (
               leadStudentCanRemoveMembers()
               || request.resource.data.member_ids.hasAll(resource.data.member_ids)
             )
           )
 
-          // 4. Non-lead Group Member: edit safe metadata/schedule ONLY when policy enables it;
-          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, or feeding_plan
+          // 4. Non-lead Group Member: edit safe metadata/schedule/photo_data_url ONLY when policy enables it;
+          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, feeding_plan, or daily_feedings_count
           || (
             isActiveUser()
             && resource.data.status == 'active'
@@ -925,7 +945,8 @@ service cloud.firestore {
               'location',
               'schedule_days',
               'action_type',
-              'needs_holiday_care'
+              'needs_holiday_care',
+              'photo_data_url'
             ])
           )
         );

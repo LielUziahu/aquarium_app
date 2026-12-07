@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DAILY_FEEDINGS_OPTIONS,
   DEFAULT_AQUARIUM_LOCATIONS,
   DEFAULT_SYSTEM_SETTINGS,
   GRADUATION_YEARS,
+  MAX_DAILY_FEEDINGS,
   type Aquarium,
   type CareLog,
   type IssueReport,
@@ -10,7 +12,11 @@ import {
 } from '../src/types/models';
 import { extractAquariumIdFromQr } from '../src/utils/qrParse';
 import { buildComplianceReport } from '../src/utils/complianceReport';
-import { computeScaledDimensions } from '../src/utils/imageCompress';
+import {
+  computeScaledDimensions,
+  computeSquareCropRect,
+} from '../src/utils/imageCompress';
+import { buildDailyCareLogSlotDocId } from '../src/services/careLogsService';
 import {
   MAX_ISSUE_PHOTO_DATA_URL_LENGTH,
   validateIssuePhotoDataUrl,
@@ -36,11 +42,14 @@ import {
   canAccessDutyView,
   canCloseAquarium,
   canEditAquarium,
+  canEditDailyFeedingsCount,
   canEditFeedingPlan,
   canLogCare,
   canManageIssues,
+  canQuickLogCareWithoutQr,
   canReportIssue,
   canViewAquarium,
+  getAquariumDailyFeedingsCount,
   isWeekendOrHolidayAquarium,
   resolveEffectiveUpgradeRole,
   resolveInitialUserRole,
@@ -75,7 +84,7 @@ describe('Feature #1: qrParse (extractAquariumIdFromQr)', () => {
 });
 
 describe('Feature #4: Mevo\'ot Yam room/zone locations presets', () => {
-  it('defines all 11 official Mevo\'ot Yam rooms and preserves locations in merged settings', () => {
+  it('defines all 13 official Mevo\'ot Yam rooms (incl. מעבדה & חדר אצות) and preserves locations in merged settings', () => {
     expect(DEFAULT_AQUARIUM_LOCATIONS).toEqual([
       'אולם מספר 1',
       'אולם ים תיכון',
@@ -88,10 +97,12 @@ describe('Feature #4: Mevo\'ot Yam room/zone locations presets', () => {
       'חדר ניסויים 2',
       'חצר מזרחית',
       'חצר מערבית',
+      'מעבדה',
+      'חדר אצות',
     ]);
-    expect(DEFAULT_SYSTEM_SETTINGS.locations).toHaveLength(11);
+    expect(DEFAULT_SYSTEM_SETTINGS.locations).toHaveLength(13);
 
-    // Pre-existing Firestore settings doc without `locations` falls back to 11 rooms
+    // Pre-existing Firestore settings doc without `locations` falls back to 13 rooms
     const mergedFallback = mergeWithDefaultSettings({
       students_view_all_aquariums: true,
     });
@@ -586,5 +597,180 @@ describe('Graduation Year (שנת סיום לימודים 2027-2032)', () => {
     expect(() => normalizeGraduationYear(2026)).toThrow(GRADUATION_YEAR_ERROR_HE);
     expect(() => normalizeGraduationYear(2033)).toThrow(GRADUATION_YEAR_ERROR_HE);
     expect(() => normalizeGraduationYear(2028.5)).toThrow(GRADUATION_YEAR_ERROR_HE);
+  });
+});
+
+describe('Square aquarium photo crop, multi-feeding slots, quick-log RBAC, and multi-feeding compliance', () => {
+  it('computes centered 1:1 square crop rects for landscape, portrait, and square images', () => {
+    expect(computeSquareCropRect(1600, 900)).toEqual({ sx: 350, sy: 0, size: 900 });
+    expect(computeSquareCropRect(900, 1600)).toEqual({ sx: 0, sy: 350, size: 900 });
+    expect(computeSquareCropRect(640, 640)).toEqual({ sx: 0, sy: 0, size: 640 });
+    expect(computeSquareCropRect(0, 640)).toEqual({ sx: 0, sy: 0, size: 0 });
+  });
+
+  it('builds deterministic daily care log slot doc IDs and clamps daily_feedings_count to 1..5', () => {
+    expect(MAX_DAILY_FEEDINGS).toBe(5);
+    expect(DAILY_FEEDINGS_OPTIONS).toEqual([1, 2, 3, 4, 5]);
+
+    expect(buildDailyCareLogSlotDocId('aq-1', '2026-12-06', 1)).toBe('aq-1__2026-12-06');
+    expect(buildDailyCareLogSlotDocId('aq-1', '2026-12-06', 0)).toBe('aq-1__2026-12-06');
+    expect(buildDailyCareLogSlotDocId('aq-1', '2026-12-06', 2)).toBe('aq-1__2026-12-06__2');
+    expect(buildDailyCareLogSlotDocId('aq-1', '2026-12-06', 5)).toBe('aq-1__2026-12-06__5');
+
+    expect(getAquariumDailyFeedingsCount({})).toBe(1);
+    expect(getAquariumDailyFeedingsCount({ daily_feedings_count: 3 })).toBe(3);
+    expect(getAquariumDailyFeedingsCount({ daily_feedings_count: 9 })).toBe(5);
+    expect(getAquariumDailyFeedingsCount({ daily_feedings_count: 0 })).toBe(1);
+  });
+
+  it('restricts daily_feedings_count editing to Admin and quick-log without QR to Admin/Teacher/Duty', () => {
+    const admin: User = {
+      uid: 'adm-1',
+      display_name: 'מנהל',
+      email: 'mevohaki@gmail.com',
+      role: 'admin',
+      is_active: true,
+      created_at: null,
+    };
+    const teacher: User = {
+      uid: 'tch-1',
+      display_name: 'מורה',
+      email: 'teacher@school.il',
+      role: 'teacher',
+      is_active: true,
+      created_at: null,
+    };
+    const duty: User = {
+      uid: 'duty-1',
+      display_name: 'תורן',
+      email: 'duty@school.il',
+      role: 'duty',
+      is_active: true,
+      created_at: null,
+    };
+    const student: User = {
+      uid: 'stu-1',
+      display_name: 'תלמיד',
+      email: 'student@school.il',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    };
+
+    const holidayTank: Aquarium = {
+      id: 'aq-hol',
+      code_or_name: 'אקווריום חגים',
+      description: '',
+      purpose: 'ניסוי',
+      contents: '',
+      lead_student_id: 'stu-1',
+      member_ids: ['stu-1'],
+      schedule_days: [0, 5],
+      needs_holiday_care: true,
+      action_type: 'האכלה',
+      status: 'active',
+      created_at: null,
+      closed_at: null,
+    };
+    const weekdayTank: Aquarium = {
+      ...holidayTank,
+      id: 'aq-wkday',
+      schedule_days: [0, 2],
+      needs_holiday_care: false,
+    };
+    const closedTank: Aquarium = { ...holidayTank, status: 'closed' };
+
+    expect(canEditDailyFeedingsCount(admin)).toBe(true);
+    expect(canEditDailyFeedingsCount(teacher)).toBe(false);
+    expect(canEditDailyFeedingsCount(duty)).toBe(false);
+    expect(canEditDailyFeedingsCount(student)).toBe(false);
+    expect(canEditDailyFeedingsCount(null)).toBe(false);
+
+    expect(canQuickLogCareWithoutQr(admin, weekdayTank)).toBe(true);
+    expect(canQuickLogCareWithoutQr(teacher, weekdayTank)).toBe(true);
+    expect(canQuickLogCareWithoutQr(duty, holidayTank)).toBe(true);
+    expect(canQuickLogCareWithoutQr(duty, weekdayTank)).toBe(false);
+    expect(canQuickLogCareWithoutQr(student, holidayTank)).toBe(false);
+    expect(canQuickLogCareWithoutQr(admin, closedTank)).toBe(false);
+  });
+
+  it('requires all daily_feedings_count logs for a scheduled day to count as completed in buildComplianceReport', () => {
+    const stu: User = {
+      uid: 'stu-1',
+      display_name: 'דנה כהן',
+      email: 'dana@school.il',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    };
+    // 7-day window ending 2026-12-06 (Sun): scheduled on Tue(12-01) and Sun(12-06) -> 2 scheduled days, 2 feedings/day
+    const twiceDailyTank: Aquarium = {
+      id: 'aq-2x',
+      code_or_name: 'אקווריום האכלה כפולה',
+      location: 'חדר אצות',
+      description: '',
+      purpose: 'ניסוי',
+      contents: '',
+      lead_student_id: 'stu-1',
+      member_ids: ['stu-1'],
+      schedule_days: [0, 2],
+      action_type: 'האכלה',
+      daily_feedings_count: 2,
+      status: 'active',
+      created_at: { toDate: () => new Date('2026-11-01T08:00:00Z') } as unknown as Aquarium['created_at'],
+      closed_at: null,
+    };
+
+    const careLogs: CareLog[] = [
+      // Tue 12-01: ONLY 1 of 2 feedings -> counts as MISSED / incomplete!
+      {
+        id: 'aq-2x__2026-12-01',
+        aquarium_id: 'aq-2x',
+        user_id: 'stu-1',
+        user_display_name: 'דנה כהן',
+        action_type: 'האכלה',
+        date_key: '2026-12-01',
+        performed_at: null,
+        note: null,
+        updated_by_admin_id: null,
+      },
+      // Sun 12-06: BOTH 2 of 2 feedings -> counts as COMPLETED!
+      {
+        id: 'aq-2x__2026-12-06',
+        aquarium_id: 'aq-2x',
+        user_id: 'stu-1',
+        user_display_name: 'דנה כהן',
+        action_type: 'האכלה',
+        date_key: '2026-12-06',
+        performed_at: null,
+        note: null,
+        updated_by_admin_id: null,
+      },
+      {
+        id: 'aq-2x__2026-12-06__2',
+        aquarium_id: 'aq-2x',
+        user_id: 'stu-1',
+        user_display_name: 'דנה כהן',
+        action_type: 'האכלה',
+        date_key: '2026-12-06',
+        performed_at: null,
+        note: null,
+        updated_by_admin_id: null,
+      },
+    ];
+
+    const report = buildComplianceReport({
+      aquariums: [twiceDailyTank],
+      careLogs,
+      issues: [],
+      users: [stu],
+      windowDays: 7,
+      endDateKey: '2026-12-06',
+    });
+
+    expect(report.rows[0].scheduledDaysCount).toBe(2);
+    expect(report.rows[0].completedDaysCount).toBe(1);
+    expect(report.rows[0].missedDaysCount).toBe(1);
+    expect(report.rows[0].completionRate).toBe(50);
   });
 });

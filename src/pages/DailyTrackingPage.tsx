@@ -16,7 +16,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  canQuickLogCareWithoutQr,
+  getAquariumDailyFeedingsCount,
   getUnscheduledAquariumsWithOpenIssues,
+  logCareAction,
   resolveAquariumMembers,
   subscribeAllAquariums,
   subscribeCareLogsByDate,
@@ -40,6 +43,7 @@ import {
   shiftIsraelDateKey,
 } from '../utils/israelTime';
 import {
+  AquariumThumbnail,
   CareStatusBadge,
   EmptyState,
   ErrorAlert,
@@ -88,6 +92,54 @@ export function DailyTrackingPage() {
   const [issueStatus, setIssueStatus] = useState<IssueStatus>('resolved');
   const [resolutionNote, setResolutionNote] = useState('');
   const [savingIssue, setSavingIssue] = useState(false);
+
+  // Per-aquarium quick care logging lock
+  const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
+
+  const handleQuickLogCare = async (aq: Aquarium) => {
+    if (!userProfile || loggingById[aq.id]) return;
+    setLoggingById((prev) => ({ ...prev, [aq.id]: true }));
+    const target = getAquariumDailyFeedingsCount(aq);
+    try {
+      const result = await logCareAction(
+        {
+          aquarium_id: aq.id,
+          action_type: aq.action_type,
+          date_key: selectedDateKey,
+        },
+        userProfile,
+        aq
+      );
+      if (result.alreadyLoggedToday) {
+        showToast(
+          `כבר הושלמה פעולת ${aq.action_type} בתאריך זה באקווריום ${aq.code_or_name}`,
+          'warning'
+        );
+      } else if (result.queuedOffline) {
+        showToast(
+          `אין קליטה — תיעוד ${aq.code_or_name} נשמר במכשיר ויסתנכרן אוטומטית`,
+          'warning'
+        );
+      } else if (target > 1) {
+        showToast(
+          `תועדה ${aq.action_type} (${result.completedCountToday ?? 1}/${target}) באקווריום ${aq.code_or_name}`,
+          'success'
+        );
+      } else {
+        showToast(
+          `תועדה ${aq.action_type} באקווריום ${aq.code_or_name} בהצלחה!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'שגיאה בתיעוד הפעולה. נסו שוב.',
+        'error'
+      );
+    } finally {
+      setLoggingById((prev) => ({ ...prev, [aq.id]: false }));
+    }
+  };
 
   // Subscribe to all aquariums, all open issues, and users
   useEffect(() => {
@@ -222,7 +274,8 @@ export function DailyTrackingPage() {
     const total = scheduledAquariums.length;
     let done = 0;
     for (const aq of scheduledAquariums) {
-      if ((logsByAquarium.get(aq.id)?.length ?? 0) > 0) {
+      const target = getAquariumDailyFeedingsCount(aq);
+      if ((logsByAquarium.get(aq.id)?.length ?? 0) >= target) {
         done += 1;
       }
     }
@@ -236,7 +289,7 @@ export function DailyTrackingPage() {
     return scheduledAquariums.filter((aq) => {
       const aqLogs = logsByAquarium.get(aq.id) ?? [];
       const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
-      const isDone = aqLogs.length > 0;
+      const isDone = aqLogs.length >= getAquariumDailyFeedingsCount(aq);
 
       if (tableFilter === 'done' && !isDone) return false;
       if (tableFilter === 'pending' && isDone) return false;
@@ -508,24 +561,41 @@ export function DailyTrackingPage() {
                   className="rounded-xl border border-rose-200 bg-white p-3.5 shadow-sm space-y-2.5"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <Link
-                          to={`/aquariums/${aquarium.id}`}
-                          className="text-sm font-extrabold text-slate-900 hover:text-teal-700"
-                        >
-                          {aquarium.code_or_name}
-                        </Link>
-                        <LocationBadge location={aquarium.location} />
-                      </div>
-                      <div className="text-xs text-slate-500">
-                        אחראי: {leadName}
-                        {aquarium.description ? ` • ${aquarium.description}` : ''}
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <AquariumThumbnail
+                        photoUrl={aquarium.photo_data_url}
+                        name={aquarium.code_or_name}
+                        size="sm"
+                        onClick={
+                          aquarium.photo_data_url
+                            ? () =>
+                                setLightboxPhoto({
+                                  url: aquarium.photo_data_url!,
+                                  title: aquarium.code_or_name,
+                                  subtitle: aquarium.location?.trim() || undefined,
+                                })
+                            : undefined
+                        }
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/aquariums/${aquarium.id}`}
+                            className="text-sm font-extrabold text-slate-900 hover:text-teal-700"
+                          >
+                            {aquarium.code_or_name}
+                          </Link>
+                          <LocationBadge location={aquarium.location} />
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          אחראי: {leadName}
+                          {aquarium.description ? ` • ${aquarium.description}` : ''}
+                        </div>
                       </div>
                     </div>
                     <Link
                       to={`/aquariums/${aquarium.id}`}
-                      className="inline-flex items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-teal-50 hover:text-teal-800"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-teal-50 hover:text-teal-800"
                     >
                       פתיחה
                       <ExternalLink className="h-3 w-3" aria-hidden="true" />
@@ -704,7 +774,14 @@ export function DailyTrackingPage() {
                   {filteredRows.map((aq) => {
                     const aqLogs = logsByAquarium.get(aq.id) ?? [];
                     const latestLog = aqLogs[0] ?? null;
-                    const isDone = Boolean(latestLog);
+                    const dailyTarget = getAquariumDailyFeedingsCount(aq);
+                    const completedCount = aqLogs.length;
+                    const isDone = completedCount >= dailyTarget;
+                    const userCanQuickLog = canQuickLogCareWithoutQr(
+                      userProfile,
+                      aq
+                    );
+                    const isLoggingThis = Boolean(loggingById[aq.id]);
                     const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
                     const members = resolveAquariumMembers(aq, usersById);
                     const lead = members.find((m) => m.is_lead);
@@ -723,15 +800,36 @@ export function DailyTrackingPage() {
                       >
                         {/* 1. זיהוי אקווריום */}
                         <td className="px-4 py-3.5 align-top">
-                          <Link
-                            to={`/aquariums/${aq.id}`}
-                            className="font-extrabold text-teal-800 hover:text-teal-950 hover:underline"
-                          >
-                            {aq.code_or_name}
-                          </Link>
-                          <div className="mt-1 flex flex-wrap items-center gap-1">
-                            {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
-                            <LocationBadge location={aq.location} />
+                          <div className="flex items-start gap-2.5">
+                            <AquariumThumbnail
+                              photoUrl={aq.photo_data_url}
+                              name={aq.code_or_name}
+                              size="sm"
+                              onClick={
+                                aq.photo_data_url
+                                  ? () =>
+                                      setLightboxPhoto({
+                                        url: aq.photo_data_url!,
+                                        title: aq.code_or_name,
+                                        subtitle: aq.location?.trim() || undefined,
+                                      })
+                                  : undefined
+                              }
+                            />
+                            <div className="min-w-0">
+                              <Link
+                                to={`/aquariums/${aq.id}`}
+                                className="font-extrabold text-teal-800 hover:text-teal-950 hover:underline"
+                              >
+                                {aq.code_or_name}
+                              </Link>
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                {aq.purpose && (
+                                  <PurposeBadge purpose={aq.purpose} />
+                                )}
+                                <LocationBadge location={aq.location} />
+                              </div>
+                            </div>
                           </div>
                         </td>
 
@@ -754,23 +852,59 @@ export function DailyTrackingPage() {
 
                         {/* 4. פעולה נדרשת */}
                         <td className="px-4 py-3.5 align-top font-semibold text-slate-800">
-                          {aq.action_type}
+                          <div>{aq.action_type}</div>
+                          {dailyTarget > 1 && (
+                            <div className="mt-0.5 text-[11px] font-bold text-indigo-700">
+                              {dailyTarget} האכלות ביום
+                            </div>
+                          )}
                         </td>
 
                         {/* 5. מצב ביצוע (independent of malfunctions!) */}
-                        <td className="px-4 py-3.5 align-top">
-                          <CareStatusBadge done={isDone} />
+                        <td className="px-4 py-3.5 align-top space-y-1.5">
+                          <CareStatusBadge
+                            done={isDone}
+                            completedCount={completedCount}
+                            dailyTarget={dailyTarget}
+                          />
+                          {userCanQuickLog && !isDone && (
+                            <div>
+                              <button
+                                type="button"
+                                onClick={() => void handleQuickLogCare(aq)}
+                                disabled={isLoggingThis}
+                                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                              >
+                                <CheckCircle2
+                                  className="h-3.5 w-3.5"
+                                  aria-hidden="true"
+                                />
+                                <span>
+                                  {isLoggingThis
+                                    ? 'מתעד...'
+                                    : dailyTarget > 1
+                                      ? `אישור ${aq.action_type} (${completedCount + 1}/${dailyTarget})`
+                                      : `אישור ${aq.action_type}`}
+                                </span>
+                              </button>
+                            </div>
+                          )}
                         </td>
 
                         {/* 6. מבצע ושעה */}
                         <td className="px-4 py-3.5 align-top">
                           {latestLog ? (
-                            <div>
-                              <div className="font-bold text-slate-800">
-                                {latestLog.user_display_name}
-                              </div>
-                              <div className="mt-0.5 text-xs font-medium text-slate-500">
-                                {formatIsraelTime(latestLog.performed_at) || 'בוצע'}
+                            <div className="space-y-1">
+                              <div>
+                                <div className="font-bold text-slate-800">
+                                  {latestLog.user_display_name}
+                                </div>
+                                <div className="mt-0.5 text-xs font-medium text-slate-500">
+                                  {formatIsraelTime(latestLog.performed_at) ||
+                                    'בוצע'}
+                                  {completedCount > 1 &&
+                                    ` (${completedCount} תיעודים)`}
+                                </div>
                               </div>
                             </div>
                           ) : (
@@ -778,7 +912,7 @@ export function DailyTrackingPage() {
                               to={`/aquariums/${aq.id}`}
                               className="inline-flex items-center gap-1 rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800 transition hover:bg-teal-100"
                             >
-                              תיעוד טיפול
+                              פתיחה
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />
                             </Link>
                           )}
@@ -859,7 +993,11 @@ export function DailyTrackingPage() {
             {filteredRows.map((aq) => {
               const aqLogs = logsByAquarium.get(aq.id) ?? [];
               const latestLog = aqLogs[0] ?? null;
-              const isDone = Boolean(latestLog);
+              const dailyTarget = getAquariumDailyFeedingsCount(aq);
+              const completedCount = aqLogs.length;
+              const isDone = completedCount >= dailyTarget;
+              const userCanQuickLog = canQuickLogCareWithoutQr(userProfile, aq);
+              const isLoggingThis = Boolean(loggingById[aq.id]);
               const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
               const members = resolveAquariumMembers(aq, usersById);
               const lead = members.find((m) => m.is_lead);
@@ -872,21 +1010,44 @@ export function DailyTrackingPage() {
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <div className="space-y-1">
-                      <Link
-                        to={`/aquariums/${aq.id}`}
-                        className="text-base font-extrabold text-teal-800"
-                      >
-                        {aq.code_or_name}
-                      </Link>
-                      <div>
-                        <LocationBadge location={aq.location} />
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      <AquariumThumbnail
+                        photoUrl={aq.photo_data_url}
+                        name={aq.code_or_name}
+                        size="sm"
+                        onClick={
+                          aq.photo_data_url
+                            ? () =>
+                                setLightboxPhoto({
+                                  url: aq.photo_data_url!,
+                                  title: aq.code_or_name,
+                                  subtitle: aq.location?.trim() || undefined,
+                                })
+                            : undefined
+                        }
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <Link
+                          to={`/aquariums/${aq.id}`}
+                          className="block truncate text-base font-extrabold text-teal-800"
+                        >
+                          {aq.code_or_name}
+                        </Link>
+                        <div className="flex flex-wrap gap-1">
+                          <LocationBadge location={aq.location} />
+                        </div>
+                        {aq.description && (
+                          <p className="text-xs text-slate-500">
+                            {aq.description}
+                          </p>
+                        )}
                       </div>
-                      {aq.description && (
-                        <p className="text-xs text-slate-500">{aq.description}</p>
-                      )}
                     </div>
-                    <CareStatusBadge done={isDone} />
+                    <CareStatusBadge
+                      done={isDone}
+                      completedCount={completedCount}
+                      dailyTarget={dailyTarget}
+                    />
                   </div>
 
                   <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-50 p-3 text-xs">
@@ -961,11 +1122,29 @@ export function DailyTrackingPage() {
                     </div>
                   ))}
 
+                  {userCanQuickLog && !isDone && (
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickLogCare(aq)}
+                      disabled={isLoggingThis}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {isLoggingThis
+                          ? 'מתעד...'
+                          : dailyTarget > 1
+                            ? `אישור ${aq.action_type} (${completedCount + 1}/${dailyTarget})`
+                            : `אישור ${aq.action_type}`}
+                      </span>
+                    </button>
+                  )}
+
                   <Link
                     to={`/aquariums/${aq.id}`}
                     className="btn-secondary w-full py-2 text-xs"
                   >
-                    {isDone ? 'צפייה בפרטי האקווריום' : 'פתיחה ותיעוד טיפול'}
+                    {isDone ? 'צפייה בפרטי האקווריום' : 'פתיחת דף האקווריום'}
                   </Link>
                 </article>
               );

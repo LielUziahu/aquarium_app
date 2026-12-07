@@ -129,9 +129,23 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("'feeding_plan'");
     expect(validAqFn).toContain("(!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))");
     expect(aqBlock).toContain(
-      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan'])"
+      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count'])"
     );
     expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'feeding_plan'/);
+
+    // Mandatory square photo on create & Admin-only daily_feedings_count (1..5)
+    expect(validAqFn).toContain("'photo_data_url'");
+    expect(validAqFn).toContain('data.photo_data_url.size() <= 280000');
+    expect(validAqFn).toContain("'daily_feedings_count'");
+    expect(validAqFn).toContain('data.daily_feedings_count is int');
+    expect(validAqFn).toContain('data.daily_feedings_count >= 1');
+    expect(validAqFn).toContain('data.daily_feedings_count <= 5');
+    expect(aqBlock).toContain("'photo_data_url' in request.resource.data");
+    expect(aqBlock).toContain('request.resource.data.daily_feedings_count == 1');
+    expect(aqBlock).toContain(
+      "areImmutableFieldsUnchanged(['id', 'created_at', 'daily_feedings_count'])"
+    );
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'daily_feedings_count'/);
 
     // Read respects admin/teacher, studentsCanViewAll, or membership
     expect(aqBlock).toContain('isAdminOrTeacher()');

@@ -2,6 +2,25 @@ export const MAX_ISSUE_PHOTO_CHARS = 260_000;
 export const TARGET_ISSUE_PHOTO_CHARS = 250_000;
 export const MAX_ISSUE_PHOTO_DIMENSION = 900;
 
+export const MAX_AQUARIUM_PHOTO_DIMENSION = 640;
+export const MAX_AQUARIUM_PHOTO_CHARS = 220_000;
+
+/**
+ * Pure helper computing a centered 1:1 square crop rectangle for any image size.
+ */
+export function computeSquareCropRect(
+  width: number,
+  height: number
+): { sx: number; sy: number; size: number } {
+  if (width <= 0 || height <= 0 || !Number.isFinite(width) || !Number.isFinite(height)) {
+    return { sx: 0, sy: 0, size: 0 };
+  }
+  const size = Math.floor(Math.min(width, height));
+  const sx = Math.floor((width - size) / 2);
+  const sy = Math.floor((height - size) / 2);
+  return { sx, sy, size };
+}
+
 /**
  * Pure helper computing aspect-ratio-preserving dimensions capped at `maxDimension`.
  */
@@ -98,6 +117,78 @@ export async function compressIssuePhoto(file: File): Promise<string> {
     ) {
       throw new Error(
         'לא ניתן לדחוס את התמונה לגודל המתאים לשמירה. נסו לצלם שוב או לבחור תמונה קטנה יותר.'
+      );
+    }
+
+    return dataUrl;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function renderSquareJpegDataUrl(
+  img: HTMLImageElement,
+  outputSize: number,
+  qualities: number[]
+): string {
+  const natW = img.naturalWidth || img.width;
+  const natH = img.naturalHeight || img.height;
+  const { sx, sy, size } = computeSquareCropRect(natW, natH);
+  if (size <= 0) {
+    throw new Error('לא ניתן לעבד תמונה ריקה. נסו לבחור תמונה אחרת.');
+  }
+
+  const targetSize = Math.min(size, outputSize);
+  const canvas = document.createElement('canvas');
+  canvas.width = targetSize;
+  canvas.height = targetSize;
+
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('הדפדפן אינו תומך בעיבוד תמונות לצורך דחיסה.');
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, targetSize, targetSize);
+  ctx.drawImage(img, sx, sy, size, size, 0, 0, targetSize, targetSize);
+
+  let lastDataUrl = '';
+  for (const quality of qualities) {
+    lastDataUrl = canvas.toDataURL('image/jpeg', quality);
+    if (lastDataUrl.length <= MAX_AQUARIUM_PHOTO_CHARS) {
+      return lastDataUrl;
+    }
+  }
+  return lastDataUrl;
+}
+
+/**
+ * Center-crops an aquarium photo into a crisp 1:1 square (up to 640x640) and
+ * compresses it as JPEG guaranteed <= 220,000 characters for Firestore storage.
+ */
+export async function compressAquariumSquarePhoto(file: File): Promise<string> {
+  if (!file || !file.type || !file.type.startsWith('image/')) {
+    throw new Error('יש לבחור קובץ תמונה תקין (לדוגמה JPEG או PNG).');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImageElement(objectUrl);
+
+    let dataUrl = renderSquareJpegDataUrl(img, MAX_AQUARIUM_PHOTO_DIMENSION, [
+      0.76, 0.66, 0.56, 0.48, 0.4,
+    ]);
+
+    if (dataUrl.length > MAX_AQUARIUM_PHOTO_CHARS) {
+      dataUrl = renderSquareJpegDataUrl(img, 480, [0.5, 0.4]);
+    }
+
+    if (
+      !dataUrl.startsWith('data:image/jpeg;base64,') ||
+      dataUrl.length > MAX_AQUARIUM_PHOTO_CHARS
+    ) {
+      throw new Error(
+        'לא ניתן לדחוס את תמונת האקווריום לגודל המתאים לשמירה. נסו לצלם שוב או לבחור תמונה קטנה יותר.'
       );
     }
 

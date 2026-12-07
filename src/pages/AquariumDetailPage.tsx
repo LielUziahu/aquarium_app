@@ -32,6 +32,7 @@ import {
   canReportIssue,
   closeAquarium,
   createIssueReport,
+  getAquariumDailyFeedingsCount,
   logCareAction,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
@@ -63,6 +64,7 @@ import {
 import { compressIssuePhoto } from '../utils/imageCompress';
 import {
   AquariumStatusBadge,
+  AquariumThumbnail,
   CareStatusBadge,
   ErrorAlert,
   HolidayBadge,
@@ -201,8 +203,16 @@ export function AquariumDetailPage() {
     [aquarium, todayKey]
   );
 
+  const dailyTarget = useMemo(
+    () => (aquarium ? getAquariumDailyFeedingsCount(aquarium) : 1),
+    [aquarium]
+  );
+
+  const completedTodayCount = todayLogs.length;
   const latestTodayLog = todayLogs[0] ?? null;
-  const alreadyDoneToday = Boolean(latestTodayLog);
+  const allDoneToday = completedTodayCount >= dailyTarget;
+  const partiallyDoneToday =
+    completedTodayCount > 0 && completedTodayCount < dailyTarget;
 
   const userCanLog = useMemo(
     () => (aquarium ? canLogCare(userProfile, aquarium) : false),
@@ -303,18 +313,28 @@ export function AquariumDetailPage() {
         if (result.alreadyLoggedToday) {
           const existingTime = formatIsraelTime(result.log.performed_at);
           showToast(
-            `כבר בוצעה ${result.log.action_type} היום על ידי ${result.log.user_display_name}${
-              existingTime ? ` בשעה ${existingTime}` : ''
-            }`,
+            dailyTarget > 1
+              ? `הושלמו כל ${dailyTarget} ההאכלות להיום (אחרונה ע״י ${result.log.user_display_name}${
+                  existingTime ? ` בשעה ${existingTime}` : ''
+                })`
+              : `כבר בוצעה ${result.log.action_type} היום על ידי ${result.log.user_display_name}${
+                  existingTime ? ` בשעה ${existingTime}` : ''
+                }`,
             'warning'
           );
         } else {
           setCareNote('');
           setExtraLogModalOpen(false);
+          const nextDone = result.completedCountToday ?? completedTodayCount + 1;
           if (result.queuedOffline) {
             showToast(
               'אין קליטה — תיעוד הפעולה נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
               'warning'
+            );
+          } else if (dailyTarget > 1) {
+            showToast(
+              `תועדה פעולת ${aquarium.action_type} (${nextDone}/${dailyTarget}) בהצלחה!`,
+              'success'
             );
           } else {
             showToast(
@@ -333,7 +353,16 @@ export function AquariumDetailPage() {
         setLoggingCare(false);
       }
     },
-    [aquarium, userProfile, loggingCare, careNote, todayKey, showToast]
+    [
+      aquarium,
+      userProfile,
+      loggingCare,
+      careNote,
+      todayKey,
+      dailyTarget,
+      completedTodayCount,
+      showToast,
+    ]
   );
 
   const togglePreset = (preset: string) => {
@@ -566,37 +595,60 @@ export function AquariumDetailPage() {
       {/* Aquarium Hero Header Card */}
       <section className="card overflow-hidden">
         <div className="bg-gradient-to-l from-teal-800 via-teal-700 to-cyan-700 px-5 py-5 text-white sm:px-6">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-teal-50">
-                  <Fish className="h-3.5 w-3.5" aria-hidden="true" />
-                  {aquarium.purpose || 'אקווריום'}
-                </span>
-                {aquarium.location?.trim() && (
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex min-w-0 flex-1 items-start gap-4">
+              <AquariumThumbnail
+                photoUrl={aquarium.photo_data_url}
+                name={aquarium.code_or_name}
+                size="lg"
+                onClick={
+                  aquarium.photo_data_url
+                    ? () =>
+                        setLightboxPhoto({
+                          url: aquarium.photo_data_url!,
+                          title: `תמונת האקווריום: ${aquarium.code_or_name}`,
+                          subtitle: aquarium.location?.trim() || undefined,
+                        })
+                    : undefined
+                }
+                className="border-white/30 ring-2 ring-white/25"
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-teal-50">
-                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
-                    {aquarium.location}
+                    <Fish className="h-3.5 w-3.5" aria-hidden="true" />
+                    {aquarium.purpose || 'אקווריום'}
                   </span>
-                )}
-                {aquarium.needs_holiday_care && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-0.5 text-xs font-bold text-amber-100 ring-1 ring-inset ring-amber-300/40">
-                    <Sun className="h-3.5 w-3.5" aria-hidden="true" />
-                    תורנות חגים
+                  {aquarium.location?.trim() && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-0.5 text-xs font-semibold text-teal-50">
+                      <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                      {aquarium.location}
+                    </span>
+                  )}
+                  {aquarium.needs_holiday_care && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/25 px-2.5 py-0.5 text-xs font-bold text-amber-100 ring-1 ring-inset ring-amber-300/40">
+                      <Sun className="h-3.5 w-3.5" aria-hidden="true" />
+                      תורנות חגים
+                    </span>
+                  )}
+                  {dailyTarget > 1 && (
+                    <span className="inline-flex items-center rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold text-white">
+                      {dailyTarget} האכלות ביום
+                    </span>
+                  )}
+                  <span className="text-xs text-teal-100">
+                    {formatIsraelDateWithDay(todayKey)}
                   </span>
+                </div>
+                <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
+                  {aquarium.code_or_name}
+                </h1>
+                {aquarium.description && (
+                  <p className="mt-1 text-sm text-teal-50/90">
+                    {aquarium.description}
+                  </p>
                 )}
-                <span className="text-xs text-teal-100">
-                  {formatIsraelDateWithDay(todayKey)}
-                </span>
               </div>
-              <h1 className="mt-2 text-2xl font-extrabold tracking-tight sm:text-3xl">
-                {aquarium.code_or_name}
-              </h1>
-              {aquarium.description && (
-                <p className="mt-1 text-sm text-teal-50/90">
-                  {aquarium.description}
-                </p>
-              )}
             </div>
             <AquariumStatusBadge status={aquarium.status} />
           </div>
@@ -608,10 +660,13 @@ export function AquariumDetailPage() {
             <span className="text-xs font-bold text-slate-500">סטטוס היום:</span>
 
             {/* Independent Treatment Status Badge */}
-            {alreadyDoneToday ? (
-              <CareStatusBadge done={true} actionType={aquarium.action_type} />
-            ) : scheduledToday ? (
-              <CareStatusBadge done={false} />
+            {completedTodayCount > 0 || scheduledToday ? (
+              <CareStatusBadge
+                done={allDoneToday}
+                actionType={aquarium.action_type}
+                completedCount={completedTodayCount}
+                dailyTarget={dailyTarget}
+              />
             ) : (
               <span className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-white px-3 py-1 text-xs font-semibold text-slate-600">
                 <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
@@ -713,8 +768,41 @@ export function AquariumDetailPage() {
         </section>
       ) : (
         <>
-          {/* DOUBLE-FEEDING PREVENTION BANNER */}
-          {alreadyDoneToday && latestTodayLog && (
+          {/* PARTIAL MULTI-FEEDING PROGRESS BANNER */}
+          {partiallyDoneToday && (
+            <div
+              role="status"
+              className="rounded-2xl border-2 border-cyan-300 bg-cyan-50 p-4 sm:p-5 text-cyan-950 shadow-sm"
+            >
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-cyan-200/80 text-cyan-900">
+                  <Clock className="h-6 w-6" aria-hidden="true" />
+                </div>
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <h2 className="text-base font-extrabold text-cyan-950">
+                    בוצעו {completedTodayCount} מתוך {dailyTarget} האכלות היום —
+                    נותרו עוד {dailyTarget - completedTodayCount}
+                  </h2>
+                  <ul className="space-y-1 text-xs text-cyan-900">
+                    {todayLogs.map((log, idx) => {
+                      const t = formatIsraelTime(log.performed_at);
+                      return (
+                        <li key={log.id}>
+                          • האכלה {todayLogs.length - idx}: ע״י{' '}
+                          <span className="font-bold">{log.user_display_name}</span>
+                          {t ? ` בשעה ${t}` : ''}
+                          {log.note ? ` (${log.note})` : ''}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* DOUBLE-FEEDING PREVENTION BANNER (ALL TARGET FEEDINGS COMPLETED TODAY) */}
+          {allDoneToday && latestTodayLog && (
             <div
               role="alert"
               className="rounded-2xl border-2 border-amber-400 bg-amber-50 p-4 sm:p-5 text-amber-950 shadow-sm"
@@ -725,9 +813,13 @@ export function AquariumDetailPage() {
                 </div>
                 <div className="min-w-0 flex-1 space-y-1">
                   <h2 className="text-base font-extrabold text-amber-950">
-                    כבר בוצעה {latestTodayLog.action_type} היום על ידי{' '}
-                    {latestTodayLog.user_display_name}
-                    {latestLogTime ? ` בשעה ${latestLogTime}` : ''}
+                    {dailyTarget > 1
+                      ? `הושלמו כל ${dailyTarget} ההאכלות להיום (אחרונה ע״י ${latestTodayLog.user_display_name}${
+                          latestLogTime ? ` בשעה ${latestLogTime}` : ''
+                        })`
+                      : `כבר בוצעה ${latestTodayLog.action_type} היום על ידי ${latestTodayLog.user_display_name}${
+                          latestLogTime ? ` בשעה ${latestLogTime}` : ''
+                        }`}
                   </h2>
                   <p className="text-xs leading-relaxed text-amber-900">
                     סטטוס הטיפול משותף לכל חברי הקבוצה והמורים — אין צורך לבצע{' '}
@@ -833,7 +925,7 @@ export function AquariumDetailPage() {
                     האישור לאחר ביצוע הפעולה בפועל.
                   </p>
                 </div>
-                {!scheduledToday && !alreadyDoneToday && (
+                {!scheduledToday && !allDoneToday && (
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
                     יום לא מתוכנן
                   </span>
@@ -849,7 +941,7 @@ export function AquariumDetailPage() {
                 />
               )}
 
-              {!alreadyDoneToday ? (
+              {!allDoneToday ? (
                 <div className="space-y-3.5">
                   <div>
                     <label htmlFor="care-note" className="label-field">
@@ -876,7 +968,9 @@ export function AquariumDetailPage() {
                     <span>
                       {loggingCare
                         ? 'שומר תיעוד...'
-                        : `אישור ${aquarium.action_type}`}
+                        : dailyTarget > 1
+                          ? `אישור ${aquarium.action_type} (${completedTodayCount + 1} מתוך ${dailyTarget})`
+                          : `אישור ${aquarium.action_type}`}
                     </span>
                   </button>
                 </div>
@@ -888,7 +982,11 @@ export function AquariumDetailPage() {
                     className="flex min-h-[54px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-2xl border-2 border-emerald-200 bg-emerald-50 px-5 py-3.5 text-base font-extrabold text-emerald-800"
                   >
                     <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-                    <span>בוצעה {aquarium.action_type} להיום</span>
+                    <span>
+                      {dailyTarget > 1
+                        ? `הושלמו כל ${dailyTarget} ההאכלות להיום`
+                        : `בוצעה ${aquarium.action_type} להיום`}
+                    </span>
                   </button>
 
                   {isTeacherOrAdmin && (

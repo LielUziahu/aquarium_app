@@ -1,6 +1,7 @@
 import {
   BOOTSTRAP_ADMIN_EMAILS,
   DEFAULT_SYSTEM_SETTINGS,
+  MAX_DAILY_FEEDINGS,
   type Aquarium,
   type AquariumMember,
   type IssueReport,
@@ -242,6 +243,36 @@ export function canEditFeedingPlan(
     return !aquarium || aquarium.status === 'active';
   }
   return false;
+}
+
+export function canEditDailyFeedingsCount(
+  user: User | null | undefined
+): boolean {
+  return Boolean(isActiveUser(user) && user.role === 'admin');
+}
+
+export function getAquariumDailyFeedingsCount(
+  aquarium?: Pick<Aquarium, 'daily_feedings_count'> | null
+): number {
+  const raw = aquarium?.daily_feedings_count;
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return 1;
+  const floored = Math.floor(raw);
+  if (floored < 1) return 1;
+  if (floored > MAX_DAILY_FEEDINGS) return MAX_DAILY_FEEDINGS;
+  return floored;
+}
+
+export function canQuickLogCareWithoutQr(
+  user: User | null | undefined,
+  aquarium: Aquarium
+): boolean {
+  return Boolean(
+    isActiveUser(user) &&
+      (user.role === 'admin' ||
+        user.role === 'teacher' ||
+        user.role === 'duty') &&
+      canLogCare(user, aquarium)
+  );
 }
 
 export function canLogCare(

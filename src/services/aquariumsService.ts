@@ -13,25 +13,29 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
-import type {
-  Aquarium,
-  AquariumStatus,
-  CreateAquariumInput,
-  FeedingPlanItem,
-  SystemSettings,
-  UpdateAquariumInput,
-  User,
+import {
+  MAX_DAILY_FEEDINGS,
+  type Aquarium,
+  type AquariumStatus,
+  type CreateAquariumInput,
+  type FeedingPlanItem,
+  type SystemSettings,
+  type UpdateAquariumInput,
+  type User,
 } from '../types/models';
 import { AppServiceError, translateFirestoreError } from './errors';
+import { validateIssuePhotoDataUrl } from './issuesService';
 import {
   canCloseAquarium,
   canCreateAquarium,
   canDeleteAquarium,
   canEditAquarium,
+  canEditDailyFeedingsCount,
   canEditFeedingPlan,
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   canReopenAquarium,
+  getAquariumDailyFeedingsCount,
   isAquariumMember,
   isWeekendOrHolidayAquarium,
 } from './permissions';
@@ -121,6 +125,20 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
         .filter((item) => item.food.length > 0 || item.amount.length > 0)
     : [];
 
+  const photoDataUrl =
+    typeof data.photo_data_url === 'string' &&
+    data.photo_data_url.startsWith('data:image/')
+      ? data.photo_data_url
+      : null;
+
+  const dailyFeedingsCount =
+    typeof data.daily_feedings_count === 'number' &&
+    Number.isInteger(data.daily_feedings_count) &&
+    data.daily_feedings_count >= 1 &&
+    data.daily_feedings_count <= MAX_DAILY_FEEDINGS
+      ? data.daily_feedings_count
+      : 1;
+
   return {
     id,
     code_or_name:
@@ -129,11 +147,13 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     purpose: typeof data.purpose === 'string' ? data.purpose : '',
     location: typeof data.location === 'string' ? data.location.trim() : '',
     contents: typeof data.contents === 'string' ? data.contents : '',
+    photo_data_url: photoDataUrl,
     feeding_plan: rawFeedingPlan,
     lead_student_id: leadId,
     member_ids: normalizeMemberIds(leadId, rawMembers),
     schedule_days: normalizeScheduleDays(rawSchedule),
     needs_holiday_care: Boolean(data.needs_holiday_care),
+    daily_feedings_count: dailyFeedingsCount,
     action_type: typeof data.action_type === 'string' ? data.action_type : 'האכלה',
     status: data.status === 'closed' ? 'closed' : 'active',
     created_at: (data.created_at as Timestamp | null) ?? null,
@@ -319,6 +339,39 @@ export async function createAquarium(
     throw new AppServiceError('יש לבחור תלמיד אחראי לאקווריום.', 'validation-error');
   }
 
+  const cleanPhoto = validateIssuePhotoDataUrl(input.photo_data_url);
+  if (!cleanPhoto) {
+    throw new AppServiceError(
+      'יש לצלם או להעלות תמונה של האקווריום לפני השמירה.',
+      'validation-error'
+    );
+  }
+
+  let dailyFeedingsCount = 1;
+  if (input.daily_feedings_count !== undefined) {
+    if (
+      typeof input.daily_feedings_count !== 'number' ||
+      !Number.isInteger(input.daily_feedings_count) ||
+      input.daily_feedings_count < 1 ||
+      input.daily_feedings_count > MAX_DAILY_FEEDINGS
+    ) {
+      throw new AppServiceError(
+        `מספר ההאכלות ביום חייב להיות בין 1 ל-${MAX_DAILY_FEEDINGS}.`,
+        'validation-error'
+      );
+    }
+    if (
+      input.daily_feedings_count > 1 &&
+      !canEditDailyFeedingsCount(currentUser)
+    ) {
+      throw new AppServiceError(
+        'שינוי מספר ההאכלות היומי מותר למנהל מערכת בלבד.',
+        'permission-denied'
+      );
+    }
+    dailyFeedingsCount = input.daily_feedings_count;
+  }
+
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
   const needsHolidayCare = Boolean(input.needs_holiday_care);
@@ -341,11 +394,13 @@ export async function createAquarium(
       purpose: input.purpose.trim(),
       location,
       contents: input.contents.trim(),
+      photo_data_url: cleanPhoto,
       feeding_plan: feedingPlan,
       lead_student_id: leadStudentId,
       member_ids: memberIds,
       schedule_days: scheduleDays,
       needs_holiday_care: needsHolidayCare,
+      daily_feedings_count: dailyFeedingsCount,
       action_type: actionType,
       status: 'active' as const,
       created_at: serverTimestamp(),
@@ -361,11 +416,13 @@ export async function createAquarium(
       purpose: payload.purpose,
       location: payload.location,
       contents: payload.contents,
+      photo_data_url: payload.photo_data_url,
       feeding_plan: payload.feeding_plan,
       lead_student_id: payload.lead_student_id,
       member_ids: payload.member_ids,
       schedule_days: payload.schedule_days,
       needs_holiday_care: payload.needs_holiday_care,
+      daily_feedings_count: payload.daily_feedings_count,
       action_type: payload.action_type,
       status: 'active',
       created_at: null,
@@ -428,6 +485,34 @@ export async function updateAquarium(
 
   if (updates.contents !== undefined) {
     patch.contents = updates.contents.trim();
+  }
+
+  if (updates.photo_data_url !== undefined) {
+    patch.photo_data_url = validateIssuePhotoDataUrl(updates.photo_data_url);
+  }
+
+  if (updates.daily_feedings_count !== undefined) {
+    if (
+      typeof updates.daily_feedings_count !== 'number' ||
+      !Number.isInteger(updates.daily_feedings_count) ||
+      updates.daily_feedings_count < 1 ||
+      updates.daily_feedings_count > MAX_DAILY_FEEDINGS
+    ) {
+      throw new AppServiceError(
+        `מספר ההאכלות ביום חייב להיות בין 1 ל-${MAX_DAILY_FEEDINGS}.`,
+        'validation-error'
+      );
+    }
+    const existingCount = getAquariumDailyFeedingsCount(existing);
+    if (updates.daily_feedings_count !== existingCount) {
+      if (!canEditDailyFeedingsCount(currentUser)) {
+        throw new AppServiceError(
+          'שינוי מספר ההאכלות היומי מותר למנהל מערכת בלבד.',
+          'permission-denied'
+        );
+      }
+      patch.daily_feedings_count = updates.daily_feedings_count;
+    }
   }
 
   if (updates.feeding_plan !== undefined) {

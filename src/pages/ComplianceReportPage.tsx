@@ -25,10 +25,12 @@ import {
 import { buildComplianceCsv, downloadCsv } from '../utils/csvExport';
 import { formatIsraelShortDate, getIsraelDateKey } from '../utils/israelTime';
 import {
+  AquariumThumbnail,
   EmptyState,
   ErrorAlert,
   LoadingSpinner,
   LocationBadge,
+  PhotoLightboxModal,
   PurposeBadge,
   useToast,
 } from '../components/common';
@@ -73,6 +75,11 @@ export function ComplianceReportPage() {
 
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [lightboxPhoto, setLightboxPhoto] = useState<{
+    url: string;
+    title: string;
+    subtitle?: string;
+  } | null>(null);
 
   const todayKey = getIsraelDateKey();
 
@@ -126,6 +133,12 @@ export function ComplianceReportPage() {
     });
     return Array.from(set);
   }, [systemSettings.locations, aquariums]);
+
+  const aquariumsById = useMemo(() => {
+    const map = new Map<string, Aquarium>();
+    aquariums.forEach((aq) => map.set(aq.id, aq));
+    return map;
+  }, [aquariums]);
 
   const report = useMemo(
     () =>
@@ -501,6 +514,7 @@ export function ComplianceReportPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredRows.map((row) => {
+                    const aq = aquariumsById.get(row.aquariumId);
                     const extraMembers = row.memberNames.filter(
                       (name) => name !== row.leadName
                     );
@@ -514,15 +528,36 @@ export function ComplianceReportPage() {
                         }`}
                       >
                         <td className="px-4 py-3.5 align-top">
-                          <Link
-                            to={`/aquariums/${row.aquariumId}`}
-                            className="font-extrabold text-teal-800 hover:underline"
-                          >
-                            {row.codeOrName}
-                          </Link>
-                          <div className="mt-1 flex flex-wrap items-center gap-1">
-                            <LocationBadge location={row.location} />
-                            {row.purpose && <PurposeBadge purpose={row.purpose} />}
+                          <div className="flex items-start gap-3">
+                            <AquariumThumbnail
+                              photoUrl={aq?.photo_data_url}
+                              name={row.codeOrName}
+                              size="sm"
+                              onClick={
+                                aq?.photo_data_url
+                                  ? () =>
+                                      setLightboxPhoto({
+                                        url: aq.photo_data_url!,
+                                        title: row.codeOrName,
+                                        subtitle: row.location || undefined,
+                                      })
+                                  : undefined
+                              }
+                            />
+                            <div className="min-w-0">
+                              <Link
+                                to={`/aquariums/${row.aquariumId}`}
+                                className="font-extrabold text-teal-800 hover:underline"
+                              >
+                                {row.codeOrName}
+                              </Link>
+                              <div className="mt-1 flex flex-wrap items-center gap-1">
+                                <LocationBadge location={row.location} />
+                                {row.purpose && (
+                                  <PurposeBadge purpose={row.purpose} />
+                                )}
+                              </div>
+                            </div>
                           </div>
                         </td>
 
@@ -633,31 +668,50 @@ export function ComplianceReportPage() {
 
           {/* Mobile Cards View */}
           <div className="space-y-3 md:hidden">
-            {filteredRows.map((row) => (
-              <article key={row.aquariumId} className="card p-4 space-y-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div className="space-y-1">
-                    <Link
-                      to={`/aquariums/${row.aquariumId}`}
-                      className="text-base font-extrabold text-teal-800"
-                    >
-                      {row.codeOrName}
-                    </Link>
-                    <div className="flex flex-wrap gap-1">
-                      <LocationBadge location={row.location} />
-                      {row.purpose && <PurposeBadge purpose={row.purpose} />}
+            {filteredRows.map((row) => {
+              const aq = aquariumsById.get(row.aquariumId);
+              return (
+                <article key={row.aquariumId} className="card p-4 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <AquariumThumbnail
+                        photoUrl={aq?.photo_data_url}
+                        name={row.codeOrName}
+                        size="sm"
+                        onClick={
+                          aq?.photo_data_url
+                            ? () =>
+                                setLightboxPhoto({
+                                  url: aq.photo_data_url!,
+                                  title: row.codeOrName,
+                                  subtitle: row.location || undefined,
+                                })
+                            : undefined
+                        }
+                      />
+                      <div className="min-w-0 space-y-1">
+                        <Link
+                          to={`/aquariums/${row.aquariumId}`}
+                          className="block truncate text-base font-extrabold text-teal-800"
+                        >
+                          {row.codeOrName}
+                        </Link>
+                        <div className="flex flex-wrap gap-1">
+                          <LocationBadge location={row.location} />
+                          {row.purpose && <PurposeBadge purpose={row.purpose} />}
+                        </div>
+                      </div>
                     </div>
+                    <span
+                      className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${getRateBadgeClasses(
+                        row.completionRate
+                      )}`}
+                    >
+                      {row.completionRate !== null
+                        ? `${row.completionRate}%`
+                        : 'אין ימים'}
+                    </span>
                   </div>
-                  <span
-                    className={`inline-flex shrink-0 rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${getRateBadgeClasses(
-                      row.completionRate
-                    )}`}
-                  >
-                    {row.completionRate !== null
-                      ? `${row.completionRate}%`
-                      : 'אין ימים'}
-                  </span>
-                </div>
 
                 {row.completionRate !== null && (
                   <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
@@ -717,10 +771,19 @@ export function ComplianceReportPage() {
                   צפייה בהיסטוריית האקווריום
                 </Link>
               </article>
-            ))}
+              );
+            })}
           </div>
         </>
       )}
+
+      <PhotoLightboxModal
+        isOpen={Boolean(lightboxPhoto)}
+        onClose={() => setLightboxPhoto(null)}
+        photoUrl={lightboxPhoto?.url ?? null}
+        title={lightboxPhoto?.title}
+        subtitle={lightboxPhoto?.subtitle}
+      />
     </div>
   );
 }

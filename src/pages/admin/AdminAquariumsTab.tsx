@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   Archive,
   CalendarClock,
+  Camera,
   CheckSquare,
   Edit3,
   Fish,
@@ -19,22 +20,25 @@ import {
   Users,
   Utensils,
 } from 'lucide-react';
-import type {
-  Aquarium,
-  FeedingPlanItem,
-  IssueReport,
-  SystemSettings,
-  User,
+import {
+  DAILY_FEEDINGS_OPTIONS,
+  type Aquarium,
+  type FeedingPlanItem,
+  type IssueReport,
+  type SystemSettings,
+  type User,
 } from '../../types/models';
 import {
   closeAquarium,
   deleteAquarium,
+  getAquariumDailyFeedingsCount,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
   reopenAquarium,
   translateFirestoreError,
   updateAquarium,
 } from '../../services';
+import { compressAquariumSquarePhoto } from '../../utils/imageCompress';
 import {
   formatScheduleDaysHebrew,
   formatWeeklyFrequencyHebrew,
@@ -65,6 +69,8 @@ interface EditFormState {
   purpose: string;
   contents: string;
   action_type: string;
+  daily_feedings_count: number;
+  photo_data_url: string | null;
   lead_student_id: string;
   member_ids: string[];
   schedule_days: number[];
@@ -98,7 +104,13 @@ export function AdminAquariumsTab({
   const [editingAquarium, setEditingAquarium] = useState<Aquarium | null>(null);
   const [editForm, setEditForm] = useState<EditFormState | null>(null);
   const [memberSearch, setMemberSearch] = useState('');
+  const [photoCompressing, setPhotoCompressing] = useState(false);
   const [savingEdit, setSavingEdit] = useState(false);
+
+  // Full-size aquarium photo preview modal
+  const [previewPhotoAquarium, setPreviewPhotoAquarium] = useState<Aquarium | null>(
+    null
+  );
 
   // Close / Reopen / Delete confirmation modals
   const [confirmAction, setConfirmAction] = useState<{
@@ -221,6 +233,8 @@ export function AdminAquariumsTab({
       purpose: aq.purpose || settings.purposes[0] || 'ניסוי',
       contents: aq.contents,
       action_type: aq.action_type || settings.action_types[0] || 'האכלה',
+      daily_feedings_count: getAquariumDailyFeedingsCount(aq),
+      photo_data_url: aq.photo_data_url ?? null,
       lead_student_id: aq.lead_student_id,
       member_ids: [...aq.member_ids],
       schedule_days: [...aq.schedule_days],
@@ -258,6 +272,28 @@ export function AdminAquariumsTab({
       ...editForm,
       feeding_plan: editForm.feeding_plan.filter((_, idx) => idx !== index),
     });
+  };
+
+  const handlePhotoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editForm) return;
+
+    setPhotoCompressing(true);
+    try {
+      const compressed = await compressAquariumSquarePhoto(file);
+      setEditForm((prev) => (prev ? { ...prev, photo_data_url: compressed } : prev));
+      showToast('תמונת האקווריום עובדה ומוכנה לשמירה', 'success');
+    } catch (err) {
+      showToast(
+        translateFirestoreError(err, 'שגיאה בעיבוד תמונת האקווריום.'),
+        'error'
+      );
+    } finally {
+      setPhotoCompressing(false);
+    }
   };
 
   const handleToggleDay = (day: number) => {
@@ -318,6 +354,7 @@ export function AdminAquariumsTab({
 
     setSavingEdit(true);
     try {
+      const originalPhoto = editingAquarium.photo_data_url ?? null;
       await updateAquarium(
         editingAquarium.id,
         {
@@ -327,6 +364,10 @@ export function AdminAquariumsTab({
           purpose: editForm.purpose.trim(),
           contents: editForm.contents.trim(),
           action_type: editForm.action_type.trim(),
+          daily_feedings_count: editForm.daily_feedings_count,
+          ...(editForm.photo_data_url !== originalPhoto
+            ? { photo_data_url: editForm.photo_data_url }
+            : {}),
           lead_student_id: editForm.lead_student_id,
           member_ids: Array.from(
             new Set([editForm.lead_student_id, ...editForm.member_ids])
@@ -609,32 +650,58 @@ export function AdminAquariumsTab({
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <Link
-                            to={`/aquariums/${aq.id}`}
-                            className="font-bold text-slate-900 hover:text-teal-700 hover:underline"
-                          >
-                            {aq.code_or_name}
-                          </Link>
-                          {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
-                          {aq.location && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
-                              <MapPin className="h-3 w-3 text-teal-700" aria-hidden="true" />
-                              {aq.location}
+                        <div className="flex items-start gap-3">
+                          {aq.photo_data_url ? (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhotoAquarium(aq)}
+                              aria-label={`הגדלת תמונת ${aq.code_or_name}`}
+                              className="shrink-0 overflow-hidden rounded-lg border border-slate-200 transition hover:border-teal-400 hover:shadow-sm"
+                            >
+                              <img
+                                src={aq.photo_data_url}
+                                alt={`תמונת ${aq.code_or_name}`}
+                                className="h-11 w-11 aspect-square object-cover"
+                              />
+                            </button>
+                          ) : (
+                            <span
+                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-slate-100 text-slate-400"
+                              aria-hidden="true"
+                            >
+                              <Fish className="h-5 w-5" />
                             </span>
                           )}
-                          {aq.needs_holiday_care && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
-                              <CalendarClock className="h-3 w-3 text-amber-700" aria-hidden="true" />
-                              חגים
-                            </span>
-                          )}
+
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <Link
+                                to={`/aquariums/${aq.id}`}
+                                className="font-bold text-slate-900 hover:text-teal-700 hover:underline"
+                              >
+                                {aq.code_or_name}
+                              </Link>
+                              {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+                              {aq.location && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                                  <MapPin className="h-3 w-3 text-teal-700" aria-hidden="true" />
+                                  {aq.location}
+                                </span>
+                              )}
+                              {aq.needs_holiday_care && (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-xs font-bold text-amber-900">
+                                  <CalendarClock className="h-3 w-3 text-amber-700" aria-hidden="true" />
+                                  חגים
+                                </span>
+                              )}
+                            </div>
+                            {aq.description && (
+                              <p className="mt-1 line-clamp-2 max-w-xs text-xs text-slate-500">
+                                {aq.description}
+                              </p>
+                            )}
+                          </div>
                         </div>
-                        {aq.description && (
-                          <p className="mt-1 line-clamp-2 max-w-xs text-xs text-slate-500">
-                            {aq.description}
-                          </p>
-                        )}
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
@@ -651,9 +718,16 @@ export function AdminAquariumsTab({
                       </td>
 
                       <td className="px-4 py-3.5 align-top">
-                        <span className="inline-block rounded-lg bg-teal-50 px-2 py-0.5 text-xs font-bold text-teal-900">
-                          {aq.action_type}
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-block rounded-lg bg-teal-50 px-2 py-0.5 text-xs font-bold text-teal-900">
+                            {aq.action_type}
+                          </span>
+                          {getAquariumDailyFeedingsCount(aq) > 1 && (
+                            <span className="inline-block rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-900">
+                              {getAquariumDailyFeedingsCount(aq)} האכלות ביום
+                            </span>
+                          )}
+                        </div>
                         <p className="mt-1 text-xs text-slate-700">
                           {formatScheduleDaysHebrew(aq.schedule_days, true)}
                         </p>
@@ -875,25 +949,95 @@ export function AdminAquariumsTab({
               </div>
             </div>
 
-            <div>
-              <label htmlFor="admin-aq-location" className="label-field">
-                מיקום / חממה
-              </label>
-              <select
-                id="admin-aq-location"
-                value={editForm.location}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, location: e.target.value })
-                }
-                className="input-field"
-              >
-                <option value="">ללא מיקום מוגדר</option>
-                {availableLocations.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div>
+                <label htmlFor="admin-aq-location" className="label-field">
+                  מיקום / חממה
+                </label>
+                <select
+                  id="admin-aq-location"
+                  value={editForm.location}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, location: e.target.value })
+                  }
+                  className="input-field"
+                >
+                  <option value="">ללא מיקום מוגדר</option>
+                  {availableLocations.map((loc) => (
+                    <option key={loc} value={loc}>
+                      {loc}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label htmlFor="admin-aq-daily-feedings" className="label-field">
+                  מספר האכלות ביום
+                </label>
+                <select
+                  id="admin-aq-daily-feedings"
+                  value={editForm.daily_feedings_count}
+                  onChange={(e) =>
+                    setEditForm({
+                      ...editForm,
+                      daily_feedings_count: Number(e.target.value),
+                    })
+                  }
+                  className="input-field"
+                >
+                  {DAILY_FEEDINGS_OPTIONS.map((count) => (
+                    <option key={count} value={count}>
+                      {count === 1 ? '1 (פעם ביום)' : `${count} האכלות ביום`}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Aquarium Square Photo Editor */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+              <span className="block text-sm font-bold text-slate-800">
+                צילום האקווריום (ריבוע)
+              </span>
+              <div className="flex flex-wrap items-center gap-4">
+                {editForm.photo_data_url ? (
+                  <img
+                    src={editForm.photo_data_url}
+                    alt="תצוגה מקדימה של תמונת האקווריום"
+                    className="h-24 w-24 shrink-0 rounded-2xl border border-slate-200 aspect-square object-cover shadow-sm"
+                  />
+                ) : (
+                  <div className="flex h-24 w-24 shrink-0 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-300 bg-white text-slate-400">
+                    <Fish className="h-7 w-7" aria-hidden="true" />
+                    <span className="mt-1 text-[10px] font-semibold">ללא תמונה</span>
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1 space-y-2">
+                  <label className="btn-secondary inline-flex cursor-pointer py-2 text-xs">
+                    <Camera className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                    <span>
+                      {photoCompressing
+                        ? 'מעבד תמונה...'
+                        : editForm.photo_data_url
+                          ? 'החלפת / העלאת תמונה'
+                          : 'העלאת תמונת אקווריום'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      disabled={photoCompressing || savingEdit}
+                      onChange={handlePhotoFileChange}
+                      className="sr-only"
+                    />
+                  </label>
+                  <p className="text-[11px] text-slate-500">
+                    התמונה תיחתך אוטומטית לריבוע ותוצג לזיהוי מהיר בכל הרשימות.
+                  </p>
+                </div>
+              </div>
             </div>
 
             <div>
@@ -1128,6 +1272,42 @@ export function AdminAquariumsTab({
               </div>
             </div>
           </form>
+        )}
+      </Modal>
+
+      {/* Full-Size Aquarium Photo Preview Modal */}
+      <Modal
+        isOpen={Boolean(previewPhotoAquarium?.photo_data_url)}
+        onClose={() => setPreviewPhotoAquarium(null)}
+        title={
+          previewPhotoAquarium
+            ? `תמונת אקווריום: ${previewPhotoAquarium.code_or_name}`
+            : 'תמונת אקווריום'
+        }
+        subtitle={
+          previewPhotoAquarium?.location
+            ? `מיקום: ${previewPhotoAquarium.location}`
+            : undefined
+        }
+        maxWidthClass="max-w-xl"
+        footer={
+          <button
+            type="button"
+            onClick={() => setPreviewPhotoAquarium(null)}
+            className="btn-secondary py-2"
+          >
+            סגירה
+          </button>
+        }
+      >
+        {previewPhotoAquarium?.photo_data_url && (
+          <div className="flex items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950/5 p-2">
+            <img
+              src={previewPhotoAquarium.photo_data_url}
+              alt={`תמונת ${previewPhotoAquarium.code_or_name}`}
+              className="max-h-[65vh] w-full max-w-md aspect-square rounded-xl object-cover"
+            />
+          </div>
         )}
       </Modal>
 

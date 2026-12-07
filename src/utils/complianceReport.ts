@@ -5,7 +5,10 @@ import type {
   IssueReport,
   User,
 } from '../types/models';
-import { resolveAquariumMembers } from '../services/permissions';
+import {
+  getAquariumDailyFeedingsCount,
+  resolveAquariumMembers,
+} from '../services/permissions';
 import {
   getIsraelDateKey,
   isScheduledForDate,
@@ -95,17 +98,17 @@ export function buildComplianceReport(
     windowDateKeys.push(shiftIsraelDateKey(startDateKey, offset));
   }
 
-  // Index logged dates & last care date per aquarium
-  const loggedDatesByAquarium = new Map<string, Set<string>>();
+  // Index per-day log counts & last care date per aquarium
+  const logCountsByAquarium = new Map<string, Map<string, number>>();
   const lastCareByAquarium = new Map<string, string>();
   for (const log of careLogs) {
     if (!log.aquarium_id || !log.date_key) continue;
-    let dateSet = loggedDatesByAquarium.get(log.aquarium_id);
-    if (!dateSet) {
-      dateSet = new Set<string>();
-      loggedDatesByAquarium.set(log.aquarium_id, dateSet);
+    let dateCounts = logCountsByAquarium.get(log.aquarium_id);
+    if (!dateCounts) {
+      dateCounts = new Map<string, number>();
+      logCountsByAquarium.set(log.aquarium_id, dateCounts);
     }
-    dateSet.add(log.date_key);
+    dateCounts.set(log.date_key, (dateCounts.get(log.date_key) ?? 0) + 1);
 
     const prevLast = lastCareByAquarium.get(log.aquarium_id);
     if (!prevLast || log.date_key > prevLast) {
@@ -136,9 +139,16 @@ export function buildComplianceReport(
       return isScheduledForDate(aquarium.schedule_days, dk);
     });
 
-    const loggedDates = loggedDatesByAquarium.get(aquarium.id) ?? new Set<string>();
+    const dateCounts =
+      logCountsByAquarium.get(aquarium.id) ?? new Map<string, number>();
+    const dailyTarget = getAquariumDailyFeedingsCount(aquarium);
+    const isDayCompleted = (dk: string): boolean =>
+      (dateCounts.get(dk) ?? 0) >= dailyTarget;
+
     const scheduledDaysCount = scheduledKeys.length;
-    const completedDaysCount = scheduledKeys.filter((dk) => loggedDates.has(dk)).length;
+    const completedDaysCount = scheduledKeys.filter((dk) =>
+      isDayCompleted(dk)
+    ).length;
     const missedDaysCount = scheduledDaysCount - completedDaysCount;
     const completionRate =
       scheduledDaysCount === 0
@@ -152,7 +162,7 @@ export function buildComplianceReport(
     let currentMissedStreak = 0;
     for (let i = scheduledKeys.length - 1; i >= 0; i -= 1) {
       const dk = scheduledKeys[i];
-      const done = loggedDates.has(dk);
+      const done = isDayCompleted(dk);
       if (done) {
         break;
       }

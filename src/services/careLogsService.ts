@@ -29,7 +29,11 @@ import type {
 } from '../types/models';
 import { getIsraelDateKey, toMillis } from '../utils/israelTime';
 import { AppServiceError, translateFirestoreError } from './errors';
-import { canEditOrDeleteCareLogs, canLogCare } from './permissions';
+import {
+  canEditOrDeleteCareLogs,
+  canLogCare,
+  getAquariumDailyFeedingsCount,
+} from './permissions';
 
 export const CARE_LOGS_COLLECTION = 'care_logs';
 
@@ -48,11 +52,27 @@ function isUnavailableError(error: unknown): boolean {
 }
 
 /**
- * Deterministic Firestore document ID for an aquarium's primary daily care log.
+ * Deterministic Firestore document ID for an aquarium's primary daily care log (slot 1).
  * Prevents duplicate writes across rapid double-taps, retries, or simultaneous group clicks.
  */
 export function buildDailyCareLogDocId(aquariumId: string, dateKey: string): string {
   return `${aquariumId}__${dateKey}`;
+}
+
+/**
+ * Deterministic Firestore document ID for multi-feeding daily slots:
+ * - slotIndex <= 1 -> `${aquariumId}__${dateKey}` (backward compatible)
+ * - slotIndex >= 2 -> `${aquariumId}__${dateKey}__${slotIndex}`
+ */
+export function buildDailyCareLogSlotDocId(
+  aquariumId: string,
+  dateKey: string,
+  slotIndex: number
+): string {
+  if (slotIndex <= 1) {
+    return buildDailyCareLogDocId(aquariumId, dateKey);
+  }
+  return `${aquariumId}__${dateKey}__${Math.floor(slotIndex)}`;
 }
 
 /**
@@ -386,6 +406,7 @@ export async function logCareAction(
   const dateKey = input.date_key?.trim() || getIsraelDateKey();
   const note = input.note?.trim() ? input.note.trim() : null;
   const allowAdditional = Boolean(input.allowAdditionalToday);
+  const dailyTarget = getAquariumDailyFeedingsCount(aquarium);
 
   const lockKey = allowAdditional
     ? `${aquarium.id}:${dateKey}:${currentUser.uid}:extra:${input.idempotencyKey ?? 'default'}`
@@ -393,61 +414,158 @@ export async function logCareAction(
 
   return careLogInFlightGuard.runOnce(lockKey, async () => {
     const firestore = getDbOrThrow();
+
+    const makePayload = (docId: string) => ({
+      id: docId,
+      aquarium_id: aquarium.id,
+      user_id: currentUser.uid,
+      user_display_name: currentUser.display_name,
+      action_type: actionType,
+      date_key: dateKey,
+      performed_at: serverTimestamp(),
+      note,
+      updated_by_admin_id: null,
+    });
+
+    const makeOptimisticLog = (docId: string): CareLog => ({
+      id: docId,
+      aquarium_id: aquarium.id,
+      user_id: currentUser.uid,
+      user_display_name: currentUser.display_name,
+      action_type: actionType,
+      date_key: dateKey,
+      performed_at: null,
+      note,
+      updated_by_admin_id: null,
+    });
+
     try {
-      const targetDocId = allowAdditional
-        ? input.idempotencyKey
+      // Explicit extra log override (admin/special case)
+      if (allowAdditional) {
+        const targetDocId = input.idempotencyKey
           ? `${aquarium.id}__${dateKey}__${input.idempotencyKey}`
-          : doc(collection(firestore, CARE_LOGS_COLLECTION)).id
-        : buildDailyCareLogDocId(aquarium.id, dateKey);
+          : doc(collection(firestore, CARE_LOGS_COLLECTION)).id;
+        const logRef = doc(firestore, CARE_LOGS_COLLECTION, targetDocId);
+        const payload = makePayload(targetDocId);
+        const optimisticLog = makeOptimisticLog(targetDocId);
 
-      const logRef = doc(firestore, CARE_LOGS_COLLECTION, targetDocId);
+        const queueExtraOffline = async (
+          ref: DocumentReference
+        ): Promise<LogCareResult> => {
+          try {
+            const cachedSnap = await getDocFromCache(ref);
+            if (cachedSnap.exists()) {
+              return {
+                log: mapCareLog(
+                  cachedSnap.id,
+                  cachedSnap.data() as Record<string, unknown>
+                ),
+                created: false,
+                alreadyLoggedToday: true,
+                dailyTarget,
+              };
+            }
+          } catch {
+            // Not in local cache yet
+          }
 
-      const payload = {
-        id: targetDocId,
-        aquarium_id: aquarium.id,
-        user_id: currentUser.uid,
-        user_display_name: currentUser.display_name,
-        action_type: actionType,
-        date_key: dateKey,
-        performed_at: serverTimestamp(),
-        note,
-        updated_by_admin_id: null,
-      };
+          void setDoc(ref, payload).catch(() => {});
+          return {
+            log: optimisticLog,
+            created: true,
+            alreadyLoggedToday: false,
+            queuedOffline: true,
+            dailyTarget,
+          };
+        };
 
-      const optimisticLog: CareLog = {
-        id: targetDocId,
-        aquarium_id: aquarium.id,
-        user_id: currentUser.uid,
-        user_display_name: currentUser.display_name,
-        action_type: actionType,
-        date_key: dateKey,
-        performed_at: null,
-        note,
-        updated_by_admin_id: null,
-      };
+        if (isBrowserOffline()) {
+          return queueExtraOffline(logRef);
+        }
 
-      const queueOffline = async (
-        ref: DocumentReference
-      ): Promise<LogCareResult> => {
         try {
-          const cachedSnap = await getDocFromCache(ref);
-          if (cachedSnap.exists()) {
+          return await runTransaction(firestore, async (tx) => {
+            const existingSnap = await tx.get(logRef);
+            if (existingSnap.exists()) {
+              return {
+                log: mapCareLog(
+                  existingSnap.id,
+                  existingSnap.data() as Record<string, unknown>
+                ),
+                created: false,
+                alreadyLoggedToday: true,
+                dailyTarget,
+              } satisfies LogCareResult;
+            }
+            tx.set(logRef, payload);
             return {
-              log: mapCareLog(
+              log: optimisticLog,
+              created: true,
+              alreadyLoggedToday: false,
+              dailyTarget,
+            } satisfies LogCareResult;
+          });
+        } catch (txErr) {
+          if (isUnavailableError(txErr) || isBrowserOffline()) {
+            return queueExtraOffline(logRef);
+          }
+          throw txErr;
+        }
+      }
+
+      // Standard deterministic multi-feeding daily slots (1..dailyTarget)
+      const slotEntries = Array.from({ length: dailyTarget }, (_, index) => {
+        const slotIndex = index + 1;
+        const docId = buildDailyCareLogSlotDocId(aquarium.id, dateKey, slotIndex);
+        return {
+          slotIndex,
+          docId,
+          ref: doc(firestore, CARE_LOGS_COLLECTION, docId),
+        };
+      });
+
+      const queueSlotsOffline = async (): Promise<LogCareResult> => {
+        let existingCount = 0;
+        let lastExistingLog: CareLog | null = null;
+        let nextMissingSlot: (typeof slotEntries)[number] | null = null;
+
+        for (const entry of slotEntries) {
+          let existsInCache = false;
+          try {
+            const cachedSnap = await getDocFromCache(entry.ref);
+            if (cachedSnap.exists()) {
+              existsInCache = true;
+              existingCount += 1;
+              lastExistingLog = mapCareLog(
                 cachedSnap.id,
                 cachedSnap.data() as Record<string, unknown>
-              ),
-              created: false,
-              alreadyLoggedToday: true,
-            };
+              );
+            }
+          } catch {
+            // Slot not present in local cache
           }
-        } catch {
-          // Document not yet present in local IndexedDB cache; proceed to queue write.
+          if (!existsInCache && !nextMissingSlot) {
+            nextMissingSlot = entry;
+          }
         }
+
+        if (!nextMissingSlot && lastExistingLog) {
+          return {
+            log: lastExistingLog,
+            created: false,
+            alreadyLoggedToday: true,
+            completedCountToday: existingCount,
+            dailyTarget,
+          };
+        }
+
+        const chosen = nextMissingSlot ?? slotEntries[0];
+        const payload = makePayload(chosen.docId);
+        const optimisticLog = makeOptimisticLog(chosen.docId);
 
         // Fire-and-forget into Firestore persistent cache so the write commits locally
         // immediately (updating local onSnapshot listeners) and syncs when back online.
-        void setDoc(ref, payload).catch(() => {
+        void setDoc(chosen.ref, payload).catch(() => {
           // Firestore retries automatically when connectivity returns.
         });
 
@@ -456,41 +574,65 @@ export async function logCareAction(
           created: true,
           alreadyLoggedToday: false,
           queuedOffline: true,
+          completedCountToday: existingCount + 1,
+          dailyTarget,
         };
       };
 
       if (isBrowserOffline()) {
-        return queueOffline(logRef);
+        return queueSlotsOffline();
       }
 
       try {
         const txResult = await runTransaction(firestore, async (tx) => {
-          const existingSnap = await tx.get(logRef);
-          if (existingSnap.exists()) {
-            const existingLog = mapCareLog(
-              existingSnap.id,
-              existingSnap.data() as Record<string, unknown>
-            );
+          const snaps = await Promise.all(
+            slotEntries.map((entry) => tx.get(entry.ref))
+          );
+
+          let existingCount = 0;
+          let lastExistingLog: CareLog | null = null;
+          let nextMissingSlot: (typeof slotEntries)[number] | null = null;
+
+          for (let i = 0; i < snaps.length; i += 1) {
+            const snap = snaps[i];
+            if (snap.exists()) {
+              existingCount += 1;
+              lastExistingLog = mapCareLog(
+                snap.id,
+                snap.data() as Record<string, unknown>
+              );
+            } else if (!nextMissingSlot) {
+              nextMissingSlot = slotEntries[i];
+            }
+          }
+
+          if (!nextMissingSlot && lastExistingLog) {
             return {
-              log: existingLog,
+              log: lastExistingLog,
               created: false,
               alreadyLoggedToday: true,
+              completedCountToday: existingCount,
+              dailyTarget,
             } satisfies LogCareResult;
           }
 
-          tx.set(logRef, payload);
+          const chosen = nextMissingSlot ?? slotEntries[0];
+          const payload = makePayload(chosen.docId);
+          tx.set(chosen.ref, payload);
 
           return {
-            log: optimisticLog,
+            log: makeOptimisticLog(chosen.docId),
             created: true,
             alreadyLoggedToday: false,
+            completedCountToday: existingCount + 1,
+            dailyTarget,
           } satisfies LogCareResult;
         });
 
         return txResult;
       } catch (txErr) {
         if (isUnavailableError(txErr) || isBrowserOffline()) {
-          return queueOffline(logRef);
+          return queueSlotsOffline();
         }
         throw txErr;
       }

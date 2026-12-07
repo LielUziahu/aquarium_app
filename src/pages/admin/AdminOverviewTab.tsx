@@ -14,6 +14,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import type { Aquarium, CareLog, IssueReport, User } from '../../types/models';
+import { getAquariumDailyFeedingsCount } from '../../services';
 import {
   formatIsraelDateTime,
   formatIsraelDateWithDay,
@@ -54,17 +55,23 @@ export function AdminOverviewTab({
       isScheduledForDate(aq.schedule_days, todayKey)
     );
 
-    const completedTodayIds = new Set(
-      careLogs
-        .filter((log) => log.date_key === todayKey)
-        .map((log) => log.aquarium_id)
-    );
+    const todayLogsCountByAquarium: Record<string, number> = {};
+    for (const log of careLogs) {
+      if (log.date_key === todayKey) {
+        todayLogsCountByAquarium[log.aquarium_id] =
+          (todayLogsCountByAquarium[log.aquarium_id] ?? 0) + 1;
+      }
+    }
 
-    const completedScheduledToday = scheduledToday.filter((aq) =>
-      completedTodayIds.has(aq.id)
+    const completedScheduledToday = scheduledToday.filter(
+      (aq) =>
+        (todayLogsCountByAquarium[aq.id] ?? 0) >=
+        getAquariumDailyFeedingsCount(aq)
     );
     const pendingScheduledToday = scheduledToday.filter(
-      (aq) => !completedTodayIds.has(aq.id)
+      (aq) =>
+        (todayLogsCountByAquarium[aq.id] ?? 0) <
+        getAquariumDailyFeedingsCount(aq)
     );
 
     const completionRate =
@@ -95,6 +102,7 @@ export function AdminOverviewTab({
       scheduledTodayCount: scheduledToday.length,
       completedScheduledCount: completedScheduledToday.length,
       pendingScheduledToday,
+      todayLogsCountByAquarium,
       completionRate,
       openIssuesCount: openIssues.length,
       inProgressIssuesCount: inProgressIssues.length,
@@ -324,6 +332,8 @@ export function AdminOverviewTab({
           <div className="mt-3 flex flex-wrap gap-2">
             {stats.pendingScheduledToday.slice(0, 12).map((aq) => {
               const leadName = usersById[aq.lead_student_id]?.display_name || 'ללא אחראי';
+              const dailyTarget = getAquariumDailyFeedingsCount(aq);
+              const doneToday = stats.todayLogsCountByAquarium[aq.id] ?? 0;
               return (
                 <Link
                   key={aq.id}
@@ -332,7 +342,10 @@ export function AdminOverviewTab({
                 >
                   <span className="font-bold text-slate-900">{aq.code_or_name}</span>
                   <span className="text-slate-400">•</span>
-                  <span className="text-teal-700">{aq.action_type}</span>
+                  <span className="text-teal-700">
+                    {aq.action_type}
+                    {dailyTarget > 1 ? ` (${doneToday}/${dailyTarget})` : ''}
+                  </span>
                   <span className="text-slate-400">•</span>
                   <span className="text-slate-500">{leadName}</span>
                 </Link>

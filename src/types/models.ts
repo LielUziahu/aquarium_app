@@ -19,7 +19,12 @@ export const DEFAULT_AQUARIUM_LOCATIONS: readonly string[] = [
   'חדר ניסויים 2',
   'חצר מזרחית',
   'חצר מערבית',
+  'מעבדה',
+  'חדר אצות',
 ];
+
+export const MAX_DAILY_FEEDINGS = 5;
+export const DAILY_FEEDINGS_OPTIONS = [1, 2, 3, 4, 5] as const;
 
 export const GRADUATION_YEARS = [2027, 2028, 2029, 2030, 2031, 2032] as const;
 export type GraduationYear = (typeof GRADUATION_YEARS)[number];
@@ -72,6 +77,7 @@ export interface Aquarium {
   purpose: string;
   location?: string;
   contents: string;
+  photo_data_url?: string | null;
   feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
   /** Always includes lead_student_id + assigned group member UIDs */
@@ -80,6 +86,8 @@ export interface Aquarium {
   schedule_days: number[];
   /** True when the aquarium requires feeding/care during holidays (visible to duty users) */
   needs_holiday_care?: boolean;
+  /** Required number of daily feedings/treatments (1..5, default 1; admin-configurable) */
+  daily_feedings_count?: number;
   action_type: string;
   status: AquariumStatus;
   created_at: Timestamp | null;
@@ -159,11 +167,13 @@ export interface CreateAquariumInput {
   purpose: string;
   location?: string;
   contents: string;
+  photo_data_url?: string | null;
   feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
   member_ids: string[];
   schedule_days: number[];
   needs_holiday_care?: boolean;
+  daily_feedings_count?: number;
   action_type: string;
 }
 
@@ -173,11 +183,13 @@ export interface UpdateAquariumInput {
   purpose?: string;
   location?: string;
   contents?: string;
+  photo_data_url?: string | null;
   feeding_plan?: FeedingPlanItem[];
   lead_student_id?: string;
   member_ids?: string[];
   schedule_days?: number[];
   needs_holiday_care?: boolean;
+  daily_feedings_count?: number;
   action_type?: string;
 }
 
@@ -198,6 +210,8 @@ export interface LogCareResult {
   created: boolean;
   alreadyLoggedToday: boolean;
   queuedOffline?: boolean;
+  completedCountToday?: number;
+  dailyTarget?: number;
 }
 
 export interface UpdateCareLogInput {

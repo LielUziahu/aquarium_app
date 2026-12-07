@@ -14,7 +14,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import {
+  canQuickLogCareWithoutQr,
+  getAquariumDailyFeedingsCount,
   isWeekendOrHolidayAquarium,
+  logCareAction,
   subscribeAllAquariums,
   subscribeCareLogsByDate,
   subscribeOpenIssues,
@@ -27,6 +30,7 @@ import {
   getIsraelDateKey,
 } from '../utils/israelTime';
 import {
+  AquariumThumbnail,
   CareStatusBadge,
   EmptyState,
   ErrorAlert,
@@ -36,13 +40,15 @@ import {
   LocationBadge,
   PhotoLightboxModal,
   PurposeBadge,
+  useToast,
 } from '../components/common';
 
 type StatusFilter = 'all' | 'pending' | 'done';
 type ScopeFilter = 'all' | 'weekend' | 'holiday';
 
 export function DutyTrackingPage() {
-  const { systemSettings } = useAuth();
+  const { userProfile, systemSettings } = useAuth();
+  const { showToast } = useToast();
   const todayKey = getIsraelDateKey();
 
   const [aquariums, setAquariums] = useState<Aquarium[]>([]);
@@ -57,12 +63,58 @@ export function DutyTrackingPage() {
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
+  const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
 
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     url: string;
     title: string;
     subtitle?: string;
   } | null>(null);
+
+  const handleQuickLogCare = async (aq: Aquarium) => {
+    if (!userProfile || loggingById[aq.id]) return;
+    setLoggingById((prev) => ({ ...prev, [aq.id]: true }));
+    const target = getAquariumDailyFeedingsCount(aq);
+    try {
+      const result = await logCareAction(
+        {
+          aquarium_id: aq.id,
+          action_type: aq.action_type,
+          date_key: todayKey,
+        },
+        userProfile,
+        aq
+      );
+      if (result.alreadyLoggedToday) {
+        showToast(
+          `כבר הושלמה פעולת ${aq.action_type} להיום באקווריום ${aq.code_or_name}`,
+          'warning'
+        );
+      } else if (result.queuedOffline) {
+        showToast(
+          `אין קליטה — תיעוד ${aq.code_or_name} נשמר במכשיר ויסתנכרן אוטומטית`,
+          'warning'
+        );
+      } else if (target > 1) {
+        showToast(
+          `תועדה ${aq.action_type} (${result.completedCountToday ?? 1}/${target}) באקווריום ${aq.code_or_name}`,
+          'success'
+        );
+      } else {
+        showToast(
+          `תועדה ${aq.action_type} באקווריום ${aq.code_or_name} בהצלחה!`,
+          'success'
+        );
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'שגיאה בתיעוד הפעולה. נסו שוב.',
+        'error'
+      );
+    } finally {
+      setLoggingById((prev) => ({ ...prev, [aq.id]: false }));
+    }
+  };
 
   useEffect(() => {
     setLoading(true);
@@ -160,7 +212,8 @@ export function DutyTrackingPage() {
     let done = 0;
     let openIssuesTotal = 0;
     for (const aq of roomScopedAquariums) {
-      if ((logsByAquarium.get(aq.id)?.length ?? 0) > 0) done += 1;
+      const target = getAquariumDailyFeedingsCount(aq);
+      if ((logsByAquarium.get(aq.id)?.length ?? 0) >= target) done += 1;
       openIssuesTotal += openIssuesByAquarium.get(aq.id)?.length ?? 0;
     }
     return {
@@ -174,7 +227,9 @@ export function DutyTrackingPage() {
   const filteredAquariums = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return roomScopedAquariums.filter((aq) => {
-      const isDone = (logsByAquarium.get(aq.id)?.length ?? 0) > 0;
+      const isDone =
+        (logsByAquarium.get(aq.id)?.length ?? 0) >=
+        getAquariumDailyFeedingsCount(aq);
       if (statusFilter === 'done' && !isDone) return false;
       if (statusFilter === 'pending' && isDone) return false;
 
@@ -430,7 +485,11 @@ export function DutyTrackingPage() {
           {filteredAquariums.map((aq) => {
             const aqLogs = logsByAquarium.get(aq.id) ?? [];
             const latestLog = aqLogs[0] ?? null;
-            const isDone = Boolean(latestLog);
+            const dailyTarget = getAquariumDailyFeedingsCount(aq);
+            const completedCount = aqLogs.length;
+            const isDone = completedCount >= dailyTarget;
+            const userCanQuickLog = canQuickLogCareWithoutQr(userProfile, aq);
+            const isLoggingThis = Boolean(loggingById[aq.id]);
             const aqIssues = openIssuesByAquarium.get(aq.id) ?? [];
             const leadName =
               usersById.get(aq.lead_student_id)?.display_name ?? 'לא שויך';
@@ -449,28 +508,55 @@ export function DutyTrackingPage() {
                 }`}
               >
                 <div className="p-5 space-y-3.5">
-                  {/* Top Title & Today's Care Status */}
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0 flex-1">
-                      <Link
-                        to={`/aquariums/${aq.id}`}
-                        className="block truncate text-lg font-extrabold text-slate-900 transition hover:text-teal-700"
-                      >
-                        {aq.code_or_name}
-                      </Link>
-                      {aq.description && (
-                        <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
-                          {aq.description}
-                        </p>
-                      )}
+                  {/* Top Thumbnail, Title & Today's Care Status */}
+                  <div className="flex items-start justify-between gap-2.5">
+                    <div className="flex min-w-0 flex-1 items-start gap-3">
+                      <AquariumThumbnail
+                        photoUrl={aq.photo_data_url}
+                        name={aq.code_or_name}
+                        size="md"
+                        onClick={
+                          aq.photo_data_url
+                            ? () =>
+                                setLightboxPhoto({
+                                  url: aq.photo_data_url!,
+                                  title: aq.code_or_name,
+                                  subtitle: aq.location?.trim() || undefined,
+                                })
+                            : undefined
+                        }
+                      />
+                      <div className="min-w-0 flex-1">
+                        <Link
+                          to={`/aquariums/${aq.id}`}
+                          className="block truncate text-lg font-extrabold text-slate-900 transition hover:text-teal-700"
+                        >
+                          {aq.code_or_name}
+                        </Link>
+                        {aq.description && (
+                          <p className="mt-0.5 line-clamp-1 text-xs text-slate-500">
+                            {aq.description}
+                          </p>
+                        )}
+                      </div>
                     </div>
-                    <CareStatusBadge done={isDone} actionType={aq.action_type} />
+                    <CareStatusBadge
+                      done={isDone}
+                      actionType={aq.action_type}
+                      completedCount={completedCount}
+                      dailyTarget={dailyTarget}
+                    />
                   </div>
 
                   {/* Badges Row: Room, Purpose, Friday/Saturday/Holidays */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     <LocationBadge location={aq.location} />
                     {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+                    {dailyTarget > 1 && (
+                      <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
+                        {dailyTarget} האכלות ביום
+                      </span>
+                    )}
                     {hasFriday && (
                       <span className="inline-flex items-center rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-xs font-bold text-teal-800">
                         שישי
@@ -485,17 +571,35 @@ export function DutyTrackingPage() {
                   </div>
 
                   {/* Today's Execution Info */}
-                  {latestLog ? (
+                  {isDone && latestLog ? (
                     <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2 text-xs font-bold text-emerald-900">
                       <CheckCircle2
                         className="h-4 w-4 shrink-0 text-emerald-600"
                         aria-hidden="true"
                       />
                       <span>
-                        בוצע היום ע״י {latestLog.user_display_name}
-                        {latestLog.performed_at
-                          ? ` בשעה ${formatIsraelTime(latestLog.performed_at)}`
-                          : ''}
+                        {dailyTarget > 1
+                          ? `הושלמו ${completedCount}/${dailyTarget} היום (אחרונה ע״י ${latestLog.user_display_name}${
+                              latestLog.performed_at
+                                ? ` בשעה ${formatIsraelTime(latestLog.performed_at)}`
+                                : ''
+                            })`
+                          : `בוצע היום ע״י ${latestLog.user_display_name}${
+                              latestLog.performed_at
+                                ? ` בשעה ${formatIsraelTime(latestLog.performed_at)}`
+                                : ''
+                            }`}
+                      </span>
+                    </div>
+                  ) : completedCount > 0 && latestLog ? (
+                    <div className="flex items-center gap-2 rounded-xl border border-cyan-200 bg-cyan-50/70 px-3 py-2 text-xs font-bold text-cyan-900">
+                      <Clock
+                        className="h-4 w-4 shrink-0 text-cyan-700"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        בוצעו {completedCount} מתוך {dailyTarget} היום — נותרו
+                        עוד {dailyTarget - completedCount}
                       </span>
                     </div>
                   ) : (
@@ -583,14 +687,46 @@ export function DutyTrackingPage() {
                   </div>
                 </div>
 
-                {/* Primary 1-Tap Action Footer */}
-                <div className="border-t border-slate-100 bg-slate-50/80 px-4 py-3">
+                {/* Primary 1-Tap Action Footer (Direct confirm without QR + Link to details) */}
+                <div className="space-y-2 border-t border-slate-100 bg-slate-50/80 px-4 py-3">
+                  {userCanQuickLog && !isDone && (
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickLogCare(aq)}
+                      disabled={isLoggingThis}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60 active:scale-[0.99]"
+                    >
+                      <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {isLoggingThis
+                          ? 'מתעד פעולה...'
+                          : dailyTarget > 1
+                            ? `אישור ${aq.action_type} (${completedCount + 1}/${dailyTarget})`
+                            : `אישור ${aq.action_type}`}
+                      </span>
+                    </button>
+                  )}
+
+                  {userCanQuickLog && isDone && (
+                    <div className="flex items-center justify-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 py-2 text-xs font-extrabold text-emerald-800">
+                      <CheckCircle2
+                        className="h-4 w-4 text-emerald-600"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        {dailyTarget > 1
+                          ? `בוצעו ${dailyTarget}/${dailyTarget} היום`
+                          : 'בוצע היום'}
+                      </span>
+                    </div>
+                  )}
+
                   <Link
                     to={`/aquariums/${aq.id}`}
-                    className="btn-primary w-full py-2.5 text-sm"
+                    className="btn-secondary w-full py-2 text-xs"
                   >
-                    <span>פתיחת אקווריום לתיעוד</span>
-                    <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                    <span>פתיחת אקווריום לתיעוד / דיווח תקלה</span>
+                    <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                   </Link>
                 </div>
               </article>

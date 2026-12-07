@@ -139,6 +139,9 @@ export function subscribeSystemSettings(
   );
 }
 
+const REQUIRED_NEW_ROOMS = ['מעבדה', 'חדר אצות'] as const;
+const MAX_LOCATIONS_COUNT = 20;
+
 export async function ensureDefaultSystemSettings(): Promise<void> {
   if (!db) return;
   const ref = doc(db, SYSTEM_SETTINGS_COLLECTION, SYSTEM_SETTINGS_DOC_ID);
@@ -153,10 +156,35 @@ export async function ensureDefaultSystemSettings(): Promise<void> {
   const missingBootstrapAdmin = BOOTSTRAP_ADMIN_EMAILS.some(
     (email) => !existingAdmins.includes(email)
   );
-  const missingLocations = !Array.isArray(data.locations);
+  const hasLocationsArray = Array.isArray(data.locations);
+  const existingLocations = hasLocationsArray
+    ? normalizePresetList(data.locations, [])
+    : [];
+  const missingNewRooms = hasLocationsArray
+    ? REQUIRED_NEW_ROOMS.filter((room) => !existingLocations.includes(room))
+    : [];
+  const canAppendMissingRooms =
+    missingNewRooms.length > 0 && existingLocations.length < MAX_LOCATIONS_COUNT;
   const missingDuty = !Array.isArray(data.preapproved_duty);
-  if (missingBootstrapAdmin || missingLocations || missingDuty) {
-    await setDoc(ref, mergeWithDefaultSettings(data), { merge: true });
+
+  if (
+    missingBootstrapAdmin ||
+    !hasLocationsArray ||
+    canAppendMissingRooms ||
+    missingDuty
+  ) {
+    const nextLocations = !hasLocationsArray
+      ? [...DEFAULT_AQUARIUM_LOCATIONS]
+      : [...existingLocations, ...missingNewRooms].slice(0, MAX_LOCATIONS_COUNT);
+
+    await setDoc(
+      ref,
+      mergeWithDefaultSettings({
+        ...data,
+        locations: nextLocations,
+      }),
+      { merge: true }
+    );
   }
 }
 

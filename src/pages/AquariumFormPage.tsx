@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRight,
   Calendar,
+  Camera,
   Check,
   Info,
   Lock,
@@ -17,24 +18,34 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import {
   canEditAquarium,
+  canEditDailyFeedingsCount,
   canEditFeedingPlan,
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   createAquarium,
+  getAquariumDailyFeedingsCount,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
   subscribeAquarium,
   subscribeUsers,
   updateAquarium,
 } from '../services';
-import type { Aquarium, FeedingPlanItem, User } from '../types/models';
+import {
+  DAILY_FEEDINGS_OPTIONS,
+  type Aquarium,
+  type FeedingPlanItem,
+  type User,
+} from '../types/models';
 import {
   formatWeeklyFrequencyHebrew,
   HEBREW_DAYS,
 } from '../utils/israelTime';
+import { compressAquariumSquarePhoto } from '../utils/imageCompress';
 import {
+  AquariumThumbnail,
   ErrorAlert,
   LoadingSpinner,
+  PhotoLightboxModal,
   RoleBadge,
   useToast,
 } from '../components/common';
@@ -63,6 +74,12 @@ export function AquariumFormPage() {
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [needsHolidayCare, setNeedsHolidayCare] = useState<boolean>(false);
+  const [dailyFeedingsCount, setDailyFeedingsCount] = useState<number>(1);
+  const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
+  const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const [photoLightboxOpen, setPhotoLightboxOpen] = useState<boolean>(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
   const [actionType, setActionType] = useState(
     systemSettings.action_types[0] ?? 'האכלה'
   );
@@ -127,6 +144,8 @@ export function AquariumFormPage() {
       );
       setScheduleDays(existingAquarium.schedule_days);
       setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
+      setDailyFeedingsCount(getAquariumDailyFeedingsCount(existingAquarium));
+      setPhotoDataUrl(existingAquarium.photo_data_url ?? null);
       setActionType(
         existingAquarium.action_type || systemSettings.action_types[0] || 'האכלה'
       );
@@ -196,6 +215,36 @@ export function AquariumFormPage() {
     if (!existingAquarium) return false;
     return canEditFeedingPlan(userProfile, existingAquarium);
   }, [userProfile, isEditMode, existingAquarium]);
+
+  const userCanEditDailyFeedings = useMemo(
+    () => canEditDailyFeedingsCount(userProfile),
+    [userProfile]
+  );
+
+  const handleAquariumPhotoChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setPhotoError(null);
+    setCompressingPhoto(true);
+    try {
+      const squareDataUrl = await compressAquariumSquarePhoto(file);
+      setPhotoDataUrl(squareDataUrl);
+      if (submitError) setSubmitError(null);
+    } catch (err) {
+      setPhotoError(
+        err instanceof Error
+          ? err.message
+          : 'לא ניתן לעבד את התמונה שנבחרה. נסו תמונה אחרת.'
+      );
+    } finally {
+      setCompressingPhoto(false);
+      if (photoInputRef.current) {
+        photoInputRef.current.value = '';
+      }
+    }
+  };
 
   const handleAddFeedingRow = () => {
     if (!userCanEditFeedingPlan) return;
@@ -286,6 +335,11 @@ export function AquariumFormPage() {
       return;
     }
 
+    if (!isEditMode && !photoDataUrl) {
+      setSubmitError('יש לצלם או להעלות תמונה של האקווריום לפני השמירה.');
+      return;
+    }
+
     let normalizedFeedingPlan: FeedingPlanItem[] = [];
     if (userCanEditFeedingPlan) {
       try {
@@ -324,6 +378,10 @@ export function AquariumFormPage() {
             schedule_days: scheduleDays,
             needs_holiday_care: needsHolidayCare,
             action_type: actionType.trim(),
+            ...(photoDataUrl ? { photo_data_url: photoDataUrl } : {}),
+            ...(userCanEditDailyFeedings
+              ? { daily_feedings_count: dailyFeedingsCount }
+              : {}),
             ...(userCanEditFeedingPlan
               ? { feeding_plan: normalizedFeedingPlan }
               : {}),
@@ -353,6 +411,10 @@ export function AquariumFormPage() {
             needs_holiday_care: needsHolidayCare,
             action_type: actionType.trim(),
             feeding_plan: normalizedFeedingPlan,
+            photo_data_url: photoDataUrl,
+            ...(userCanEditDailyFeedings
+              ? { daily_feedings_count: dailyFeedingsCount }
+              : {}),
           },
           userProfile
         );
@@ -549,6 +611,81 @@ export function AquariumFormPage() {
                 placeholder="לדוגמה: 8 דגי שושנון, 2 שושנות ים, אבני חיות ומשאבת חמצן"
                 className="input-field resize-y"
               />
+            </div>
+          </div>
+        </section>
+
+        {/* Section 1B: Mandatory Square Aquarium Photo */}
+        <section className="card p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+            <div className="flex items-center gap-2">
+              <Camera className="h-5 w-5 text-teal-700" aria-hidden="true" />
+              <h2 className="text-base font-bold text-slate-900">
+                צילום האקווריום{' '}
+                {!isEditMode && <span className="text-rose-600">*</span>}
+              </h2>
+            </div>
+            {!isEditMode && (
+              <span className="rounded-full bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700">
+                שדה חובה
+              </span>
+            )}
+          </div>
+
+          <p className="text-xs leading-relaxed text-slate-600">
+            {isEditMode
+              ? 'התמונה נחתכת אוטומטית לריבוע ומוצגת בכל הרשימות לזיהוי מהיר של האקווריום.'
+              : 'חובה — התמונה תוצג בכל הרשימות לזיהוי מהיר של האקווריום ותיחתך אוטומטית לריבוע.'}
+          </p>
+
+          <input
+            ref={photoInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => void handleAquariumPhotoChange(e)}
+            className="hidden"
+            aria-label="צילום או העלאת תמונת אקווריום"
+          />
+
+          <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center">
+            <AquariumThumbnail
+              photoUrl={photoDataUrl}
+              name={codeOrName || 'אקווריום'}
+              size="lg"
+              onClick={photoDataUrl ? () => setPhotoLightboxOpen(true) : undefined}
+            />
+
+            <div className="flex-1 space-y-2">
+              <button
+                type="button"
+                onClick={() => photoInputRef.current?.click()}
+                disabled={compressingPhoto || submitting}
+                className="btn-secondary border-dashed border-teal-400 bg-teal-50/40 text-teal-900 hover:bg-teal-50"
+              >
+                <Camera className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                <span>
+                  {compressingPhoto
+                    ? 'מעבד ודוחס תמונה...'
+                    : photoDataUrl
+                      ? 'החלפת תמונה'
+                      : isEditMode
+                        ? 'הוספת תמונה'
+                        : 'צילום או העלאת תמונת אקווריום'}
+                </span>
+              </button>
+
+              {photoDataUrl && (
+                <p className="text-xs font-semibold text-emerald-700">
+                  התמונה מוכנה לשמירה (לחצו על התמונה להגדלה)
+                </p>
+              )}
+
+              {photoError && (
+                <p role="alert" className="text-xs font-bold text-rose-700">
+                  {photoError}
+                </p>
+              )}
             </div>
           </div>
         </section>
@@ -763,6 +900,34 @@ export function AquariumFormPage() {
               </p>
             </div>
           </label>
+
+          {/* Admin-only Daily Feedings Count Selector */}
+          {userCanEditDailyFeedings && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50/40 p-3.5 space-y-1.5">
+              <label
+                htmlFor="aq-daily-feedings"
+                className="label-field text-indigo-950"
+              >
+                מספר האכלות ביום (מנהל בלבד)
+              </label>
+              <select
+                id="aq-daily-feedings"
+                value={dailyFeedingsCount}
+                onChange={(e) => setDailyFeedingsCount(Number(e.target.value))}
+                className="input-field"
+              >
+                {DAILY_FEEDINGS_OPTIONS.map((count) => (
+                  <option key={count} value={count}>
+                    {count === 1 ? 'פעם אחת ביום (1)' : `${count} פעמים ביום`}
+                  </option>
+                ))}
+              </select>
+              <p className="text-xs text-indigo-900/80">
+                ברירת המחדל היא האכלה אחת ביום. עבור אקווריומים שדורשים יותר
+                מהאכלה אחת ביום, יוצג מונה התקדמות יומי (לדוגמה 1/2).
+              </p>
+            </div>
+          )}
         </section>
 
         {/* Section 3: Lead Student & Group Members */}
@@ -921,7 +1086,7 @@ export function AquariumFormPage() {
           </Link>
           <button
             type="submit"
-            disabled={submitting}
+            disabled={submitting || compressingPhoto}
             className="btn-primary py-3 px-6 text-base"
           >
             <Save className="h-4 w-4" aria-hidden="true" />
@@ -933,6 +1098,13 @@ export function AquariumFormPage() {
           </button>
         </div>
       </form>
+
+      <PhotoLightboxModal
+        isOpen={photoLightboxOpen}
+        onClose={() => setPhotoLightboxOpen(false)}
+        photoUrl={photoDataUrl}
+        title={codeOrName ? `תמונת ${codeOrName}` : 'תצוגה מקדימה של תמונת האקווריום'}
+      />
     </div>
   );
 }

@@ -10,3 +10,4 @@ export * from './InstallAppPrompt';
 export * from './OfflineBanner';
 export * from './PhotoLightboxModal';
 export * from './QrScannerModal';
+export * from './AquariumThumbnail';

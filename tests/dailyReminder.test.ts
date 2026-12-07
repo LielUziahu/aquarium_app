@@ -129,6 +129,8 @@ describe('scripts/daily-reminder.mjs (13:00 Israel Time automated reminder)', ()
       location: 'אולם טרופי',
       action_type: 'האכלה',
       leadName: 'דנה כהן',
+      completedTodayCount: 0,
+      dailyTarget: 1,
     });
 
     expect(summary.openIssues).toHaveLength(2);
@@ -194,5 +196,61 @@ describe('scripts/daily-reminder.mjs (13:00 Israel Time automated reminder)', ()
       appUrl: 'https://lieluziahu.github.io/aquarium_app/',
     });
     expect(text).toContain('https://lieluziahu.github.io/aquarium_app/#/daily');
+  });
+
+  it('tracks multi-feeding tanks (daily_feedings_count > 1) as pending until all daily slots complete', () => {
+    const summary = buildReminderSummary({
+      dateKey: '2026-12-06',
+      dayOfWeek: 0,
+      aquariums: [
+        {
+          id: 'aq-partial',
+          code_or_name: 'אקווריום אצות',
+          location: 'חדר אצות',
+          action_type: 'האכלה',
+          lead_student_id: 'stu-1',
+          schedule_days: [0],
+          daily_feedings_count: 2,
+          status: 'active',
+        },
+        {
+          id: 'aq-full',
+          code_or_name: 'אקווריום מעבדה',
+          location: 'מעבדה',
+          action_type: 'האכלה',
+          lead_student_id: 'stu-1',
+          schedule_days: [0],
+          daily_feedings_count: 2,
+          status: 'active',
+        },
+      ],
+      careLogs: [
+        { id: 'aq-partial__2026-12-06', aquarium_id: 'aq-partial', date_key: '2026-12-06' },
+        { id: 'aq-full__2026-12-06', aquarium_id: 'aq-full', date_key: '2026-12-06' },
+        { id: 'aq-full__2026-12-06__2', aquarium_id: 'aq-full', date_key: '2026-12-06' },
+      ],
+      issues: [],
+      users: [
+        { uid: 'stu-1', display_name: 'דנה כהן', email: 'dana@student.il', role: 'student', is_active: true },
+      ],
+    });
+
+    expect(summary.scheduledCount).toBe(2);
+    expect(summary.completedCount).toBe(1);
+    expect(summary.untreatedScheduled).toHaveLength(1);
+    expect(summary.untreatedScheduled[0]).toMatchObject({
+      id: 'aq-partial',
+      completedTodayCount: 1,
+      dailyTarget: 2,
+    });
+
+    const html = renderReminderHtmlEmail(summary, {
+      formattedDateHe: 'יום ראשון, 6 בדצמבר 2026',
+    });
+    expect(html).toContain('בוצעו 1/2');
+    const text = renderReminderTextFallback(summary, {
+      formattedDateHe: 'יום ראשון, 6 בדצמבר 2026',
+    });
+    expect(text).toContain('(בוצעו 1/2)');
   });
 });

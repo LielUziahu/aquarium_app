@@ -403,6 +403,18 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(adminUsersSource).toContain('תלמידים לפי שנת סיום לימודים');
     expect(adminUsersSource).toContain('השבתת כל מחזור');
     expect(adminUsersSource).toContain('bulkSetUsersActiveStatus');
+
+    // Mandatory square aquarium photo, 1-tap quick care confirmation without QR, and multi-daily feedings
+    expect(formSource).toContain('צילום האקווריום');
+    expect(formSource).toContain('compressAquariumSquarePhoto');
+    expect(formSource).toContain('canEditDailyFeedingsCount');
+    expect(formSource).toContain('מספר האכלות ביום');
+    expect(adminAquariumsSource).toContain('מספר האכלות ביום');
+    expect(adminAquariumsSource).toContain('compressAquariumSquarePhoto');
+    expect(dutySource).toContain('canQuickLogCareWithoutQr');
+    expect(dutySource).toContain('AquariumThumbnail');
+    expect(detailSource).toContain('AquariumThumbnail');
+    expect(detailSource).toContain('getAquariumDailyFeedingsCount');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {

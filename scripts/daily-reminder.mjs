@@ -85,11 +85,23 @@ export function buildReminderSummary({
   const activeAquariums = aquariums.filter((aq) => aq && aq.status === 'active');
   const activeById = new Map(activeAquariums.map((aq) => [aq.id, aq]));
 
-  const completedTodayIds = new Set(
-    careLogs
-      .filter((log) => log && log.date_key === dateKey && log.aquarium_id)
-      .map((log) => log.aquarium_id)
-  );
+  const todayLogsCountByAqId = new Map();
+  for (const log of careLogs) {
+    if (log && log.date_key === dateKey && log.aquarium_id) {
+      todayLogsCountByAqId.set(
+        log.aquarium_id,
+        (todayLogsCountByAqId.get(log.aquarium_id) || 0) + 1
+      );
+    }
+  }
+
+  const getDailyTarget = (aq) => {
+    const raw = aq?.daily_feedings_count;
+    if (typeof raw === 'number' && Number.isInteger(raw) && raw >= 1 && raw <= 5) {
+      return raw;
+    }
+    return 1;
+  };
 
   const scheduledToday = activeAquariums.filter(
     (aq) => Array.isArray(aq.schedule_days) && aq.schedule_days.includes(dayOfWeek)
@@ -97,14 +109,20 @@ export function buildReminderSummary({
   const scheduledIdSet = new Set(scheduledToday.map((aq) => aq.id));
 
   const untreatedScheduled = scheduledToday
-    .filter((aq) => !completedTodayIds.has(aq.id))
-    .map((aq) => ({
-      id: aq.id,
-      code_or_name: aq.code_or_name || aq.id,
-      location: typeof aq.location === 'string' ? aq.location.trim() : '',
-      action_type: aq.action_type || 'טיפול',
-      leadName: usersById.get(aq.lead_student_id)?.display_name || 'לא שויך',
-    }))
+    .filter((aq) => (todayLogsCountByAqId.get(aq.id) || 0) < getDailyTarget(aq))
+    .map((aq) => {
+      const completedTodayCount = todayLogsCountByAqId.get(aq.id) || 0;
+      const dailyTarget = getDailyTarget(aq);
+      return {
+        id: aq.id,
+        code_or_name: aq.code_or_name || aq.id,
+        location: typeof aq.location === 'string' ? aq.location.trim() : '',
+        action_type: aq.action_type || 'טיפול',
+        leadName: usersById.get(aq.lead_student_id)?.display_name || 'לא שויך',
+        completedTodayCount,
+        dailyTarget,
+      };
+    })
     .sort((a, b) => a.code_or_name.localeCompare(b.code_or_name, 'he', { numeric: true }));
 
   const openIssues = issues
@@ -166,6 +184,10 @@ export function renderReminderHtmlEmail(
   const untreatedRows = summary.untreatedScheduled
     .map((tank) => {
       const tankUrl = `${baseUrl}#/aquariums/${encodeURIComponent(tank.id)}`;
+      const progressBadge =
+        tank.dailyTarget > 1
+          ? ` <span style="display:inline-block;margin-right:6px;padding:2px 7px;border-radius:999px;background:#fef3c7;color:#92400e;font-size:11px;font-weight:700;">בוצעו ${tank.completedTodayCount}/${tank.dailyTarget}</span>`
+          : '';
       return `
         <tr>
           <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;font-weight:700;text-align:right;">
@@ -173,7 +195,7 @@ export function renderReminderHtmlEmail(
           </td>
           <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#475569;text-align:right;">${escapeHtml(tank.location || '—')}</td>
           <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#334155;text-align:right;">${escapeHtml(tank.leadName)}</td>
-          <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-weight:600;text-align:right;">${escapeHtml(tank.action_type)}</td>
+          <td style="padding:10px 12px;border-bottom:1px solid #e2e8f0;color:#0f172a;font-weight:600;text-align:right;">${escapeHtml(tank.action_type)}${progressBadge}</td>
         </tr>`;
     })
     .join('');
@@ -286,7 +308,11 @@ export function renderReminderTextFallback(
     lines.push('אקווריומים מתוכננים להיום שטרם טופלו:');
     for (const tank of summary.untreatedScheduled) {
       const loc = tank.location ? ` [${tank.location}]` : '';
-      lines.push(`- ${tank.code_or_name}${loc} | אחראי: ${tank.leadName} | פעולה: ${tank.action_type}`);
+      const progress =
+        tank.dailyTarget > 1
+          ? ` (בוצעו ${tank.completedTodayCount}/${tank.dailyTarget})`
+          : '';
+      lines.push(`- ${tank.code_or_name}${loc} | אחראי: ${tank.leadName} | פעולה: ${tank.action_type}${progress}`);
     }
     lines.push('');
   }

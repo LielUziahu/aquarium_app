@@ -13,6 +13,8 @@ export interface ReminderUntreatedTank {
   location: string;
   action_type: string;
   leadName: string;
+  completedTodayCount: number;
+  dailyTarget: number;
 }
 
 export interface ReminderOpenIssue {

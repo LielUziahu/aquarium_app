@@ -72,10 +72,43 @@ export function AquariumStatusBadge({ status }: { status: 'active' | 'closed' })
 export function CareStatusBadge({
   done,
   actionType,
+  completedCount,
+  dailyTarget = 1,
 }: {
   done: boolean;
   actionType?: string;
+  completedCount?: number;
+  dailyTarget?: number;
 }) {
+  const target = dailyTarget > 1 ? dailyTarget : 1;
+  const completed =
+    typeof completedCount === 'number' ? completedCount : done ? target : 0;
+
+  if (target > 1) {
+    if (completed >= target) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
+          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+          {completed}/{target} בוצעו
+        </span>
+      );
+    }
+    if (completed > 0) {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-300 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-900">
+          <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+          {completed}/{target} האכלות
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-bold text-amber-800">
+        <Clock className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+        0/{target} ממתין לטיפול
+      </span>
+    );
+  }
+
   if (done) {
     return (
       <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-800">
