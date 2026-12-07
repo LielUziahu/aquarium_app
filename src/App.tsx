@@ -158,8 +158,8 @@ function CompleteProfileScreen() {
               השלמת פרטים להרשמה
             </h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-600">
-              כדי שהמורים והתלמידים יזהו אתכם במדויק ולא לפי שם חשבון הגוגל, יש
-              להזין שם פרטי ושם משפחה.
+              כדי שהמורים והתלמידים יזהו אתכם במדויק ולא לפי שם החשבון במיקרוסופט
+              או בגוגל, יש להזין שם פרטי ושם משפחה.
             </p>
             {(userProfile?.email || firebaseUser?.email) && (
               <div className="mt-3 inline-flex items-center rounded-xl bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-700">

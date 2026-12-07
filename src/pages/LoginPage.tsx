@@ -20,6 +20,17 @@ import {
   peekReturnPath,
 } from '../components/common';
 
+function MicrosoftMarkIcon() {
+  return (
+    <svg className="h-5 w-5 shrink-0" viewBox="0 0 21 21" aria-hidden="true">
+      <rect x="1" y="1" width="9" height="9" fill="#F25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7FBA00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00A4EF" />
+      <rect x="11" y="11" width="9" height="9" fill="#FFB900" />
+    </svg>
+  );
+}
+
 function GoogleMarkIcon() {
   return (
     <svg className="h-5 w-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -52,6 +63,7 @@ export function LoginPage() {
     isConfigured,
     isTeacherOrAdmin,
     isDeactivated,
+    signInWithMicrosoft,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
@@ -61,10 +73,10 @@ export function LoginPage() {
 
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
-  const [showGoogleNameForm, setShowGoogleNameForm] = useState(false);
-  const [googleFirstName, setGoogleFirstName] = useState('');
-  const [googleLastName, setGoogleLastName] = useState('');
-  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [showPreLoginNameForm, setShowPreLoginNameForm] = useState(false);
+  const [preLoginFirstName, setPreLoginFirstName] = useState('');
+  const [preLoginLastName, setPreLoginLastName] = useState('');
+  const [showExtraOptions, setShowExtraOptions] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -85,26 +97,54 @@ export function LoginPage() {
     }
   }, [loading, firebaseUser, userProfile, isDeactivated, isTeacherOrAdmin, navigate]);
 
-  const handleGoogleSignIn = async () => {
-    setLocalError(null);
-    clearError();
-
-    const cleanFirst = googleFirstName.trim();
-    const cleanLast = googleLastName.trim();
+  const resolvePreLoginName = (): {
+    valid: boolean;
+    nameInput?: { firstName: string; lastName: string };
+  } => {
+    const cleanFirst = preLoginFirstName.trim();
+    const cleanLast = preLoginLastName.trim();
     if ((cleanFirst && !cleanLast) || (!cleanFirst && cleanLast)) {
       setLocalError(
         'יש להזין גם שם פרטי וגם שם משפחה, או להשאיר את שני השדות ריקים למשתמש קיים.'
       );
-      return;
+      return { valid: false };
     }
+    return {
+      valid: true,
+      nameInput:
+        cleanFirst && cleanLast
+          ? { firstName: cleanFirst, lastName: cleanLast }
+          : undefined,
+    };
+  };
+
+  const handleMicrosoftSignIn = async () => {
+    setLocalError(null);
+    clearError();
+
+    const { valid, nameInput } = resolvePreLoginName();
+    if (!valid) return;
 
     setSubmitting(true);
     try {
-      await signInWithGoogle(
-        cleanFirst && cleanLast
-          ? { firstName: cleanFirst, lastName: cleanLast }
-          : undefined
-      );
+      await signInWithMicrosoft(nameInput);
+    } catch {
+      // Error is handled via AuthContext error state
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleGoogleSignIn = async () => {
+    setLocalError(null);
+    clearError();
+
+    const { valid, nameInput } = resolvePreLoginName();
+    if (!valid) return;
+
+    setSubmitting(true);
+    try {
+      await signInWithGoogle(nameInput);
     } catch {
       // Error is handled via AuthContext error state
     } finally {
@@ -268,45 +308,46 @@ export function LoginPage() {
             </div>
           )}
 
-          {/* Pre-Google First-Time Registration Name Section */}
+          {/* Pre-Login First-Time Registration Name Section */}
           <div className="mb-4 rounded-2xl border border-teal-100 bg-teal-50/50 p-3 text-right">
             <button
               type="button"
               onClick={() => {
-                setShowGoogleNameForm((prev) => !prev);
+                setShowPreLoginNameForm((prev) => !prev);
                 setLocalError(null);
               }}
-              aria-expanded={showGoogleNameForm}
+              aria-expanded={showPreLoginNameForm}
               className="flex w-full items-center justify-between gap-2 rounded-xl px-1.5 py-1 text-xs font-bold text-teal-900 transition hover:text-teal-700"
             >
               <span className="inline-flex items-center gap-1.5">
                 <UserPlus className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
                 נרשמים לראשונה? הזנת שם פרטי ושם משפחה
               </span>
-              {showGoogleNameForm ? (
+              {showPreLoginNameForm ? (
                 <ChevronUp className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
               ) : (
                 <ChevronDown className="h-4 w-4 shrink-0 text-teal-700" aria-hidden="true" />
               )}
             </button>
 
-            {showGoogleNameForm && (
+            {showPreLoginNameForm && (
               <div className="mt-3 space-y-3 border-t border-teal-100 pt-3">
                 <p className="text-xs leading-relaxed text-teal-900/80">
-                  הזנת השם כאן קובעת את שמכם המלא בעברית במערכת במקום שם חשבון הגוגל.
-                  משתמשים שכבר רשומים יכולים להשאיר ריק ולהתחבר ישירות.
+                  הזנת השם כאן קובעת את שמכם המלא בעברית במערכת במקום שם החשבון
+                  במיקרוסופט או בגוגל. משתמשים שכבר רשומים יכולים להשאיר ריק
+                  ולהתחבר ישירות.
                 </p>
                 <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                   <div>
-                    <label htmlFor="google-first-name" className="label-field text-xs">
+                    <label htmlFor="prelogin-first-name" className="label-field text-xs">
                       שם פרטי
                     </label>
                     <input
-                      id="google-first-name"
+                      id="prelogin-first-name"
                       type="text"
                       maxLength={60}
-                      value={googleFirstName}
-                      onChange={(e) => setGoogleFirstName(e.target.value)}
+                      value={preLoginFirstName}
+                      onChange={(e) => setPreLoginFirstName(e.target.value)}
                       placeholder="הזינו שם פרטי"
                       autoComplete="given-name"
                       className="input-field py-2 text-sm"
@@ -314,15 +355,15 @@ export function LoginPage() {
                     />
                   </div>
                   <div>
-                    <label htmlFor="google-last-name" className="label-field text-xs">
+                    <label htmlFor="prelogin-last-name" className="label-field text-xs">
                       שם משפחה
                     </label>
                     <input
-                      id="google-last-name"
+                      id="prelogin-last-name"
                       type="text"
                       maxLength={60}
-                      value={googleLastName}
-                      onChange={(e) => setGoogleLastName(e.target.value)}
+                      value={preLoginLastName}
+                      onChange={(e) => setPreLoginLastName(e.target.value)}
                       placeholder="הזינו שם משפחה"
                       autoComplete="family-name"
                       className="input-field py-2 text-sm"
@@ -334,16 +375,18 @@ export function LoginPage() {
             )}
           </div>
 
-          {/* Primary 1-Tap Google Sign-In Button */}
+          {/* Primary 1-Tap Microsoft 365 Sign-In Button */}
           <button
             type="button"
-            onClick={handleGoogleSignIn}
+            onClick={handleMicrosoftSignIn}
             disabled={submitting || !isConfigured}
-            className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-slate-200 bg-white px-5 py-3.5 text-base font-bold text-slate-800 shadow-sm transition hover:border-teal-500 hover:bg-teal-50/40 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
+            className="flex w-full items-center justify-center gap-3 rounded-2xl bg-teal-700 px-5 py-3.5 text-base font-extrabold text-white shadow-md transition hover:bg-teal-800 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
           >
-            <GoogleMarkIcon />
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white p-1 shadow-sm">
+              <MicrosoftMarkIcon />
+            </span>
             <span>
-              {submitting ? 'מתחבר לחשבון...' : 'התחברות מהירה באמצעות גוגל'}
+              {submitting ? 'מתחבר לחשבון...' : 'התחברות באמצעות מיקרוסופט 365'}
             </span>
           </button>
 
@@ -351,30 +394,53 @@ export function LoginPage() {
             החיבור נשמר במכשיר כדי לאפשר תיעוד מהיר בסריקות QR הבאות
           </p>
 
-          {/* Optional Collapsible Email / Password Fallback */}
+          {/* Collapsible Extra Login Options (Google + Email/Password) */}
           <div className="mt-6 border-t border-slate-100 pt-4">
             <button
               type="button"
               onClick={() => {
-                setShowEmailForm((prev) => !prev);
+                setShowExtraOptions((prev) => !prev);
                 setLocalError(null);
                 clearError();
               }}
+              aria-expanded={showExtraOptions}
               className="flex w-full items-center justify-between rounded-xl px-2 py-2 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
             >
               <span className="inline-flex items-center gap-1.5">
                 <Mail className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                אפשרות חלופית: התחברות עם דוא״ל וסיסמה
+                אפשרויות התחברות נוספות
               </span>
-              {showEmailForm ? (
+              {showExtraOptions ? (
                 <ChevronUp className="h-4 w-4" aria-hidden="true" />
               ) : (
                 <ChevronDown className="h-4 w-4" aria-hidden="true" />
               )}
             </button>
 
-            {showEmailForm && (
-              <form onSubmit={handleEmailSubmit} className="mt-4 space-y-3.5 text-right">
+            {showExtraOptions && (
+              <div className="mt-4 space-y-4 text-right">
+                {/* Secondary Google Sign-In */}
+                <button
+                  type="button"
+                  onClick={handleGoogleSignIn}
+                  disabled={submitting || !isConfigured}
+                  className="flex w-full items-center justify-center gap-3 rounded-2xl border-2 border-slate-200 bg-white px-4 py-3 text-sm font-bold text-slate-800 shadow-sm transition hover:border-teal-500 hover:bg-teal-50/40 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
+                >
+                  <GoogleMarkIcon />
+                  <span>
+                    {submitting ? 'מתחבר לחשבון...' : 'התחברות באמצעות גוגל'}
+                  </span>
+                </button>
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-slate-200" />
+                  <span className="mx-3 shrink-0 text-xs font-medium text-slate-400">
+                    או עם דוא״ל וסיסמה
+                  </span>
+                  <div className="flex-grow border-t border-slate-200" />
+                </div>
+
+                <form onSubmit={handleEmailSubmit} className="space-y-3.5 text-right">
                 <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
                   <button
                     type="button"
@@ -491,6 +557,7 @@ export function LoginPage() {
                       : 'כניסה למערכת'}
                 </button>
               </form>
+              </div>
             )}
           </div>
         </div>

@@ -261,15 +261,23 @@ service cloud.firestore {
     // =========================================================================
     // Authentication & Bootstrap Super-Admin Helpers
     // =========================================================================
-    // Google Sign-In always sets email_verified == true. Requiring email_verified
-    // for bootstrap and preapproved admin/teacher promotion blocks unverified
-    // Email/Password account-takeover attempts while still letting regular
-    // students register via Email/Password fallback as role == 'student'.
+    // Google Sign-In sets email_verified == true. Microsoft 365 OAuth
+    // ('microsoft.com') is a trusted federated IdP whose OIDC token may omit
+    // email_verified (or leave it false). Treating both as trusted verified
+    // email identities allows bootstrap and preapproved admin/teacher elevation
+    // for Google and Microsoft 365 users while keeping unverified Email/Password
+    // ('password' provider) accounts strictly restricted to role == 'student'.
 
     function isEmailVerified() {
       return isAuthenticated()
-        && 'email_verified' in request.auth.token
-        && request.auth.token.email_verified == true;
+        && (
+          ('email_verified' in request.auth.token
+            && request.auth.token.email_verified == true)
+          || ('firebase' in request.auth.token
+            && request.auth.token.firebase is map
+            && 'sign_in_provider' in request.auth.token.firebase
+            && request.auth.token.firebase.sign_in_provider == 'microsoft.com')
+        );
     }
 
     function authEmail() {

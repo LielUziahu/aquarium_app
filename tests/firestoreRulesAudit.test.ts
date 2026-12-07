@@ -47,6 +47,7 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
       "authEmail() in ['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com']"
     );
     expect(rulesText).toContain('request.auth.token.email_verified == true');
+    expect(rulesText).toContain("request.auth.token.firebase.sign_in_provider == 'microsoft.com'");
     expect(rulesText).toContain('isBootstrapAdmin()');
     expect(rulesText).toContain('preapproved_admins');
     expect(rulesText).toContain('preapproved_teachers');

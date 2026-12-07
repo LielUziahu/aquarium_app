@@ -270,15 +270,20 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(bulkQrSource).toContain('QRCodeSVG');
     expect(bulkQrSource).toContain('window.print()');
 
-    // First & last name registration, profile completion, and name update flows
+    // First & last name registration, Microsoft 365 primary login, profile completion, and name update flows
     const loginSource = readFileSync(resolve(SRC_DIR, 'pages/LoginPage.tsx'), 'utf8');
+    expect(loginSource).toContain('התחברות באמצעות מיקרוסופט 365');
+    expect(loginSource).toContain('אפשרויות התחברות נוספות');
+    expect(loginSource).toContain('התחברות באמצעות גוגל');
     expect(loginSource).toContain('שם פרטי');
     expect(loginSource).toContain('שם משפחה');
     expect(loginSource).toContain('נרשמים לראשונה? הזנת שם פרטי ושם משפחה');
+    expect(loginSource).toContain('במיקרוסופט או בגוגל');
 
     const appSource = readFileSync(resolve(SRC_DIR, 'App.tsx'), 'utf8');
     expect(appSource).toContain('השלמת פרטים להרשמה');
     expect(appSource).toContain('needsProfileCompletion');
+    expect(appSource).toMatch(/במיקרוסופט\s+או בגוגל/);
 
     const layoutSource = readFileSync(
       resolve(SRC_DIR, 'components/layout/AppLayout.tsx'),

@@ -85,6 +85,8 @@ export function translateAuthError(error: unknown): string {
       return 'כתובת הדוא״ל או הסיסמה שגויים.';
     case 'auth/email-already-in-use':
       return 'כתובת דוא״ל זו כבר רשומה במערכת.';
+    case 'auth/account-exists-with-different-credential':
+      return 'כתובת דוא״ל זו כבר רשומה במערכת בשיטת התחברות אחרת (מיקרוסופט או גוגל). נסו להתחבר בשיטה שאיתה נרשמתם.';
     case 'auth/weak-password':
       return 'הסיסמה חלשה מדי. יש לבחור סיסמה בת 6 תווים לפחות.';
     case 'auth/too-many-requests':

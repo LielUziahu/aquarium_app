@@ -4,6 +4,7 @@ import {
   setPersistence,
   browserLocalPersistence,
   GoogleAuthProvider,
+  OAuthProvider,
   type Auth,
 } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
@@ -18,6 +19,7 @@ let appInstance: FirebaseApp | null = null;
 let authInstance: Auth | null = null;
 let dbInstance: Firestore | null = null;
 let googleProviderInstance: GoogleAuthProvider | null = null;
+let microsoftProviderInstance: OAuthProvider | null = null;
 
 if (isFirebaseConfigured()) {
   appInstance = getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig);
@@ -33,12 +35,21 @@ if (isFirebaseConfigured()) {
   googleProviderInstance.setCustomParameters({
     prompt: 'select_account',
   });
+
+  microsoftProviderInstance = new OAuthProvider('microsoft.com');
+  microsoftProviderInstance.setCustomParameters({
+    prompt: 'select_account',
+  });
+  microsoftProviderInstance.addScope('openid');
+  microsoftProviderInstance.addScope('profile');
+  microsoftProviderInstance.addScope('email');
 }
 
 export const app = appInstance;
 export const auth = authInstance;
 export const db = dbInstance;
 export const googleProvider = googleProviderInstance;
+export const microsoftProvider = microsoftProviderInstance;
 
 export function getDbOrThrow(): Firestore {
   if (!dbInstance) {

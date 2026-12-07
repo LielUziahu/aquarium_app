@@ -17,6 +17,7 @@ import {
   signInWithRedirect,
   signOut as firebaseSignOut,
   updateProfile,
+  type AuthProvider as FirebaseAuthProvider,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -35,6 +36,7 @@ import {
   FIREBASE_NOT_CONFIGURED_ERROR_HE,
   googleProvider,
   isFirebaseConfigured,
+  microsoftProvider,
 } from '../lib/firebase';
 import {
   DEFAULT_SYSTEM_SETTINGS,
@@ -74,6 +76,7 @@ export interface AuthContextValue {
   isStudent: boolean;
   isDeactivated: boolean;
   needsProfileCompletion: boolean;
+  signInWithMicrosoft: (nameInput?: PendingNameInput) => Promise<void>;
   signInWithGoogle: (nameInput?: PendingNameInput) => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<void>;
   registerWithEmail: (
@@ -118,6 +121,22 @@ function writePendingNameToStorage(input: PendingNameInput | null): void {
   } catch {
     // Ignore storage quota/privacy mode errors; ref still holds in-memory copy.
   }
+}
+
+function isTrustedElevationUser(fbUser: FirebaseUser): boolean {
+  return (
+    fbUser.emailVerified ||
+    fbUser.providerData.some((p) => p.providerId === 'microsoft.com')
+  );
+}
+
+function resolveFirebaseUserEmail(fbUser: FirebaseUser): string {
+  const raw =
+    fbUser.email ??
+    fbUser.providerData.find((p) => typeof p.email === 'string' && p.email.trim())
+      ?.email ??
+    '';
+  return normalizeEmail(raw);
 }
 
 function mapUserDoc(uid: string, data: Record<string, unknown>): User {
@@ -197,8 +216,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
         let effectiveRole = existing.role;
 
-        if (fbUser.emailVerified && existing.is_active) {
-          const email = normalizeEmail(fbUser.email ?? existing.email);
+        const canAutoElevate = isTrustedElevationUser(fbUser);
+
+        if (canAutoElevate && existing.is_active) {
+          const email = resolveFirebaseUserEmail(fbUser) || normalizeEmail(existing.email);
           const settings = await getSystemSettings();
           const upgradedRole = resolveEffectiveUpgradeRole(
             existing.role,
@@ -220,10 +241,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       const settings = await getSystemSettings();
-      const email = normalizeEmail(fbUser.email ?? '');
-      // Match firestore.rules: only verified emails (e.g. Google Sign-In) auto-elevate
-      // to admin/teacher; unverified Email/Password signups start safely as 'student'.
-      const initialRole = fbUser.emailVerified
+      const email = resolveFirebaseUserEmail(fbUser);
+      // Match firestore.rules: verified emails (Google) and Microsoft 365 OAuth
+      // accounts may auto-elevate to admin/teacher; unverified Email/Password
+      // signups always start safely as 'student'.
+      const canAutoElevate = isTrustedElevationUser(fbUser);
+      const initialRole = canAutoElevate
         ? resolveInitialUserRole(email, settings)
         : 'student';
 
@@ -364,9 +387,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [configured, ensureUserProfile]);
 
-  const signInWithGoogle = useCallback(
-    async (nameInput?: PendingNameInput) => {
-      if (!configured || !auth || !googleProvider) {
+  const signInWithOAuthProvider = useCallback(
+    async (
+      provider: FirebaseAuthProvider | null,
+      nameInput?: PendingNameInput
+    ) => {
+      if (!configured || !auth || !provider) {
         setError(FIREBASE_NOT_CONFIGURED_ERROR_HE);
         throw new Error(FIREBASE_NOT_CONFIGURED_ERROR_HE);
       }
@@ -404,7 +430,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        await signInWithPopup(auth, googleProvider);
+        await signInWithPopup(auth, provider);
       } catch (err) {
         const code =
           typeof err === 'object' && err !== null && 'code' in err
@@ -415,7 +441,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           code === 'auth/popup-blocked' ||
           code === 'auth/operation-not-supported-in-this-environment'
         ) {
-          await signInWithRedirect(auth, googleProvider);
+          await signInWithRedirect(auth, provider);
           return;
         }
 
@@ -426,6 +452,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     },
     [configured, setPendingRegistrationName]
+  );
+
+  const signInWithMicrosoft = useCallback(
+    (nameInput?: PendingNameInput) =>
+      signInWithOAuthProvider(microsoftProvider, nameInput),
+    [signInWithOAuthProvider]
+  );
+
+  const signInWithGoogle = useCallback(
+    (nameInput?: PendingNameInput) =>
+      signInWithOAuthProvider(googleProvider, nameInput),
+    [signInWithOAuthProvider]
   );
 
   const signInWithEmail = useCallback(
@@ -570,6 +608,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isStudent,
       isDeactivated,
       needsProfileCompletion,
+      signInWithMicrosoft,
       signInWithGoogle,
       signInWithEmail,
       registerWithEmail,
@@ -584,6 +623,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     loading,
     error,
     configured,
+    signInWithMicrosoft,
     signInWithGoogle,
     signInWithEmail,
     registerWithEmail,
