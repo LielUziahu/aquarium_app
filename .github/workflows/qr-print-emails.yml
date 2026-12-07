@@ -1,0 +1,40 @@
+name: Automated New-Aquarium QR Print Emails
+
+on:
+  schedule:
+    # Checks every 5 minutes for newly created aquariums whose QR code has not been emailed to System Admins yet.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'qr-print-emails'
+  cancel-in-progress: false
+
+jobs:
+  send-qr-print-emails:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install QR emailer runtime dependencies
+        run: npm install --no-save firebase-admin nodemailer qrcode
+
+      - name: Email printable QR codes for new aquariums to System Admins
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          SMTP_FROM: ${{ secrets.SMTP_FROM }}
+          APP_URL: 'https://lieluziahu.github.io/aquarium_app/'
+        run: node scripts/qr-print-emails.mjs

@@ -476,6 +476,14 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(appSource).toContain(
       "const requiresGraduationYear = userProfile?.role === 'student'"
     );
+
+    // Student add-aquarium CTA prominence & automated Admin QR print email confirmation copy
+    const qrEmailNotice =
+      'האקווריום נוצר בהצלחה! קוד ה-QR הופק ונשלח אוטומטית בדוא״ל למנהל המערכת להדפסה.';
+    expect(aquariumsListSource).toContain('הוספת אקווריום חדש');
+    expect(layoutSource).toContain('אקווריום חדש');
+    expect(formSource).toContain(qrEmailNotice);
+    expect(qrSource).toContain(qrEmailNotice);
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
@@ -484,6 +492,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       resolve(ROOT, 'public/manifest.webmanifest'),
       resolve(ROOT, 'scripts/daily-reminder.mjs'),
       resolve(ROOT, 'scripts/issue-alerts.mjs'),
+      resolve(ROOT, 'scripts/qr-print-emails.mjs'),
       ...walkFiles(SRC_DIR, ['.ts', '.tsx']),
     ];
 
@@ -517,6 +526,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       'src/components/layout/AppLayout.tsx',
       'scripts/daily-reminder.mjs',
       'scripts/issue-alerts.mjs',
+      'scripts/qr-print-emails.mjs',
     ]) {
       const text = readFileSync(resolve(ROOT, relPath), 'utf8');
       expect(text, `Expected "המגמה לחקלאות ימית" in ${relPath}`).toContain(

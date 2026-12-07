@@ -277,9 +277,12 @@ export function AquariumsListPage() {
           </p>
         </div>
 
-        <Link to="/aquariums/new" className="btn-primary py-3 px-5 text-sm shadow-sm">
-          <Plus className="h-4 w-4" aria-hidden="true" />
-          אקווריום חדש
+        <Link
+          to="/aquariums/new"
+          className="btn-primary w-full py-3.5 px-5 text-base font-extrabold shadow-md sm:w-auto sm:py-3 sm:text-sm"
+        >
+          <Plus className="h-5 w-5 sm:h-4 sm:w-4" aria-hidden="true" />
+          הוספת אקווריום חדש
         </Link>
       </div>
 
@@ -384,28 +387,37 @@ export function AquariumsListPage() {
           }
           description={
             aquariums.length === 0
-              ? 'צרו אקווריום חדש כדי להגדיר ימי טיפול, לשייך קבוצה ולהדפיס תווית QR.'
+              ? 'צרו אקווריום חדש כדי להגדיר ימי טיפול, לשייך קבוצה ולהפיק קוד QR שיישלח אוטומטית למנהל המערכת להדפסה.'
               : 'נסו לשנות את מילות החיפוש או לעבור בין אקווריומים פעילים וסגורים.'
           }
           action={
             aquariums.length === 0 ? (
-              <Link to="/aquariums/new" className="btn-primary">
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                יצירת אקווריום ראשון
+              <Link
+                to="/aquariums/new"
+                className="btn-primary py-3 px-6 text-base font-extrabold shadow-md"
+              >
+                <Plus className="h-5 w-5" aria-hidden="true" />
+                הוספת אקווריום חדש
               </Link>
             ) : (
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchQuery('');
-                  setPurposeFilter('all');
-                  setLocationFilter('all');
-                  setStatusFilter('all');
-                }}
-                className="btn-secondary"
-              >
-                איפוס סינון
-              </button>
+              <div className="flex flex-wrap items-center justify-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setPurposeFilter('all');
+                    setLocationFilter('all');
+                    setStatusFilter('all');
+                  }}
+                  className="btn-secondary"
+                >
+                  איפוס סינון
+                </button>
+                <Link to="/aquariums/new" className="btn-primary">
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  הוספת אקווריום חדש
+                </Link>
+              </div>
             )
           }
         />

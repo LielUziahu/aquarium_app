@@ -157,30 +157,42 @@ export function AppLayout({ children }: AppLayoutProps) {
       label: 'אקווריומים',
       icon: Fish,
       visible: true,
+      end: true,
+    },
+    {
+      to: '/aquariums/new',
+      label: 'אקווריום חדש',
+      icon: Plus,
+      visible: !isTeacherOrAdmin && !isDuty,
+      end: true,
     },
     {
       to: '/daily',
       label: 'מעקב יומי',
       icon: ClipboardCheck,
       visible: isTeacherOrAdmin,
+      end: false,
     },
     {
       to: '/duty',
       label: 'תורנות סופ״ש וחגים',
       icon: Sun,
       visible: canAccessDuty,
+      end: false,
     },
     {
       to: '/compliance',
       label: 'דוח עמידה',
       icon: BarChart3,
       visible: isTeacherOrAdmin,
+      end: false,
     },
     {
       to: '/admin',
       label: 'לוח מנהל',
       icon: Shield,
       visible: isAdmin,
+      end: false,
     },
   ].filter((item) => item.visible);
 
@@ -217,6 +229,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                   <NavLink
                     key={item.to}
                     to={item.to}
+                    end={item.end}
                     className={({ isActive }) =>
                       `inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition ${
                         isActive
@@ -339,6 +352,7 @@ export function AppLayout({ children }: AppLayoutProps) {
                   <NavLink
                     key={item.to}
                     to={item.to}
+                    end={item.end}
                     onClick={() => setMobileMenuOpen(false)}
                     className={({ isActive }) =>
                       `flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition ${
@@ -366,14 +380,16 @@ export function AppLayout({ children }: AppLayoutProps) {
                 סריקת QR לאקווריום
               </button>
 
-              <Link
-                to="/aquariums/new"
-                onClick={() => setMobileMenuOpen(false)}
-                className="mt-1 flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-sm font-semibold text-teal-800"
-              >
-                <Plus className="h-4 w-4" aria-hidden="true" />
-                אקווריום חדש
-              </Link>
+              {(isTeacherOrAdmin || isDuty) && (
+                <Link
+                  to="/aquariums/new"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="mt-1 flex items-center gap-2.5 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-sm font-semibold text-teal-800"
+                >
+                  <Plus className="h-4 w-4" aria-hidden="true" />
+                  אקווריום חדש
+                </Link>
+              )}
 
               {!isInstalledPwa && (
                 <button
@@ -464,13 +480,15 @@ export function AppLayout({ children }: AppLayoutProps) {
             <NavLink
               to="/aquariums/new"
               className={({ isActive }) =>
-                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                  isActive ? 'text-teal-700' : 'text-slate-500'
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition ${
+                  isActive
+                    ? 'bg-teal-50 text-teal-800'
+                    : 'text-teal-700 hover:bg-teal-50/70'
                 }`
               }
             >
               <Plus className="h-5 w-5" aria-hidden="true" />
-              <span>חדש</span>
+              <span>אקווריום חדש</span>
             </NavLink>
           )}
 

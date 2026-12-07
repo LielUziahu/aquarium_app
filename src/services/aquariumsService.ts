@@ -45,6 +45,42 @@ export const AQUARIUMS_COLLECTION = 'aquariums';
 export const MAX_FEEDING_PLAN_ITEMS = 15;
 export const MAX_AQUARIUM_TEACHERS = 10;
 
+export function getQrPrintWebhookUrl(): string | null {
+  const env = (
+    import.meta as ImportMeta & { env?: Record<string, string | undefined> }
+  ).env;
+  const raw = env?.VITE_QR_PRINT_WEBHOOK_URL;
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function fireQrPrintWebhook(payload: {
+  aquariumId: string;
+  codeOrName: string;
+  location: string;
+  purpose: string;
+  leadStudentId: string;
+  createdByName: string;
+  qrUrl: string;
+  printPageUrl: string;
+}): void {
+  const webhookUrl = getQrPrintWebhookUrl();
+  if (!webhookUrl || typeof fetch !== 'function') return;
+  try {
+    void fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      keepalive: true,
+    }).catch(() => {
+      // Best-effort instant QR print webhook; never block or fail aquarium creation.
+    });
+  } catch {
+    // Ignore invalid webhook URL or restricted environment fetch errors.
+  }
+}
+
 export function normalizeTeacherIds(
   teacherIds: string[] | undefined | null
 ): string[] {
@@ -443,6 +479,21 @@ export async function createAquarium(
     };
 
     await setDoc(newRef, payload);
+
+    const baseAppUrl =
+      typeof window !== 'undefined' && window.location
+        ? `${window.location.origin}${window.location.pathname}`
+        : '';
+    fireQrPrintWebhook({
+      aquariumId: newRef.id,
+      codeOrName: payload.code_or_name,
+      location: payload.location,
+      purpose: payload.purpose,
+      leadStudentId: payload.lead_student_id,
+      createdByName: currentUser.display_name,
+      qrUrl: baseAppUrl ? `${baseAppUrl}#/aquariums/${newRef.id}` : '',
+      printPageUrl: baseAppUrl ? `${baseAppUrl}#/aquariums/${newRef.id}/qr` : '',
+    });
 
     return {
       id: newRef.id,

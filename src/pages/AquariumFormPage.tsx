@@ -507,7 +507,10 @@ export function AquariumFormPage() {
           },
           userProfile
         );
-        showToast('האקווריום נוצר בהצלחה! תווית ה-QR מוכנה להדפסה', 'success');
+        showToast(
+          'האקווריום נוצר בהצלחה! קוד ה-QR הופק ונשלח אוטומטית בדוא״ל למנהל המערכת להדפסה.',
+          'success'
+        );
         navigate(`/aquariums/${created.id}/qr?created=1`, { replace: true });
       }
     } catch (err) {
@@ -589,7 +592,7 @@ export function AquariumFormPage() {
           <p className="mt-1 text-sm text-slate-500">
             {isEditMode
               ? 'עדכון תיאור, תכולה, חברי קבוצה וימי טיפול. השינויים יחולו מיידית על לוח הטיפולים.'
-              : 'הגדירו את פרטי האקווריום, חברי הקבוצה וימי הטיפול. מיד לאחר השמירה יופק קוד QR להדפסה.'}
+              : 'הגדירו את פרטי האקווריום, חברי הקבוצה וימי הטיפול. מיד לאחר השמירה יופק קוד QR להדפסה ויישלח אוטומטית בדוא״ל למנהל המערכת.'}
           </p>
         </div>
       </div>

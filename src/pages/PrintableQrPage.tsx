@@ -137,9 +137,11 @@ export function PrintableQrPage() {
             aria-hidden="true"
           />
           <div className="text-sm leading-relaxed">
-            <p className="font-bold">האקווריום נוצר בהצלחה!</p>
-            <p className="mt-0.5 text-emerald-800">
-              תווית ה-QR מוכנה להדפסה. הדפיסו והצמידו אותה לאקווריום לצורך תיעוד מהיר בסריקה.
+            <p className="font-bold">
+              האקווריום נוצר בהצלחה! קוד ה-QR הופק ונשלח אוטומטית בדוא״ל למנהל המערכת להדפסה.
+            </p>
+            <p className="mt-1 text-emerald-800">
+              ניתן גם להדפיס את תווית ה-QR ישירות מכאן ולהצמיד אותה לאקווריום לצורך תיעוד מהיר בסריקה.
             </p>
           </div>
         </div>
