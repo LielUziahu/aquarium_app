@@ -164,23 +164,23 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(viteConfig).toMatch(/base:\s*['"]\.\/['"]/);
   });
 
-  it('configures src/index.css with RTL direction, @media print rules, dashed scissors crop borders, and 5cm × 7cm A4 portrait QR label grid (12 per sheet)', () => {
+  it('configures src/index.css with RTL direction, @media print rules, dashed scissors crop borders, and 8cm × 6cm A4 landscape QR label grid (9 per sheet)', () => {
     const css = readFileSync(resolve(SRC_DIR, 'index.css'), 'utf8');
     expect(css).toMatch(/direction:\s*rtl/);
     expect(css).toContain('@media print');
-    expect(css).toContain('size: A4 portrait');
-    expect(css).toContain('margin: 4mm');
-    expect(css).toContain('.qr-label-5x7');
-    expect(css).not.toContain('.qr-label-5x10');
-    expect(css).toContain('width: 5cm');
-    expect(css).toContain('height: 7cm');
+    expect(css).toContain('size: A4 landscape');
+    expect(css).toContain('margin: 5mm');
+    expect(css).toContain('.qr-label-8x6');
+    expect(css).not.toContain('.qr-label-5x7');
+    expect(css).toContain('width: 8cm');
+    expect(css).toContain('height: 6cm');
     expect(css).toContain('dashed');
-    expect(css).toContain('.qr-label-5x7::after');
+    expect(css).toContain('.qr-label-8x6::after');
     expect(css).toContain("content: '✂'");
     expect(css).toContain('.qr-bulk-grid-a4');
-    expect(css).toContain('repeat(3, 5cm)');
-    expect(css).toContain('row-gap: 2mm');
-    expect(css).toContain('column-gap: 3mm');
+    expect(css).toContain('repeat(3, 8cm)');
+    expect(css).toContain('row-gap: 4mm');
+    expect(css).toContain('column-gap: 4mm');
   });
 
   it('uses HashRouter (never BrowserRouter) and defines all 8 required Spec §7 routes', () => {
@@ -518,25 +518,25 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(aquariumsListSource).toContain('כולל שבתות וחגים');
     expect(dutySource).toContain('כולל שבתות וחגים');
 
-    // Exact 5cm × 7cm portrait A4 printable QR labels (3×4 = 12 per sheet with cutting margins & dashed scissors border) + enlarged center logo & Admin bulk print
+    // Exact 8cm × 6cm landscape A4 printable QR labels (3×3 = 9 per sheet with cutting margins & dashed scissors border) + enlarged center logo & Admin bulk print
     const scanInstructionHe = 'סרקו במצלמת הטלפון לתיעוד האכלה או דיווח על תקלה';
     for (const [label, src] of [
       ['src/pages/PrintableQrPage.tsx', qrSource],
       ['src/pages/admin/BulkQrPrintView.tsx', bulkQrSource],
     ] as const) {
-      expect(src, `${label} must use .qr-label-5x7`).toContain('qr-label-5x7');
-      expect(src, `${label} must not use stale .qr-label-5x10`).not.toContain('qr-label-5x10');
+      expect(src, `${label} must use .qr-label-8x6`).toContain('qr-label-8x6');
+      expect(src, `${label} must not use stale .qr-label-5x7`).not.toContain('qr-label-5x7');
       expect(src, `${label} must import logo_white.jpg`).toContain('logo_white.jpg');
-      expect(src, `${label} must use QR size={112}`).toContain('size={112}');
+      expect(src, `${label} must use QR size={136}`).toContain('size={136}');
       expect(src, `${label} must use QR error correction level="H"`).toContain('level="H"');
       expect(src, `${label} must configure imageSettings`).toContain('imageSettings');
-      expect(src, `${label} must use enlarged center logo width: 34`).toContain('width: 34');
-      expect(src, `${label} must use enlarged center logo height: 34`).toContain('height: 34');
+      expect(src, `${label} must use enlarged center logo width: 40`).toContain('width: 40');
+      expect(src, `${label} must use enlarged center logo height: 40`).toContain('height: 40');
       expect(src, `${label} must excavate center logo`).toContain('excavate: true');
-      expect(src, `${label} must indicate 5×7 ס״מ size`).toContain('5×7 ס״מ');
+      expect(src, `${label} must indicate 8×6 ס״מ size`).toContain('8×6 ס״מ');
       expect(src, `${label} must mention dashed crop lines`).toContain('קווי גזירה מקווקווים');
-      expect(src, `${label} must not contain stale 5×10 ס״מ`).not.toContain('5×10 ס״מ');
-      expect(src, `${label} must not contain stale 16 תוויות`).not.toContain('16 תוויות');
+      expect(src, `${label} must not contain stale 5×7 ס״מ`).not.toContain('5×7 ס״מ');
+      expect(src, `${label} must not contain stale 12 תוויות`).not.toContain('12 תוויות');
       for (const field of [
         'תלמידים:',
         'מורים:',
@@ -548,14 +548,14 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
         expect(src, `${label} missing QR label detail "${field}"`).toContain(field);
       }
     }
-    expect(qrSource).toContain('12 תוויות');
+    expect(qrSource).toContain('9 תוויות');
     expect(bulkQrSource).toContain('qr-bulk-grid-a4');
-    expect(bulkQrSource).toContain('12 תוויות');
-    expect(bulkQrSource).toContain('Math.ceil(aquariums.length / 12)');
-    expect(adminAquariumsSource).toContain('5×7 ס״מ');
-    expect(adminAquariumsSource).not.toContain('5×10 ס״מ');
-    expect(adminAquariumsSource).not.toContain('16 תוויות');
-    expect(adminAquariumsSource).toContain('12 תוויות');
+    expect(bulkQrSource).toContain('9 תוויות');
+    expect(bulkQrSource).toContain('Math.ceil(aquariums.length / 9)');
+    expect(adminAquariumsSource).toContain('8×6 ס״מ');
+    expect(adminAquariumsSource).not.toContain('5×7 ס״מ');
+    expect(adminAquariumsSource).not.toContain('12 תוויות');
+    expect(adminAquariumsSource).toContain('9 תוויות');
     expect(adminAquariumsSource).toContain('בחר הכל פעילים');
     expect(adminAquariumsSource).toContain('נקה בחירה');
     expect(adminAquariumsSource).toContain('תוויות QR בדף אחד');

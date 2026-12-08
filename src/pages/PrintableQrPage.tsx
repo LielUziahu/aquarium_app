@@ -233,75 +233,75 @@ export function PrintableQrPage() {
 
       {/* Screen-only size guide */}
       <p className="no-print text-center text-xs font-medium text-slate-500">
-        גודל תווית להדפסה: 5×7 ס״מ עם קווי גזירה מקווקווים • עד 12 תוויות בדף A4 בהדפסה מרוכזת
+        גודל תווית להדפסה: 8×6 ס״מ עם קווי גזירה מקווקווים • עד 9 תוויות בדף A4 לרוחב בהדפסה מרוכזת
       </p>
 
-      {/* Print-Ready Exact 5cm × 7cm Portrait RTL Label with Dashed Scissors Crop Border */}
+      {/* Print-Ready Exact 8cm × 6cm Landscape RTL Label with Dashed Scissors Crop Border */}
       <div className="flex justify-center overflow-x-auto py-3 print:block print:overflow-visible print:py-0">
         <article
           dir="rtl"
-          className="qr-label-5x7 shrink-0 shadow-md print:shadow-none"
+          className="qr-label-8x6 shrink-0 shadow-md print:shadow-none"
         >
-          <div className="flex h-full w-full flex-col items-stretch justify-between gap-1 overflow-hidden">
-            {/* 1. Aquarium Name */}
-            <h1 className="truncate text-center text-[11.5px] font-extrabold leading-tight text-slate-950">
-              {aquarium.code_or_name}
-            </h1>
+          <div className="flex h-full w-full flex-row items-center justify-between gap-[2.5mm] overflow-hidden">
+            {/* Right column (RTL): Aquarium Name, Students, Teachers, Feeding Days, Cleaning Days, Scan Instruction */}
+            <div className="flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden text-right">
+              <div className="min-h-0 space-y-1 overflow-hidden">
+                <h1 className="truncate text-[13px] font-extrabold leading-tight text-slate-950">
+                  {aquarium.code_or_name}
+                </h1>
 
-            {/* 2. Centered QR Code with enlarged Mevo'ot Yam logo */}
-            <div className="flex flex-col items-center justify-center gap-0.5">
-              <div className="flex items-center justify-center bg-white">
-                <QRCodeSVG
-                  value={qrUrl}
-                  size={112}
-                  level="H"
-                  includeMargin={false}
-                  bgColor="#ffffff"
-                  fgColor="#0f172a"
-                  imageSettings={{
-                    src: logoWhite,
-                    height: 34,
-                    width: 34,
-                    excavate: true,
-                  }}
-                />
+                <div className="space-y-0.5 border-t border-slate-300 pt-1 text-[9px] leading-[1.2] text-slate-900">
+                  <p className="line-clamp-2">
+                    <span className="font-bold">תלמידים: </span>
+                    <span>
+                      {allStudentNames.length > 0
+                        ? allStudentNames.join(', ')
+                        : 'לא שויכו'}
+                    </span>
+                  </p>
+
+                  {supervisingTeacherNames.length > 0 && (
+                    <p className="line-clamp-1">
+                      <span className="font-bold">מורים: </span>
+                      <span>{supervisingTeacherNames.join(', ')}</span>
+                    </p>
+                  )}
+
+                  <p className="line-clamp-2">
+                    <span className="font-bold">ימי האכלה: </span>
+                    <span>{feedingDaysText}</span>
+                  </p>
+
+                  {cleaningDaysText && (
+                    <p className="line-clamp-1">
+                      <span className="font-bold">ימי ניקוי: </span>
+                      <span>{cleaningDaysText}</span>
+                    </p>
+                  )}
+                </div>
               </div>
 
-              {/* 3. Exact scan instruction */}
-              <p className="text-center text-[8.5px] font-bold leading-[1.15] text-slate-800">
+              <p className="shrink-0 pt-1 text-[8.5px] font-bold leading-[1.15] text-slate-800">
                 {QR_LABEL_INSTRUCTION_HE}
               </p>
             </div>
 
-            {/* 4-7. Students, Supervising Teachers, Feeding Days & Cleaning Days */}
-            <div className="space-y-0.5 border-t border-slate-300 pt-1 text-right text-[8.5px] leading-[1.18] text-slate-900">
-              <p className="line-clamp-2">
-                <span className="font-bold">תלמידים: </span>
-                <span>
-                  {allStudentNames.length > 0
-                    ? allStudentNames.join(', ')
-                    : 'לא שויכו'}
-                </span>
-              </p>
-
-              {supervisingTeacherNames.length > 0 && (
-                <p className="line-clamp-1">
-                  <span className="font-bold">מורים: </span>
-                  <span>{supervisingTeacherNames.join(', ')}</span>
-                </p>
-              )}
-
-              <p className="line-clamp-2">
-                <span className="font-bold">ימי האכלה: </span>
-                <span>{feedingDaysText}</span>
-              </p>
-
-              {cleaningDaysText && (
-                <p className="line-clamp-1">
-                  <span className="font-bold">ימי ניקוי: </span>
-                  <span>{cleaningDaysText}</span>
-                </p>
-              )}
+            {/* Left column (RTL): Crisp QR Code with Enlarged Embedded Mevo'ot Yam Logo */}
+            <div className="flex shrink-0 items-center justify-center bg-white">
+              <QRCodeSVG
+                value={qrUrl}
+                size={136}
+                level="H"
+                includeMargin={false}
+                bgColor="#ffffff"
+                fgColor="#0f172a"
+                imageSettings={{
+                  src: logoWhite,
+                  height: 40,
+                  width: 40,
+                  excavate: true,
+                }}
+              />
             </div>
           </div>
         </article>
