@@ -1,7 +1,6 @@
 import { pathToFileURL } from 'node:url';
 
 export const ISRAEL_TZ = 'Asia/Jerusalem';
-export const QR_IMAGE_CID = 'aquarium-qr@mevootyam';
 
 const HEBREW_DAYS = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
@@ -198,13 +197,13 @@ function resolveUserDisplayName(uid, usersById) {
 }
 
 /**
- * Renders an XSS-safe RTL Hebrew HTML email, plain-text fallback, subject, and
- * inline CID + downloadable PNG QR attachments for a newly created aquarium.
+ * Renders an XSS-safe RTL Hebrew HTML email, plain-text fallback, and subject
+ * for a newly created aquarium, with a direct link button to the printable QR page
+ * (no PNG attachment).
  */
 export function renderQrPrintEmail({
   aquarium,
   usersById,
-  qrPngBuffer,
   appUrl = 'https://lieluziahu.github.io/aquarium_app/',
 }) {
   const baseUrl = appUrl.endsWith('/') ? appUrl : `${appUrl}/`;
@@ -277,26 +276,7 @@ export function renderQrPrintEmail({
   const startDateHe = formatIsraelShortDate(aquarium?.created_at);
   const tankUrl = `${baseUrl}#/aquariums/${encodeURIComponent(aquariumId)}`;
   const printPageUrl = `${tankUrl}/qr`;
-  const fileName = buildQrPrintFileName(codeOrName, aquariumId);
-
-  const hasBuffer = Buffer.isBuffer(qrPngBuffer) && qrPngBuffer.length > 0;
-  const attachments = hasBuffer
-    ? [
-        {
-          filename: fileName,
-          content: qrPngBuffer,
-          contentType: 'image/png',
-          cid: QR_IMAGE_CID,
-          contentDisposition: 'inline',
-        },
-        {
-          filename: fileName,
-          content: qrPngBuffer,
-          contentType: 'image/png',
-          contentDisposition: 'attachment',
-        },
-      ]
-    : [];
+  const attachments = [];
 
   const locationSuffix = location ? ` (${location})` : '';
   const subject = `קוד QR חדש להדפסה — ${codeOrName}${locationSuffix} | המגמה לחקלאות ימית`;
@@ -327,15 +307,6 @@ export function renderQrPrintEmail({
           </table>
         </div>`
       : '';
-
-  const qrBlockHtml = hasBuffer
-    ? `
-      <div style="margin-top:22px;padding:18px;border-radius:14px;border:2px dashed #0f766e;background:#f0fdfa;text-align:center;">
-        <div style="font-size:14px;font-weight:700;color:#0f766e;margin-bottom:10px;">תווית QR מוכנה להדפסה (${escapeHtml(codeOrName)})</div>
-        <img src="cid:${escapeHtml(QR_IMAGE_CID)}" alt="קוד QR לאקווריום" width="240" height="240" style="width:240px;height:240px;border-radius:12px;border:1px solid #cbd5e1;background:#ffffff;padding:8px;display:inline-block;" />
-        <div style="margin-top:8px;font-size:12px;color:#475569;">קובץ PNG ברזולוציית הדפסה (512×512) מצורף גם להודעה זו בשם <strong>${escapeHtml(fileName)}</strong></div>
-      </div>`
-    : '';
 
   const html = `<!doctype html>
 <html lang="he" dir="rtl">
@@ -396,7 +367,6 @@ export function renderQrPrintEmail({
         </table>
 
         ${feedingPlanHtml}
-        ${qrBlockHtml}
 
         <div style="margin-top:24px;text-align:center;">
           <a href="${escapeHtml(printPageUrl)}" style="display:inline-block;padding:12px 26px;border-radius:12px;background:#0f766e;color:#ffffff;font-weight:700;font-size:15px;text-decoration:none;">
@@ -435,10 +405,6 @@ export function renderQrPrintEmail({
     }
   }
 
-  if (hasBuffer) {
-    textLines.push('', `קובץ QR להדפסה מצורף להודעה: ${fileName}`);
-  }
-
   textLines.push(
     '',
     `דף הדפסת QR: ${printPageUrl}`,
@@ -450,7 +416,6 @@ export function renderQrPrintEmail({
     html,
     text: textLines.join('\n'),
     attachments,
-    fileName,
     qrUrl: tankUrl,
     printPageUrl,
   };
@@ -481,15 +446,12 @@ export async function runQrPrintEmails() {
     { cert, getApps, initializeApp },
     { FieldValue, getFirestore },
     nodemailerMod,
-    qrMod,
   ] = await Promise.all([
     import('firebase-admin/app'),
     import('firebase-admin/firestore'),
     import('nodemailer'),
-    import('qrcode'),
   ]);
   const nodemailer = nodemailerMod.default ?? nodemailerMod;
-  const QRCode = qrMod.default ?? qrMod;
 
   const serviceAccount = JSON.parse(serviceAccountRaw);
   const adminApp =
@@ -522,7 +484,6 @@ export async function runQrPrintEmails() {
     auth: { user: smtpUser, pass: smtpPass },
   });
 
-  const baseUrl = appUrl.endsWith('/') ? appUrl : `${appUrl}/`;
   let sentCount = 0;
 
   for (const aquarium of pendingAquariums) {
@@ -534,18 +495,9 @@ export async function runQrPrintEmails() {
       continue;
     }
 
-    const qrUrl = `${baseUrl}#/aquariums/${encodeURIComponent(aquarium.id)}`;
-    const qrPngBuffer = await QRCode.toBuffer(qrUrl, {
-      type: 'png',
-      width: 512,
-      margin: 2,
-      errorCorrectionLevel: 'M',
-    });
-
     const emailPayload = renderQrPrintEmail({
       aquarium,
       usersById,
-      qrPngBuffer,
       appUrl,
     });
 
@@ -555,7 +507,6 @@ export async function runQrPrintEmails() {
       subject: emailPayload.subject,
       text: emailPayload.text,
       html: emailPayload.html,
-      attachments: emailPayload.attachments,
     });
 
     await db.collection('aquariums').doc(aquarium.id).update({

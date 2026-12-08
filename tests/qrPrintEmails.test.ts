@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  QR_IMAGE_CID,
   buildQrPrintFileName,
   collectActiveAdminEmails,
   collectQrPrintRecipients,
@@ -96,14 +95,13 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     expect(buildQrPrintFileName('   ', 'aq_99')).toBe('QR-aq_99.png');
   });
 
-  it('renders XSS-safe Hebrew RTL email with inline CID QR, downloadable PNG attachment, details, feeding plan, and /qr print link', () => {
+  it('renders XSS-safe Hebrew RTL email with details, feeding plan, /qr print page button, and NO PNG attachment', () => {
     const usersById = new Map<string, Record<string, unknown>>([
       ['stu-1', { uid: 'stu-1', display_name: 'דנה <כהן>' }],
       ['stu-2', { uid: 'stu-2', display_name: 'יואב לוי' }],
       ['tch-1', { uid: 'tch-1', display_name: 'נועה מזרחי' }],
     ]);
 
-    const fakePng = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
     const rendered = renderQrPrintEmail({
       aquarium: {
         id: 'aq-coral-7',
@@ -124,7 +122,6 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
         created_at: new Date('2026-12-06T09:15:00Z'), // 11:15 IST
       },
       usersById,
-      qrPngBuffer: fakePng,
       appUrl: 'https://lieluziahu.github.io/aquarium_app/',
     });
 
@@ -150,29 +147,21 @@ describe('scripts/qr-print-emails.mjs (automated new-aquarium QR code emailer fo
     expect(rendered.html).toContain('2 האכלות ביום');
     expect(rendered.html).toContain('ארטמיה');
     expect(rendered.html).toContain('כופתיות &lt;2 מ״מ&gt;');
-    expect(rendered.html).toContain(`src="cid:${QR_IMAGE_CID}"`);
+    expect(rendered.html).not.toContain('src="cid:');
+    expect(rendered.html).not.toContain('PNG');
+    expect(rendered.html).toContain('פתיחת דף הדפסת QR לאקווריום');
     expect(rendered.html).toContain(
       'https://lieluziahu.github.io/aquarium_app/#/aquariums/aq-coral-7/qr'
     );
 
-    expect(rendered.attachments).toHaveLength(2);
-    expect(rendered.attachments[0]).toMatchObject({
-      cid: QR_IMAGE_CID,
-      contentType: 'image/png',
-      contentDisposition: 'inline',
-    });
-    expect(rendered.attachments[1]).toMatchObject({
-      filename: rendered.fileName,
-      contentType: 'image/png',
-      contentDisposition: 'attachment',
-    });
-    expect(rendered.fileName).toMatch(/^QR-.*\.png$/);
+    expect(rendered.attachments).toHaveLength(0);
 
     expect(rendered.text).toContain('תאריך פתיחה: 06/12/2026 (06/12/2026 11:15)');
     expect(rendered.text).toContain('חברי קבוצה: דנה <כהן>, יואב לוי');
     expect(rendered.text).toContain('מורים מלווים: נועה מזרחי');
     expect(rendered.text).toContain('ימי האכלה: ראשון, שלישי, חמישי (כולל שבתות וחגים)');
     expect(rendered.text).toContain('ימי ניקוי: שני, חמישי');
+    expect(rendered.text).not.toContain('.png');
     expect(rendered.text).toContain('https://lieluziahu.github.io/aquarium_app/#/aquariums/aq-coral-7/qr');
     expect(rendered.text).toContain('ארטמיה: 2 גרם');
   });
