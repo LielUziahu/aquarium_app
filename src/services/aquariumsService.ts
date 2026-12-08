@@ -9,6 +9,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Timestamp,
   type Unsubscribe,
 } from 'firebase/firestore';
@@ -25,6 +26,7 @@ import {
   type UpdateAquariumInput,
   type User,
 } from '../types/models';
+import { MAX_ALLOWED_TEMP_C, MIN_ALLOWED_TEMP_C } from '../utils/tempRange';
 import { AppServiceError, translateFirestoreError } from './errors';
 import { triggerInstantNewAquariumEmail } from './instantEmailService';
 import { validateIssuePhotoDataUrl } from './issuesService';
@@ -39,6 +41,7 @@ import {
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   canReopenAquarium,
+  canToggleAquariumActiveStatus,
   getAquariumDailyFeedingsCount,
   isAquariumMember,
   isWeekendOrHolidayAquarium,
@@ -167,6 +170,37 @@ export function normalizeMemberIds(
   );
 }
 
+function normalizeOptionalTempBound(value: number | null | undefined): number | null {
+  if (value === null || value === undefined) return null;
+  if (
+    typeof value !== 'number' ||
+    !Number.isFinite(value) ||
+    value < MIN_ALLOWED_TEMP_C ||
+    value > MAX_ALLOWED_TEMP_C
+  ) {
+    throw new AppServiceError(
+      'יש להזין טמפרטורה תקינה במעלות צלזיוס (בין 10- ל-60).',
+      'validation-error'
+    );
+  }
+  return Math.round(value * 10) / 10;
+}
+
+function validateTempBounds(
+  minVal: number | null | undefined,
+  maxVal: number | null | undefined
+): { min: number | null; max: number | null } {
+  const min = normalizeOptionalTempBound(minVal);
+  const max = normalizeOptionalTempBound(maxVal);
+  if (min !== null && max !== null && min > max) {
+    throw new AppServiceError(
+      'טמפרטורת המינימום אינה יכולה להיות גבוהה מטמפרטורת המקסימום.',
+      'validation-error'
+    );
+  }
+  return { min, max };
+}
+
 function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
   const leadId = typeof data.lead_student_id === 'string' ? data.lead_student_id : '';
   const rawMembers = Array.isArray(data.member_ids)
@@ -215,6 +249,15 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
       ? data.daily_feedings_count
       : 1;
 
+  const tempMinC =
+    typeof data.temp_min_c === 'number' && Number.isFinite(data.temp_min_c)
+      ? data.temp_min_c
+      : null;
+  const tempMaxC =
+    typeof data.temp_max_c === 'number' && Number.isFinite(data.temp_max_c)
+      ? data.temp_max_c
+      : null;
+
   return {
     id,
     code_or_name:
@@ -232,6 +275,8 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     cleaning_days: normalizeScheduleDays(rawCleaningDays),
     needs_holiday_care: Boolean(data.needs_holiday_care),
     requires_temp_check: Boolean(data.requires_temp_check),
+    temp_min_c: tempMinC,
+    temp_max_c: tempMaxC,
     daily_feedings_count: dailyFeedingsCount,
     action_type:
       typeof data.action_type === 'string' && data.action_type.trim()
@@ -458,6 +503,18 @@ export async function createAquarium(
   const needsHolidayCare = Boolean(input.needs_holiday_care);
   const requiresTempCheck =
     Boolean(input.requires_temp_check) && canEditTempCheckSetting(currentUser);
+  const tempBounds = validateTempBounds(input.temp_min_c, input.temp_max_c);
+  if (
+    (tempBounds.min !== null || tempBounds.max !== null) &&
+    !canEditTempCheckSetting(currentUser)
+  ) {
+    throw new AppServiceError(
+      'הגדרת טווח טמפרטורה תקין מותרת למורים ולמנהלי מערכת בלבד.',
+      'permission-denied'
+    );
+  }
+  const tempMinC = canEditTempCheckSetting(currentUser) ? tempBounds.min : null;
+  const tempMaxC = canEditTempCheckSetting(currentUser) ? tempBounds.max : null;
   const feedingPlan = normalizeFeedingPlan(input.feeding_plan);
   const location = (input.location ?? '').trim();
   if (location.length > 100) {
@@ -486,6 +543,8 @@ export async function createAquarium(
       cleaning_days: cleaningDays,
       needs_holiday_care: needsHolidayCare,
       requires_temp_check: requiresTempCheck,
+      ...(tempMinC !== null ? { temp_min_c: tempMinC } : {}),
+      ...(tempMaxC !== null ? { temp_max_c: tempMaxC } : {}),
       daily_feedings_count: dailyFeedingsCount,
       action_type: actionType,
       status: 'active' as const,
@@ -542,6 +601,8 @@ export async function createAquarium(
       cleaning_days: payload.cleaning_days,
       needs_holiday_care: payload.needs_holiday_care,
       requires_temp_check: payload.requires_temp_check,
+      temp_min_c: tempMinC,
+      temp_max_c: tempMaxC,
       daily_feedings_count: payload.daily_feedings_count,
       action_type: payload.action_type,
       status: 'active',
@@ -668,6 +729,33 @@ export async function updateAquarium(
         );
       }
       patch.requires_temp_check = nextTempCheck;
+    }
+  }
+
+  if (updates.temp_min_c !== undefined || updates.temp_max_c !== undefined) {
+    const existingMin =
+      typeof existing.temp_min_c === 'number' && Number.isFinite(existing.temp_min_c)
+        ? Math.round(existing.temp_min_c * 10) / 10
+        : null;
+    const existingMax =
+      typeof existing.temp_max_c === 'number' && Number.isFinite(existing.temp_max_c)
+        ? Math.round(existing.temp_max_c * 10) / 10
+        : null;
+    const validatedBounds = validateTempBounds(
+      updates.temp_min_c !== undefined ? updates.temp_min_c : existingMin,
+      updates.temp_max_c !== undefined ? updates.temp_max_c : existingMax
+    );
+    const minChanged = validatedBounds.min !== existingMin;
+    const maxChanged = validatedBounds.max !== existingMax;
+    if (minChanged || maxChanged) {
+      if (!canEditTempCheckSetting(currentUser)) {
+        throw new AppServiceError(
+          'הגדרת טווח טמפרטורה תקין מותרת למורים ולמנהלי מערכת בלבד.',
+          'permission-denied'
+        );
+      }
+      if (minChanged) patch.temp_min_c = validatedBounds.min;
+      if (maxChanged) patch.temp_max_c = validatedBounds.max;
     }
   }
 
@@ -886,6 +974,144 @@ export async function deleteAquarium(
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה במחיקת האקווריום. נסו שוב.')
+    );
+  }
+}
+
+/**
+ * Bulk-toggles aquariums between 'active' and 'closed' (Graduation / End-of-Year rollover).
+ * Permitted for Admins and Teachers. Returns the number of updated aquariums.
+ */
+export async function bulkSetAquariumsStatus(
+  aquariumIds: string[],
+  status: 'active' | 'closed',
+  currentUser: User
+): Promise<number> {
+  if (!canToggleAquariumActiveStatus(currentUser)) {
+    throw new AppServiceError(
+      'רק מורה או מנהל מערכת יכולים לעדכן סטטוס אקווריומים באופן מרוכז.',
+      'permission-denied'
+    );
+  }
+
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(aquariumIds) ? aquariumIds : [])
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  );
+  if (uniqueIds.length === 0) return 0;
+
+  const firestore = getDbOrThrow();
+  const eligibleIds: string[] = [];
+
+  try {
+    for (const id of uniqueIds) {
+      const snap = await getDoc(doc(firestore, AQUARIUMS_COLLECTION, id));
+      if (!snap.exists()) continue;
+      const existing = mapAquarium(snap.id, snap.data() as Record<string, unknown>);
+      if (existing.status === status) continue;
+      eligibleIds.push(id);
+    }
+
+    const BATCH_LIMIT = 400;
+    let updatedCount = 0;
+    for (let i = 0; i < eligibleIds.length; i += BATCH_LIMIT) {
+      const chunk = eligibleIds.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(firestore);
+      for (const id of chunk) {
+        batch.update(
+          doc(firestore, AQUARIUMS_COLLECTION, id),
+          status === 'closed'
+            ? { status: 'closed', closed_at: serverTimestamp() }
+            : { status: 'active', closed_at: null }
+        );
+      }
+      await batch.commit();
+      updatedCount += chunk.length;
+    }
+
+    return updatedCount;
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(
+        err,
+        'שגיאה בעדכון מרוכז של סטטוס האקווריומים. נסו שוב.'
+      )
+    );
+  }
+}
+
+/**
+ * Bulk-reassigns Lead Student and group members across active aquariums (Admin-only rollover).
+ * Preserves closed/archived experiment histories untouched. Returns the number of updated aquariums.
+ */
+export async function bulkReassignAquariums(
+  aquariumIds: string[],
+  nextLeadStudentId: string,
+  nextMemberIds: string[],
+  currentAdmin: User
+): Promise<number> {
+  if (!canDeleteAquarium(currentAdmin)) {
+    throw new AppServiceError(
+      'העברת בעלות מרוכזת מותרת למנהל מערכת בלבד.',
+      'permission-denied'
+    );
+  }
+
+  const cleanLead = (nextLeadStudentId ?? '').trim();
+  if (!cleanLead) {
+    throw new AppServiceError(
+      'יש לבחור תלמיד אחראי חדש להעברת הבעלות.',
+      'validation-error'
+    );
+  }
+
+  const normalizedMembers = normalizeMemberIds(cleanLead, nextMemberIds);
+  const uniqueIds = Array.from(
+    new Set(
+      (Array.isArray(aquariumIds) ? aquariumIds : [])
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter((id) => id.length > 0)
+    )
+  );
+  if (uniqueIds.length === 0) return 0;
+
+  const firestore = getDbOrThrow();
+  const eligibleIds: string[] = [];
+
+  try {
+    for (const id of uniqueIds) {
+      const snap = await getDoc(doc(firestore, AQUARIUMS_COLLECTION, id));
+      if (!snap.exists()) continue;
+      const existing = mapAquarium(snap.id, snap.data() as Record<string, unknown>);
+      if (existing.status !== 'active') continue;
+      eligibleIds.push(id);
+    }
+
+    const BATCH_LIMIT = 400;
+    let updatedCount = 0;
+    for (let i = 0; i < eligibleIds.length; i += BATCH_LIMIT) {
+      const chunk = eligibleIds.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(firestore);
+      for (const id of chunk) {
+        batch.update(doc(firestore, AQUARIUMS_COLLECTION, id), {
+          lead_student_id: cleanLead,
+          member_ids: normalizedMembers,
+        });
+      }
+      await batch.commit();
+      updatedCount += chunk.length;
+    }
+
+    return updatedCount;
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(
+        err,
+        'שגיאה בהעברת בעלות מרוכזת של האקווריומים. נסו שוב.'
+      )
     );
   }
 }

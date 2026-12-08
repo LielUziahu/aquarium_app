@@ -1,9 +1,10 @@
-import type {
-  Aquarium,
-  AquariumStatus,
-  CareLog,
-  IssueReport,
-  User,
+import {
+  CLEANING_ACTION_TYPE,
+  type Aquarium,
+  type AquariumStatus,
+  type CareLog,
+  type IssueReport,
+  type User,
 } from '../types/models';
 import {
   getAquariumDailyFeedingsCount,
@@ -98,11 +99,15 @@ export function buildComplianceReport(
     windowDateKeys.push(shiftIsraelDateKey(startDateKey, offset));
   }
 
-  // Index per-day log counts & last care date per aquarium
+  // Index per-day feeding log counts & last care date per aquarium (ignoring cleaning logs)
   const logCountsByAquarium = new Map<string, Map<string, number>>();
   const lastCareByAquarium = new Map<string, string>();
   for (const log of careLogs) {
     if (!log.aquarium_id || !log.date_key) continue;
+    const isCleaning =
+      log.action_type === CLEANING_ACTION_TYPE || log.id.endsWith('__clean');
+    if (isCleaning) continue;
+
     let dateCounts = logCountsByAquarium.get(log.aquarium_id);
     if (!dateCounts) {
       dateCounts = new Map<string, number>();

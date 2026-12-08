@@ -9,12 +9,16 @@ import {
   CheckCircle2,
   Clock,
   Fish,
+  LayoutGrid,
   Shield,
+  Sparkles,
+  Thermometer,
   Users,
   Wrench,
 } from 'lucide-react';
 import type { Aquarium, CareLog, IssueReport, User } from '../../types/models';
-import { getAquariumDailyFeedingsCount } from '../../services';
+import { getAquariumDailyFeedingsCount, isCleaningCareLog } from '../../services';
+import { evaluateTemperatureRange } from '../../utils/tempRange';
 import {
   formatIsraelDateTime,
   formatIsraelDateWithDay,
@@ -57,7 +61,7 @@ export function AdminOverviewTab({
 
     const todayLogsCountByAquarium: Record<string, number> = {};
     for (const log of careLogs) {
-      if (log.date_key === todayKey) {
+      if (log.date_key === todayKey && !isCleaningCareLog(log)) {
         todayLogsCountByAquarium[log.aquarium_id] =
           (todayLogsCountByAquarium[log.aquarium_id] ?? 0) + 1;
       }
@@ -128,6 +132,14 @@ export function AdminOverviewTab({
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <Link
+            to="/board"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-cyan-200 bg-white px-3 py-1.5 text-xs font-bold text-cyan-900 shadow-sm transition hover:bg-cyan-50"
+          >
+            <LayoutGrid className="h-3.5 w-3.5" aria-hidden="true" />
+            לוח חדרים
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+          </Link>
           <Link
             to="/duty"
             className="inline-flex items-center gap-1.5 rounded-xl border border-amber-200 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 shadow-sm transition hover:bg-amber-50"
@@ -497,6 +509,13 @@ export function AdminOverviewTab({
               stats.recentCareLogs.map((log) => {
                 const aq = aquariumsById[log.aquarium_id];
                 const isToday = log.date_key === todayKey;
+                const isCleaning = isCleaningCareLog(log);
+                const hasTemp =
+                  typeof log.temperature_c === 'number' &&
+                  Number.isFinite(log.temperature_c);
+                const tempStatus = hasTemp
+                  ? evaluateTemperatureRange(log.temperature_c, aq)
+                  : null;
 
                 return (
                   <div
@@ -511,9 +530,31 @@ export function AdminOverviewTab({
                         >
                           {aq?.code_or_name ?? log.aquarium_id}
                         </Link>
-                        <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                            isCleaning
+                              ? 'border-cyan-200 bg-cyan-50 text-cyan-900'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          }`}
+                        >
+                          {isCleaning && (
+                            <Sparkles className="h-3 w-3 text-cyan-700" aria-hidden="true" />
+                          )}
                           {log.action_type}
                         </span>
+                        {hasTemp && (
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold ${
+                              tempStatus?.outOfRange
+                                ? 'border-rose-300 bg-rose-100 text-rose-900'
+                                : 'border-teal-200 bg-teal-50 text-teal-900'
+                            }`}
+                          >
+                            <Thermometer className="h-3 w-3" aria-hidden="true" />
+                            <span dir="ltr">{log.temperature_c}°C</span>
+                            {tempStatus?.outOfRange && <span>חריגה!</span>}
+                          </span>
+                        )}
                         {log.updated_by_admin_id && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-800">
                             <Shield className="h-3 w-3" aria-hidden="true" />

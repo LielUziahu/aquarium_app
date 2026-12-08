@@ -23,6 +23,7 @@ import {
   getAquariumDailyFeedingsCount,
   isAquariumLead,
   isAquariumMember,
+  isCleaningCareLog,
   logCareAction,
   subscribeAquariums,
   subscribeCareLogsByDateForUser,
@@ -197,6 +198,7 @@ export function AquariumsListPage() {
   const todayLogsByAquarium = useMemo(() => {
     const map = new Map<string, CareLog[]>();
     for (const log of todayLogs) {
+      if (isCleaningCareLog(log)) continue;
       const list = map.get(log.aquarium_id) ?? [];
       list.push(log);
       map.set(log.aquarium_id, list);

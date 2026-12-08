@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowRight,
   Calendar,
   Camera,
   Check,
+  Copy,
   Info,
   Lock,
   Plus,
@@ -26,6 +27,7 @@ import {
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   createAquarium,
+  getAquariumById,
   getAquariumDailyFeedingsCount,
   MAX_AQUARIUM_TEACHERS,
   MAX_FEEDING_PLAN_ITEMS,
@@ -48,6 +50,7 @@ import {
   HEBREW_DAYS,
 } from '../utils/israelTime';
 import { compressAquariumSquarePhoto } from '../utils/imageCompress';
+import { MAX_ALLOWED_TEMP_C, MIN_ALLOWED_TEMP_C } from '../utils/tempRange';
 import {
   AquariumThumbnail,
   ErrorAlert,
@@ -61,6 +64,8 @@ const DAY_INDICES = [0, 1, 2, 3, 4, 5, 6] as const;
 
 export function AquariumFormPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const duplicateFromId = !id ? searchParams.get('duplicateFrom')?.trim() || null : null;
   const isEditMode = Boolean(id);
   const navigate = useNavigate();
   const { userProfile, systemSettings, isTeacherOrAdmin } = useAuth();
@@ -68,8 +73,11 @@ export function AquariumFormPage() {
 
   const [existingAquarium, setExistingAquarium] = useState<Aquarium | null>(null);
   const [users, setUsers] = useState<User[]>([]);
-  const [loadingAquarium, setLoadingAquarium] = useState<boolean>(isEditMode);
+  const [loadingAquarium, setLoadingAquarium] = useState<boolean>(
+    isEditMode || Boolean(duplicateFromId)
+  );
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [duplicatedFromName, setDuplicatedFromName] = useState<string | null>(null);
 
   // Form fields
   const [codeOrName, setCodeOrName] = useState('');
@@ -86,6 +94,8 @@ export function AquariumFormPage() {
   const [cleaningDays, setCleaningDays] = useState<DayOfWeek[]>([]);
   const [needsHolidayCare, setNeedsHolidayCare] = useState<boolean>(false);
   const [requiresTempCheck, setRequiresTempCheck] = useState<boolean>(false);
+  const [tempMinInput, setTempMinInput] = useState<string>('');
+  const [tempMaxInput, setTempMaxInput] = useState<string>('');
   const [dailyFeedingsCount, setDailyFeedingsCount] = useState<number>(1);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
@@ -113,30 +123,102 @@ export function AquariumFormPage() {
     return () => unsub();
   }, []);
 
-  // Load aquarium in edit mode
+  // Load aquarium in edit mode OR prefill from ?duplicateFrom=<id> in create mode
   useEffect(() => {
-    if (!isEditMode || !id) {
-      setLoadingAquarium(false);
-      return;
+    if (isEditMode && id) {
+      setLoadingAquarium(true);
+      setLoadError(null);
+
+      const unsub = subscribeAquarium(
+        id,
+        (aq) => {
+          setExistingAquarium(aq);
+          setLoadingAquarium(false);
+        },
+        (err) => {
+          setLoadError(err.message);
+          setLoadingAquarium(false);
+        }
+      );
+
+      return () => unsub();
     }
 
-    setLoadingAquarium(true);
-    setLoadError(null);
+    if (!isEditMode && duplicateFromId) {
+      let cancelled = false;
+      setLoadingAquarium(true);
+      setLoadError(null);
 
-    const unsub = subscribeAquarium(
-      id,
-      (aq) => {
-        setExistingAquarium(aq);
-        setLoadingAquarium(false);
-      },
-      (err) => {
-        setLoadError(err.message);
-        setLoadingAquarium(false);
-      }
-    );
+      void getAquariumById(duplicateFromId)
+        .then((src) => {
+          if (cancelled) return;
+          if (!src) {
+            showToast('האקווריום לשכפול לא נמצא — נפתח טופס חדש.', 'warning');
+            setLoadingAquarium(false);
+            return;
+          }
+          setCodeOrName(`${src.code_or_name} (חדש)`);
+          setDescription(src.description);
+          setPurpose(
+            src.purpose ||
+              systemSettings.purposes[0] ||
+              DEFAULT_AQUARIUM_PURPOSES[0]
+          );
+          setLocation(src.location ?? '');
+          setContents(src.contents);
+          setSelectedTeacherIds(src.teacher_ids ?? []);
+          setScheduleDays(
+            src.schedule_days.length > 0 ? src.schedule_days : [0, 1, 2, 3, 4]
+          );
+          setCleaningDays(src.cleaning_days ?? []);
+          setNeedsHolidayCare(Boolean(src.needs_holiday_care));
+          if (isTeacherOrAdmin) {
+            setRequiresTempCheck(Boolean(src.requires_temp_check));
+            setTempMinInput(
+              typeof src.temp_min_c === 'number' ? String(src.temp_min_c) : ''
+            );
+            setTempMaxInput(
+              typeof src.temp_max_c === 'number' ? String(src.temp_max_c) : ''
+            );
+          }
+          if (canEditDailyFeedingsCount(userProfile)) {
+            setDailyFeedingsCount(getAquariumDailyFeedingsCount(src));
+          }
+          setPhotoDataUrl(src.photo_data_url ?? null);
+          setFeedingPlanRows(
+            src.feeding_plan && src.feeding_plan.length > 0
+              ? src.feeding_plan.map((item) => ({ ...item }))
+              : [{ food: '', amount: '' }]
+          );
+          setDuplicatedFromName(src.code_or_name);
+          setLoadingAquarium(false);
+        })
+        .catch((err) => {
+          if (cancelled) return;
+          showToast(
+            err instanceof Error
+              ? err.message
+              : 'לא ניתן לטעון את האקווריום לשכפול.',
+            'warning'
+          );
+          setLoadingAquarium(false);
+        });
 
-    return () => unsub();
-  }, [id, isEditMode]);
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    setLoadingAquarium(false);
+  }, [
+    id,
+    isEditMode,
+    duplicateFromId,
+    isTeacherOrAdmin,
+    userProfile,
+    systemSettings.purposes,
+    showToast,
+  ]);
 
   // Populate form once when existing aquarium loads
   useEffect(() => {
@@ -161,6 +243,16 @@ export function AquariumFormPage() {
       setCleaningDays(existingAquarium.cleaning_days ?? []);
       setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
       setRequiresTempCheck(Boolean(existingAquarium.requires_temp_check));
+      setTempMinInput(
+        typeof existingAquarium.temp_min_c === 'number'
+          ? String(existingAquarium.temp_min_c)
+          : ''
+      );
+      setTempMaxInput(
+        typeof existingAquarium.temp_max_c === 'number'
+          ? String(existingAquarium.temp_max_c)
+          : ''
+      );
       setDailyFeedingsCount(getAquariumDailyFeedingsCount(existingAquarium));
       setPhotoDataUrl(existingAquarium.photo_data_url ?? null);
       setFeedingPlanRows(
@@ -457,6 +549,43 @@ export function AquariumFormPage() {
       }
     }
 
+    let parsedTempMin: number | null = null;
+    let parsedTempMax: number | null = null;
+    if (isTeacherOrAdmin && requiresTempCheck) {
+      const cleanMin = tempMinInput.trim().replace(',', '.');
+      const cleanMax = tempMaxInput.trim().replace(',', '.');
+      if (cleanMin) {
+        const val = Number(cleanMin);
+        if (!Number.isFinite(val) || val < MIN_ALLOWED_TEMP_C || val > MAX_ALLOWED_TEMP_C) {
+          setSubmitError(
+            `טמפרטורה מינימלית חייבת להיות בין ${MIN_ALLOWED_TEMP_C}°C ל-${MAX_ALLOWED_TEMP_C}°C.`
+          );
+          return;
+        }
+        parsedTempMin = Math.round(val * 10) / 10;
+      }
+      if (cleanMax) {
+        const val = Number(cleanMax);
+        if (!Number.isFinite(val) || val < MIN_ALLOWED_TEMP_C || val > MAX_ALLOWED_TEMP_C) {
+          setSubmitError(
+            `טמפרטורה מקסימלית חייבת להיות בין ${MIN_ALLOWED_TEMP_C}°C ל-${MAX_ALLOWED_TEMP_C}°C.`
+          );
+          return;
+        }
+        parsedTempMax = Math.round(val * 10) / 10;
+      }
+      if (
+        parsedTempMin !== null &&
+        parsedTempMax !== null &&
+        parsedTempMin > parsedTempMax
+      ) {
+        setSubmitError(
+          'טמפרטורה מינימלית לא יכולה להיות גבוהה מטמפרטורה מקסימלית.'
+        );
+        return;
+      }
+    }
+
     const effectiveLeadId = isTeacherOrAdmin
       ? leadStudentId || userProfile.uid
       : isEditMode && existingAquarium
@@ -482,7 +611,11 @@ export function AquariumFormPage() {
             cleaning_days: cleaningDays,
             needs_holiday_care: needsHolidayCare,
             ...(isTeacherOrAdmin
-              ? { requires_temp_check: requiresTempCheck }
+              ? {
+                  requires_temp_check: requiresTempCheck,
+                  temp_min_c: requiresTempCheck ? parsedTempMin : null,
+                  temp_max_c: requiresTempCheck ? parsedTempMax : null,
+                }
               : {}),
             ...(photoDataUrl ? { photo_data_url: photoDataUrl } : {}),
             ...(userCanEditDailyFeedings
@@ -519,7 +652,11 @@ export function AquariumFormPage() {
             cleaning_days: cleaningDays,
             needs_holiday_care: needsHolidayCare,
             ...(isTeacherOrAdmin
-              ? { requires_temp_check: requiresTempCheck }
+              ? {
+                  requires_temp_check: requiresTempCheck,
+                  temp_min_c: requiresTempCheck ? parsedTempMin : null,
+                  temp_max_c: requiresTempCheck ? parsedTempMax : null,
+                }
               : {}),
             action_type: DEFAULT_ACTION_TYPE,
             feeding_plan: normalizedFeedingPlan,
@@ -619,6 +756,26 @@ export function AquariumFormPage() {
           </p>
         </div>
       </div>
+
+      {duplicatedFromName && !isEditMode && (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-2xl border border-cyan-300 bg-cyan-50 p-4 text-sm text-cyan-950 shadow-sm"
+        >
+          <Copy
+            className="mt-0.5 h-5 w-5 shrink-0 text-cyan-700"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-extrabold">
+              משכפל הגדרות מ-&ldquo;{duplicatedFromName}&rdquo; — ניתן לערוך כל שדה לפני שמירה
+            </p>
+            <p className="mt-0.5 text-xs text-cyan-900/80">
+              מיד לאחר השמירה ייווצר אקווריום חדש עם קוד QR נפרד והיסטוריה נקייה.
+            </p>
+          </div>
+        </div>
+      )}
 
       {submitError && <ErrorAlert title="שגיאה בשמירת הטופס" message={submitError} />}
 
@@ -999,27 +1156,74 @@ export function AquariumFormPage() {
             </div>
           </label>
 
-          {/* Teacher & System Manager Only: Temperature Check Toggle */}
+          {/* Teacher & System Manager Only: Temperature Check Toggle & Safe Range */}
           {isTeacherOrAdmin && (
-            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 transition hover:bg-rose-50">
-              <input
-                type="checkbox"
-                checked={requiresTempCheck}
-                onChange={(e) => setRequiresTempCheck(e.target.checked)}
-                className="mt-0.5 h-5 w-5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
-              />
-              <div className="space-y-0.5">
-                <div className="flex items-center gap-1.5 text-sm font-extrabold text-rose-950">
-                  <Thermometer className="h-4 w-4 text-rose-600" aria-hidden="true" />
-                  <span>מיכל שדורש בדיקת טמפרטורה</span>
+            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 space-y-3">
+              <label className="flex cursor-pointer items-start gap-3">
+                <input
+                  type="checkbox"
+                  checked={requiresTempCheck}
+                  onChange={(e) => setRequiresTempCheck(e.target.checked)}
+                  className="mt-0.5 h-5 w-5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+                />
+                <div className="space-y-0.5">
+                  <div className="flex items-center gap-1.5 text-sm font-extrabold text-rose-950">
+                    <Thermometer className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                    <span>מיכל שדורש בדיקת טמפרטורה</span>
+                  </div>
+                  <p className="text-xs leading-relaxed text-rose-900/80">
+                    כאשר מסומן, התלמידים יתבקשו להזין את הטמפרטורה במיכל (°C) בכל
+                    תיעוד האכלה, הכיתוב יופיע על תווית ה-QR המודפסת, ונתוני הטמפרטורה
+                    יישמרו לגרף ולייצוא מעקב.
+                  </p>
                 </div>
-                <p className="text-xs leading-relaxed text-rose-900/80">
-                  כאשר מסומן, התלמידים יתבקשו להזין את הטמפרטורה במיכל (°C) בכל
-                  תיעוד האכלה, הכיתוב יופיע על תווית ה-QR המודפסת, ונתוני הטמפרטורה
-                  יישמרו לייצוא מעקב.
-                </p>
-              </div>
-            </label>
+              </label>
+
+              {requiresTempCheck && (
+                <div className="grid grid-cols-1 gap-3 border-t border-rose-200/70 pt-3 sm:grid-cols-2">
+                  <div>
+                    <label htmlFor="aq-temp-min" className="label-field text-xs text-rose-950">
+                      טמפרטורה מינימלית (°C)
+                    </label>
+                    <input
+                      id="aq-temp-min"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.1"
+                      min={MIN_ALLOWED_TEMP_C}
+                      max={MAX_ALLOWED_TEMP_C}
+                      value={tempMinInput}
+                      onChange={(e) => setTempMinInput(e.target.value)}
+                      placeholder="לדוגמה: 24"
+                      dir="ltr"
+                      className="input-field bg-white text-left"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="aq-temp-max" className="label-field text-xs text-rose-950">
+                      טמפרטורה מקסימלית (°C)
+                    </label>
+                    <input
+                      id="aq-temp-max"
+                      type="number"
+                      inputMode="decimal"
+                      step="0.1"
+                      min={MIN_ALLOWED_TEMP_C}
+                      max={MAX_ALLOWED_TEMP_C}
+                      value={tempMaxInput}
+                      onChange={(e) => setTempMaxInput(e.target.value)}
+                      placeholder="לדוגמה: 26"
+                      dir="ltr"
+                      className="input-field bg-white text-left"
+                    />
+                  </div>
+                  <p className="sm:col-span-2 text-xs text-rose-900/80">
+                    אופציונלי — במידה ותוזן מדידה מחוץ לטווח התקין, תוצג אזהרה אדומה
+                    ותישלח התראה מיידית למורים ולמנהלים.
+                  </p>
+                </div>
+              )}
+            </div>
           )}
 
           {/* Separate Cleaning Days Selector (Optional) */}

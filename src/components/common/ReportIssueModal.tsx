@@ -1,9 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Camera, Send, Trash2 } from 'lucide-react';
+import {
+  AlertTriangle,
+  Camera,
+  CheckCircle2,
+  MessageCircle,
+  Send,
+  Trash2,
+} from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { createIssueReport } from '../../services';
 import type { Aquarium } from '../../types/models';
 import { compressIssuePhoto } from '../../utils/imageCompress';
+import { buildIssueWhatsAppUrl } from '../../utils/whatsappShare';
+import { buildAquariumQrUrl } from './deepLink';
 import { ErrorAlert } from './ErrorAlert';
 import { Modal } from './Modal';
 import { PhotoLightboxModal } from './PhotoLightboxModal';
@@ -31,6 +40,10 @@ export function ReportIssueModal({
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submittedIssue, setSubmittedIssue] = useState<{
+    description: string;
+    queuedOffline: boolean;
+  } | null>(null);
 
   const photoInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -41,6 +54,7 @@ export function ReportIssueModal({
     setPhotoDataUrl(null);
     setPhotoError(null);
     setSubmitError(null);
+    setSubmittedIssue(null);
     setLightboxOpen(false);
     if (photoInputRef.current) {
       photoInputRef.current.value = '';
@@ -115,7 +129,10 @@ export function ReportIssueModal({
         userProfile,
         aquarium
       );
-      onClose();
+      setSubmittedIssue({
+        description: composedDescription,
+        queuedOffline: Boolean(created.queuedOffline),
+      });
       if (created.queuedOffline) {
         showToast(
           'אין קליטה — דיווח התקלה נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
@@ -142,40 +159,97 @@ export function ReportIssueModal({
     ? `${aquarium.code_or_name}${aquarium.location?.trim() ? ` • ${aquarium.location}` : ''}`
     : undefined;
 
+  const whatsappUrl = useMemo(() => {
+    if (!aquarium || !submittedIssue) return '';
+    return buildIssueWhatsAppUrl({
+      aquariumName: aquarium.code_or_name,
+      location: aquarium.location,
+      description: submittedIssue.description,
+      reportedByName: userProfile?.display_name,
+      aquariumUrl: buildAquariumQrUrl(aquarium.id),
+    });
+  }, [aquarium, submittedIssue, userProfile?.display_name]);
+
   return (
     <>
       <Modal
         isOpen={isOpen && Boolean(aquarium)}
         onClose={() => !submitting && onClose()}
-        title="דיווח תקלה"
+        title={submittedIssue ? 'דיווח התקלה נשלח' : 'דיווח תקלה'}
         subtitle={subtitle}
         maxWidthClass="max-w-lg"
         footer={
-          <>
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={submitting}
-              className="btn-secondary"
-            >
-              ביטול
-            </button>
-            <button
-              type="submit"
-              form="report-issue-modal-form"
-              disabled={
-                submitting || compressingPhoto || !composedDescription.trim()
-              }
-              className="btn-danger px-5"
-            >
-              <Send className="h-4 w-4" aria-hidden="true" />
-              <span>
-                {submitting ? 'שולח דיווח תקלה...' : 'שליחת דיווח תקלה'}
-              </span>
-            </button>
-          </>
+          submittedIssue ? (
+            <>
+              <a
+                href={whatsappUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                <span>שיתוף ב-WhatsApp</span>
+              </a>
+              <button
+                type="button"
+                onClick={onClose}
+                className="btn-secondary"
+              >
+                סגירה
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={submitting}
+                className="btn-secondary"
+              >
+                ביטול
+              </button>
+              <button
+                type="submit"
+                form="report-issue-modal-form"
+                disabled={
+                  submitting || compressingPhoto || !composedDescription.trim()
+                }
+                className="btn-danger px-5"
+              >
+                <Send className="h-4 w-4" aria-hidden="true" />
+                <span>
+                  {submitting ? 'שולח דיווח תקלה...' : 'שליחת דיווח תקלה'}
+                </span>
+              </button>
+            </>
+          )
         }
       >
+        {submittedIssue ? (
+          <div className="space-y-4 text-right">
+            <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+              <CheckCircle2
+                className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <div className="space-y-1 text-sm leading-relaxed">
+                <p className="font-extrabold">
+                  {submittedIssue.queuedOffline
+                    ? 'דיווח התקלה נשמר במכשיר ויסתנכרן עם חזרת החיבור.'
+                    : 'דיווח התקלה נשלח בהצלחה למורים ולמנהלי המערכת!'}
+                </p>
+                <p className="text-xs text-emerald-900">
+                  <span className="font-bold">פירוט שדווח: </span>
+                  {submittedIssue.description}
+                </p>
+              </div>
+            </div>
+            <p className="text-xs leading-relaxed text-slate-600">
+              במקרה דחוף ניתן לשתף את פרטי התקלה מיד בקבוצת ה-WhatsApp של
+              המגמה או המורים בלחיצה על הכפתור למטה.
+            </p>
+          </div>
+        ) : (
         <form
           id="report-issue-modal-form"
           onSubmit={(e) => void handleSubmit(e)}
@@ -319,6 +393,7 @@ export function ReportIssueModal({
             )}
           </div>
         </form>
+        )}
       </Modal>
 
       <PhotoLightboxModal

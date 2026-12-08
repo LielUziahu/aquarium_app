@@ -34,6 +34,7 @@ import { PrintableQrPage } from './pages/PrintableQrPage';
 import { DailyTrackingPage } from './pages/DailyTrackingPage';
 import { ComplianceReportPage } from './pages/ComplianceReportPage';
 import { DutyTrackingPage } from './pages/DutyTrackingPage';
+import { LabBoardPage } from './pages/LabBoardPage';
 import AdminPortalPage from './pages/admin/AdminPortalPage';
 
 function RedirectToLoginWithReturn() {
@@ -529,6 +530,15 @@ export function App() {
               element={
                 <DutyRoute>
                   <DutyTrackingPage />
+                </DutyRoute>
+              }
+            />
+
+            <Route
+              path="/board"
+              element={
+                <DutyRoute>
+                  <LabBoardPage />
                 </DutyRoute>
               }
             />

@@ -18,17 +18,20 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
-import type {
-  Aquarium,
-  CareLog,
-  CreateCareLogInput,
-  LogCareResult,
-  SystemSettings,
-  UpdateCareLogInput,
-  User,
+import {
+  CLEANING_ACTION_TYPE,
+  type Aquarium,
+  type CareLog,
+  type CreateCareLogInput,
+  type LogCareResult,
+  type SystemSettings,
+  type UpdateCareLogInput,
+  type User,
 } from '../types/models';
 import { getIsraelDateKey, toMillis } from '../utils/israelTime';
+import { evaluateTemperatureRange } from '../utils/tempRange';
 import { AppServiceError, translateFirestoreError } from './errors';
+import { triggerInstantTempAlertEmail } from './instantEmailService';
 import {
   canEditOrDeleteCareLogs,
   canLogCare,
@@ -73,6 +76,28 @@ export function buildDailyCareLogSlotDocId(
     return buildDailyCareLogDocId(aquariumId, dateKey);
   }
   return `${aquariumId}__${dateKey}__${Math.floor(slotIndex)}`;
+}
+
+/**
+ * Deterministic Firestore document ID for an aquarium's daily cleaning log.
+ * Completely independent from feeding slot IDs so cleaning never blocks or counts toward feeding.
+ */
+export function buildDailyCleaningLogDocId(
+  aquariumId: string,
+  dateKey: string
+): string {
+  return `${aquariumId}__${dateKey}__clean`;
+}
+
+/**
+ * Returns true if the care log represents a tank cleaning action rather than a feeding/treatment.
+ */
+export function isCleaningCareLog(
+  log: Pick<CareLog, 'action_type' | 'id'>
+): boolean {
+  return (
+    log.action_type === CLEANING_ACTION_TYPE || log.id.endsWith('__clean')
+  );
 }
 
 /**
@@ -460,6 +485,25 @@ export async function logCareAction(
       updated_by_admin_id: null,
     });
 
+    const maybeTriggerOutOfRangeTempAlert = (result: LogCareResult) => {
+      if (!result.created || result.queuedOffline || temperatureC === null) {
+        return;
+      }
+      const rangeStatus = evaluateTemperatureRange(temperatureC, aquarium);
+      if (!rangeStatus.outOfRange) return;
+      const baseAppUrl =
+        typeof window !== 'undefined' && window.location
+          ? `${window.location.origin}${window.location.pathname}`
+          : 'https://lieluziahu.github.io/aquarium_app/';
+      void triggerInstantTempAlertEmail({
+        aquarium,
+        temperatureC,
+        rangeStatus,
+        recordedByName: currentUser.display_name,
+        appUrl: baseAppUrl,
+      });
+    };
+
     try {
       // Explicit extra log override (admin/special case)
       if (allowAdditional) {
@@ -505,7 +549,7 @@ export async function logCareAction(
         }
 
         try {
-          return await runTransaction(firestore, async (tx) => {
+          const extraResult = await runTransaction(firestore, async (tx) => {
             const existingSnap = await tx.get(logRef);
             if (existingSnap.exists()) {
               return {
@@ -526,6 +570,8 @@ export async function logCareAction(
               dailyTarget,
             } satisfies LogCareResult;
           });
+          maybeTriggerOutOfRangeTempAlert(extraResult);
+          return extraResult;
         } catch (txErr) {
           if (isUnavailableError(txErr) || isBrowserOffline()) {
             return queueExtraOffline(logRef);
@@ -555,12 +601,15 @@ export async function logCareAction(
           try {
             const cachedSnap = await getDocFromCache(entry.ref);
             if (cachedSnap.exists()) {
-              existsInCache = true;
-              existingCount += 1;
-              lastExistingLog = mapCareLog(
+              const mapped = mapCareLog(
                 cachedSnap.id,
                 cachedSnap.data() as Record<string, unknown>
               );
+              if (!isCleaningCareLog(mapped)) {
+                existsInCache = true;
+                existingCount += 1;
+                lastExistingLog = mapped;
+              }
             }
           } catch {
             // Slot not present in local cache
@@ -617,11 +666,14 @@ export async function logCareAction(
           for (let i = 0; i < snaps.length; i += 1) {
             const snap = snaps[i];
             if (snap.exists()) {
-              existingCount += 1;
-              lastExistingLog = mapCareLog(
+              const mapped = mapCareLog(
                 snap.id,
                 snap.data() as Record<string, unknown>
               );
+              if (!isCleaningCareLog(mapped)) {
+                existingCount += 1;
+                lastExistingLog = mapped;
+              }
             } else if (!nextMissingSlot) {
               nextMissingSlot = slotEntries[i];
             }
@@ -650,6 +702,7 @@ export async function logCareAction(
           } satisfies LogCareResult;
         });
 
+        maybeTriggerOutOfRangeTempAlert(txResult);
         return txResult;
       } catch (txErr) {
         if (isUnavailableError(txErr) || isBrowserOffline()) {
@@ -660,6 +713,143 @@ export async function logCareAction(
     } catch (err) {
       throw new AppServiceError(
         translateFirestoreError(err, 'שגיאה בשמירת תיעוד הטיפול. נסו שוב.')
+      );
+    }
+  });
+}
+
+/**
+ * Logs a daily aquarium cleaning action using deterministic ID `${aquarium.id}__${dateKey}__clean`
+ * with atomic transaction, double-tap protection, and offline persistent-cache fallback.
+ * Completely independent from daily feeding slots.
+ */
+export async function logCleaningAction(
+  aquarium: Aquarium,
+  currentUser: User,
+  note?: string | null,
+  dateKey?: string
+): Promise<LogCareResult> {
+  if (aquarium.status !== 'active') {
+    throw new AppServiceError(
+      'לא ניתן לתעד ניקוי באקווריום לא פעיל.',
+      'aquarium-closed'
+    );
+  }
+
+  if (!canLogCare(currentUser, aquarium)) {
+    throw new AppServiceError(
+      'אין לך הרשאה לתעד ניקוי באקווריום זה.',
+      'permission-denied'
+    );
+  }
+
+  const resolvedDateKey = dateKey?.trim() || getIsraelDateKey();
+  const cleanNote = note?.trim() ? note.trim() : null;
+  const targetDocId = buildDailyCleaningLogDocId(aquarium.id, resolvedDateKey);
+  const lockKey = `${aquarium.id}:${resolvedDateKey}:clean`;
+
+  return careLogInFlightGuard.runOnce(lockKey, async () => {
+    const firestore = getDbOrThrow();
+    const logRef = doc(firestore, CARE_LOGS_COLLECTION, targetDocId);
+
+    const payload = {
+      id: targetDocId,
+      aquarium_id: aquarium.id,
+      user_id: currentUser.uid,
+      user_display_name: currentUser.display_name,
+      action_type: CLEANING_ACTION_TYPE,
+      date_key: resolvedDateKey,
+      performed_at: serverTimestamp(),
+      note: cleanNote,
+      updated_by_admin_id: null,
+    };
+
+    const optimisticLog: CareLog = {
+      id: targetDocId,
+      aquarium_id: aquarium.id,
+      user_id: currentUser.uid,
+      user_display_name: currentUser.display_name,
+      action_type: CLEANING_ACTION_TYPE,
+      date_key: resolvedDateKey,
+      performed_at: null,
+      temperature_c: null,
+      note: cleanNote,
+      updated_by_admin_id: null,
+    };
+
+    const queueCleaningOffline = async (): Promise<LogCareResult> => {
+      try {
+        const cachedSnap = await getDocFromCache(logRef);
+        if (cachedSnap.exists()) {
+          return {
+            log: mapCareLog(
+              cachedSnap.id,
+              cachedSnap.data() as Record<string, unknown>
+            ),
+            created: false,
+            alreadyLoggedToday: true,
+            completedCountToday: 1,
+            dailyTarget: 1,
+          };
+        }
+      } catch {
+        // Cleaning log not in local cache yet
+      }
+
+      void setDoc(logRef, payload).catch(() => {
+        // Firestore retries automatically when connectivity returns.
+      });
+
+      return {
+        log: optimisticLog,
+        created: true,
+        alreadyLoggedToday: false,
+        queuedOffline: true,
+        completedCountToday: 1,
+        dailyTarget: 1,
+      };
+    };
+
+    try {
+      if (isBrowserOffline()) {
+        return queueCleaningOffline();
+      }
+
+      try {
+        return await runTransaction(firestore, async (tx) => {
+          const existingSnap = await tx.get(logRef);
+          if (existingSnap.exists()) {
+            return {
+              log: mapCareLog(
+                existingSnap.id,
+                existingSnap.data() as Record<string, unknown>
+              ),
+              created: false,
+              alreadyLoggedToday: true,
+              completedCountToday: 1,
+              dailyTarget: 1,
+            } satisfies LogCareResult;
+          }
+
+          tx.set(logRef, payload);
+
+          return {
+            log: optimisticLog,
+            created: true,
+            alreadyLoggedToday: false,
+            completedCountToday: 1,
+            dailyTarget: 1,
+          } satisfies LogCareResult;
+        });
+      } catch (txErr) {
+        if (isUnavailableError(txErr) || isBrowserOffline()) {
+          return queueCleaningOffline();
+        }
+        throw txErr;
+      }
+    } catch (err) {
+      throw new AppServiceError(
+        translateFirestoreError(err, 'שגיאה בשמירת תיעוד הניקוי. נסו שוב.')
       );
     }
   });

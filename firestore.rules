@@ -30,7 +30,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 9 optional fields, no extraneous keys):
+// Fields (strict schema — 12 required + 11 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -51,11 +51,14 @@ rules_version = '2';
 //   - photo_data_url: string | null (mandatory non-empty image data URL <= 280000 chars on create; optional/backward-compatible on update)
 //   - daily_feedings_count: int (optional, 1..5; on create non-admins may omit or set 1; only admins may set > 1 or modify on update)
 //   - requires_temp_check: bool (optional; only Admins and Teachers may set true on create or modify on update; immutable for students)
+//   - temp_min_c: number | null (optional, -10..60 °C or null, must be <= temp_max_c when both set; only Admins and Teachers may set non-null on create or modify on update; immutable for students)
+//   - temp_max_c: number | null (optional, -10..60 °C or null, must be >= temp_min_c when both set; only Admins and Teachers may set non-null on create or modify on update; immutable for students)
 //   - qr_email_sent_at: timestamp | null (optional; disallowed on client create; may be stamped once == request.time by Admin/Teacher/lead student when unset/null on an active aquarium, immutable thereafter)
 //
 // Collection: care_logs/{logId}
 // Document ID: `${aquarium_id}__${date_key}` (primary daily idempotent log),
-//              `${aquarium_id}__${date_key}__${idempotencyKey}` (additional log),
+//              `${aquarium_id}__${date_key}__clean` (daily cleaning confirmation log),
+//              `${aquarium_id}__${date_key}__${idempotencyKey}` (additional/multi-feeding slot log),
 //              or 20-char Firestore auto-ID (additional log)
 // Fields (strict schema — 9 required + 2 optional fields `temperature_c` and `updated_at` on admin edit):
 //   - id: string (required, immutable, == logId, 1..160 chars)
@@ -499,6 +502,8 @@ service cloud.firestore {
           'photo_data_url',
           'daily_feedings_count',
           'requires_temp_check',
+          'temp_min_c',
+          'temp_max_c',
           'qr_email_sent_at'
         ])
         && hasRequiredFields([
@@ -544,6 +549,21 @@ service cloud.firestore {
             && data.daily_feedings_count >= 1
             && data.daily_feedings_count <= 5))
         && (!('requires_temp_check' in data) || data.requires_temp_check is bool)
+        && (!('temp_min_c' in data)
+          || data.temp_min_c == null
+          || (data.temp_min_c is number
+            && data.temp_min_c >= -10
+            && data.temp_min_c <= 60))
+        && (!('temp_max_c' in data)
+          || data.temp_max_c == null
+          || (data.temp_max_c is number
+            && data.temp_max_c >= -10
+            && data.temp_max_c <= 60))
+        && (!('temp_min_c' in data)
+          || !('temp_max_c' in data)
+          || data.temp_min_c == null
+          || data.temp_max_c == null
+          || data.temp_min_c <= data.temp_max_c)
         && (!('qr_email_sent_at' in data)
           || data.qr_email_sent_at == null
           || data.qr_email_sent_at is timestamp);
@@ -616,10 +636,12 @@ service cloud.firestore {
 
     // Prevents cross-aquarium deterministic ID squatting while permitting:
     // 1. Primary daily log ID: `${aquarium_id}__${date_key}`
-    // 2. Additional idempotent log ID: `${aquarium_id}__${date_key}__${key}`
-    // 3. Additional auto-generated Firestore ID: 20 alphanumeric chars (never contains '__')
+    // 2. Daily cleaning confirmation ID: `${aquarium_id}__${date_key}__clean`
+    // 3. Additional/multi-feeding idempotent log ID: `${aquarium_id}__${date_key}__${key}`
+    // 4. Additional auto-generated Firestore ID: 20 alphanumeric chars (never contains '__')
     function isValidCareLogId(logId, data) {
       return logId == data.aquarium_id + '__' + data.date_key
+        || logId == data.aquarium_id + '__' + data.date_key + '__clean'
         || (logId.split('__').size() == 3
             && logId.split('__')[0] == data.aquarium_id
             && logId.split('__')[1] == data.date_key
@@ -868,6 +890,12 @@ service cloud.firestore {
         && (!('requires_temp_check' in request.resource.data)
           || request.resource.data.requires_temp_check == false
           || isAdminOrTeacher())
+        && (!('temp_min_c' in request.resource.data)
+          || request.resource.data.temp_min_c == null
+          || isAdminOrTeacher())
+        && (!('temp_max_c' in request.resource.data)
+          || request.resource.data.temp_max_c == null
+          || isAdminOrTeacher())
         && request.resource.data.status == 'active'
         && request.resource.data.closed_at == null
         && request.resource.data.created_at == request.time
@@ -886,10 +914,10 @@ service cloud.firestore {
             areImmutableFieldsUnchanged(['id', 'created_at', 'qr_email_sent_at'])
             && isValidAquariumStatusTransition()
             && (
-              // 1. Admin: full override — edit active/closed (including feeding_plan, photo_data_url, daily_feedings_count), reassign members/lead, close, or reopen
+              // 1. Admin: full override — edit active/closed (including feeding_plan, photo_data_url, daily_feedings_count, temp_min_c, temp_max_c), reassign members/lead, close, or reopen
               isAdmin()
 
-              // 2. Teacher: edit details/members/lead/schedule/feeding_plan/photo_data_url/requires_temp_check
+              // 2. Teacher: edit details/members/lead/schedule/feeding_plan/photo_data_url/requires_temp_check/temp_min_c/temp_max_c
               //    and close any active aquarium, OR reopen a closed aquarium (changing only status & closed_at);
               //    cannot modify daily_feedings_count or edit other fields on a closed aquarium
               || (
@@ -906,12 +934,12 @@ service cloud.firestore {
               )
 
               // 3. Lead Student: edit own active aquarium (including photo_data_url), manage members (respecting removal policy),
-              //    and close it (cannot transfer lead_student_id, modify feeding_plan, daily_feedings_count, or requires_temp_check, or reopen)
+              //    and close it (cannot transfer lead_student_id, modify feeding_plan, daily_feedings_count, requires_temp_check, temp_min_c, or temp_max_c, or reopen)
               || (
                 isActiveUser()
                 && resource.data.status == 'active'
                 && isAquariumLeadData(resource.data)
-                && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'requires_temp_check', 'qr_email_sent_at'])
+                && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'requires_temp_check', 'temp_min_c', 'temp_max_c', 'qr_email_sent_at'])
                 && (
                   leadStudentCanRemoveMembers()
                   || request.resource.data.member_ids.hasAll(resource.data.member_ids)
@@ -919,7 +947,7 @@ service cloud.firestore {
               )
 
               // 4. Non-lead Group Member: edit safe metadata/schedule/photo_data_url ONLY when policy enables it;
-              //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, teacher_ids, feeding_plan, daily_feedings_count, or requires_temp_check
+              //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, teacher_ids, feeding_plan, daily_feedings_count, requires_temp_check, temp_min_c, or temp_max_c
               || (
                 isActiveUser()
                 && resource.data.status == 'active'

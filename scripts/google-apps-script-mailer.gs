@@ -291,6 +291,92 @@ function buildIssueAlertEmail(data) {
   return { subject: subject, html: html, text: text };
 }
 
+function buildTempAlertEmail(data) {
+  var appUrl = data.appUrl || DEFAULT_APP_URL;
+  var baseUrl = appUrl.charAt(appUrl.length - 1) === '/' ? appUrl : appUrl + '/';
+  var aqId = String(data.aquariumId || '').trim();
+  var aquariumName = String(data.aquariumName || aqId || 'אקווריום').trim();
+  var location = String(data.location || '').trim();
+  var recordedByName = String(
+    data.recordedByName || data.reportedByName || 'משתמש במערכת'
+  ).trim();
+  var tempVal =
+    data.temperatureC !== undefined && data.temperatureC !== null
+      ? String(data.temperatureC) + '°C'
+      : '';
+  var rangeLabel = String(data.rangeLabel || '').trim();
+  var description = String(data.description || '').trim();
+  var recordedTimeHe = formatIsraelNow();
+  var tankUrl = baseUrl + '#/aquariums/' + encodeURIComponent(aqId);
+  var locationSuffix = location ? ' (' + location + ')' : '';
+
+  var subject =
+    'התראת חריגת טמפרטורה — ' +
+    aquariumName +
+    locationSuffix +
+    (tempVal ? ' (' + tempVal + ')' : '') +
+    ' | המגמה לחקלאות ימית';
+
+  var detailsLine =
+    description ||
+    'נמדדה טמפרטורה חריגה במיכל' +
+      (tempVal ? ': ' + tempVal : '') +
+      (rangeLabel ? ' (טווח תקין: ' + rangeLabel + ')' : '') +
+      '.';
+
+  var html =
+    '<!doctype html><html lang="he" dir="rtl"><head><meta charset="UTF-8"/></head>' +
+    '<body dir="rtl" style="margin:0;padding:20px;background:#f8fafc;font-family:Arial,Helvetica,sans-serif;color:#0f172a;direction:rtl;text-align:right;">' +
+    '<div style="max-width:600px;margin:0 auto;background:#ffffff;border-radius:16px;border:1px solid #fecdd3;overflow:hidden;">' +
+    '<div style="background:#dc2626;color:#ffffff;padding:18px 24px;text-align:right;">' +
+    '<div style="font-size:12px;opacity:0.92;">המגמה לחקלאות ימית • מבואות ים</div>' +
+    '<h1 style="margin:6px 0 4px;font-size:20px;">התראת חריגת טמפרטורה במיכל</h1>' +
+    '<div style="font-size:13px;opacity:0.95;">' +
+    escapeHtml(recordedTimeHe) +
+    ' (שעון ישראל)</div></div>' +
+    '<div style="padding:20px 24px;text-align:right;">' +
+    '<p style="margin:0 0 10px;"><strong>אקווריום:</strong> ' +
+    escapeHtml(aquariumName) +
+    (location ? ' (' + escapeHtml(location) + ')' : '') +
+    '</p>' +
+    '<p style="margin:0 0 10px;"><strong>תועד על ידי:</strong> ' +
+    escapeHtml(recordedByName) +
+    '</p>' +
+    (tempVal
+      ? '<p style="margin:0 0 10px;"><strong>טמפרטורה שנמדדה:</strong> <span style="color:#dc2626;font-weight:700;">' +
+        escapeHtml(tempVal) +
+        '</span>' +
+        (rangeLabel ? ' (טווח תקין: ' + escapeHtml(rangeLabel) + ')' : '') +
+        '</p>'
+      : '') +
+    '<div style="margin:14px 0;padding:14px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;font-size:14px;">' +
+    '<strong>פירוט ההתראה:</strong><br/>' +
+    escapeHtml(detailsLine) +
+    '</div>' +
+    '<div style="margin-top:20px;text-align:center;">' +
+    '<a href="' +
+    escapeHtml(tankUrl) +
+    '" style="display:inline-block;padding:12px 24px;border-radius:12px;background:#dc2626;color:#ffffff;font-weight:700;font-size:14px;text-decoration:none;">מעבר לדף האקווריום במערכת</a>' +
+    '</div></div></div></body></html>';
+
+  var text =
+    'התראת חריגת טמפרטורה — ' +
+    aquariumName +
+    locationSuffix +
+    '\nתועד על ידי: ' +
+    recordedByName +
+    '\nשעה: ' +
+    recordedTimeHe +
+    (tempVal ? '\nטמפרטורה שנמדדה: ' + tempVal : '') +
+    (rangeLabel ? '\nטווח תקין: ' + rangeLabel : '') +
+    '\nפירוט: ' +
+    detailsLine +
+    '\nקישור למערכת: ' +
+    tankUrl;
+
+  return { subject: subject, html: html, text: text };
+}
+
 function doPost(e) {
   try {
     var rawBody = e && e.postData && e.postData.contents ? e.postData.contents : '{}';
@@ -311,6 +397,8 @@ function doPost(e) {
       mail = buildNewAquariumEmail(body.payload || {});
     } else if (body.type === 'issue_report') {
       mail = buildIssueAlertEmail(body.payload || {});
+    } else if (body.type === 'temp_alert') {
+      mail = buildTempAlertEmail(body.payload || {});
     } else if (body.type === 'test') {
       mail = {
         subject: 'בדיקת שליחת מיילים מיידית — המגמה לחקלאות ימית',

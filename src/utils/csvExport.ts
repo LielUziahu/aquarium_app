@@ -39,6 +39,8 @@ export interface CsvAquariumRef {
   schedule_days?: number[];
   needs_holiday_care?: boolean;
   requires_temp_check?: boolean;
+  temp_min_c?: number | null;
+  temp_max_c?: number | null;
   daily_feedings_count?: number;
   action_type?: string;
   feeding_plan?: readonly { food: string; amount: string }[];
@@ -234,6 +236,8 @@ export function buildAquariumsCsv(
     'סטטוס',
     'תאריך יצירה',
     'תאריך סגירה',
+    'טמפרטורה מינימלית (°C)',
+    'טמפרטורה מקסימלית (°C)',
   ];
 
   const rows = aquariums.map((aq) => {
@@ -270,6 +274,12 @@ export function buildAquariumsCsv(
       getAquariumStatusHebrew(aq.status),
       formatCsvIsraelDateTime(aq.created_at),
       formatCsvIsraelDateTime(aq.closed_at),
+      typeof aq.temp_min_c === 'number' && Number.isFinite(aq.temp_min_c)
+        ? aq.temp_min_c
+        : '',
+      typeof aq.temp_max_c === 'number' && Number.isFinite(aq.temp_max_c)
+        ? aq.temp_max_c
+        : '',
     ];
   });
 

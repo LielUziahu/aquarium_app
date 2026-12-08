@@ -15,6 +15,7 @@ export const DEFAULT_AQUARIUM_PURPOSES: readonly string[] = [
 ];
 
 export const DEFAULT_ACTION_TYPE = 'האכלה';
+export const CLEANING_ACTION_TYPE = 'ניקוי';
 
 export const DEFAULT_AQUARIUM_LOCATIONS: readonly string[] = [
   'אולם מספר 1',
@@ -101,6 +102,10 @@ export interface Aquarium {
   needs_holiday_care?: boolean;
   /** True when students must record water temperature (°C) on each feeding (teacher/admin-only setting) */
   requires_temp_check?: boolean;
+  /** Optional minimum safe water temperature in °C (teacher/admin-only setting) */
+  temp_min_c?: number | null;
+  /** Optional maximum safe water temperature in °C (teacher/admin-only setting) */
+  temp_max_c?: number | null;
   /** Required number of daily feedings/treatments (1..5, default 1; admin-configurable) */
   daily_feedings_count?: number;
   action_type: string;
@@ -194,6 +199,8 @@ export interface CreateAquariumInput {
   cleaning_days?: DayOfWeek[];
   needs_holiday_care?: boolean;
   requires_temp_check?: boolean;
+  temp_min_c?: number | null;
+  temp_max_c?: number | null;
   daily_feedings_count?: number;
   action_type?: string;
 }
@@ -213,6 +220,8 @@ export interface UpdateAquariumInput {
   cleaning_days?: DayOfWeek[];
   needs_holiday_care?: boolean;
   requires_temp_check?: boolean;
+  temp_min_c?: number | null;
+  temp_max_c?: number | null;
   daily_feedings_count?: number;
   action_type?: string;
 }

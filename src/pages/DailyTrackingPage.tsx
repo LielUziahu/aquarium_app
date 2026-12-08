@@ -11,7 +11,10 @@ import {
   Clock,
   ExternalLink,
   MapPin,
+  MessageCircle,
   Search,
+  Sparkles,
+  Thermometer,
   UserCheck,
   Wrench,
 } from 'lucide-react';
@@ -20,7 +23,9 @@ import {
   canQuickLogCareWithoutQr,
   getAquariumDailyFeedingsCount,
   getUnscheduledAquariumsWithOpenIssues,
+  isCleaningCareLog,
   logCareAction,
+  logCleaningAction,
   resolveAquariumMembers,
   subscribeAllAquariums,
   subscribeCareLogsByDate,
@@ -43,8 +48,11 @@ import {
   isScheduledForDate,
   shiftIsraelDateKey,
 } from '../utils/israelTime';
+import { evaluateTemperatureRange } from '../utils/tempRange';
+import { buildIssueWhatsAppUrl } from '../utils/whatsappShare';
 import {
   AquariumThumbnail,
+  buildAquariumQrUrl,
   CareStatusBadge,
   EmptyState,
   ErrorAlert,
@@ -95,8 +103,37 @@ export function DailyTrackingPage() {
   const [resolutionNote, setResolutionNote] = useState('');
   const [savingIssue, setSavingIssue] = useState(false);
 
-  // Per-aquarium quick care logging lock
+  // Per-aquarium quick care & cleaning logging locks
   const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
+  const [cleaningById, setCleaningById] = useState<Record<string, boolean>>({});
+
+  const handleQuickLogCleaning = async (aq: Aquarium) => {
+    if (!userProfile || cleaningById[aq.id]) return;
+    setCleaningById((prev) => ({ ...prev, [aq.id]: true }));
+    try {
+      const result = await logCleaningAction(aq, userProfile, null, selectedDateKey);
+      if (result.alreadyLoggedToday) {
+        showToast(
+          `ניקוי כבר בוצע בתאריך זה באקווריום ${aq.code_or_name}`,
+          'warning'
+        );
+      } else if (result.queuedOffline) {
+        showToast(
+          `אין קליטה — תיעוד ניקוי ${aq.code_or_name} נשמר במכשיר ויסתנכרן אוטומטית`,
+          'warning'
+        );
+      } else {
+        showToast(`תועד ניקוי באקווריום ${aq.code_or_name} בהצלחה!`, 'success');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'שגיאה בתיעוד הניקוי. נסו שוב.',
+        'error'
+      );
+    } finally {
+      setCleaningById((prev) => ({ ...prev, [aq.id]: false }));
+    }
+  };
 
   const handleQuickLogCare = async (aq: Aquarium) => {
     if (!userProfile || loggingById[aq.id]) return;
@@ -197,9 +234,21 @@ export function DailyTrackingPage() {
   const logsByAquarium = useMemo(() => {
     const map = new Map<string, CareLog[]>();
     for (const log of careLogs) {
+      if (isCleaningCareLog(log)) continue;
       const list = map.get(log.aquarium_id) ?? [];
       list.push(log);
       map.set(log.aquarium_id, list);
+    }
+    return map;
+  }, [careLogs]);
+
+  const cleaningLogByAquarium = useMemo(() => {
+    const map = new Map<string, CareLog>();
+    for (const log of careLogs) {
+      if (!isCleaningCareLog(log)) continue;
+      if (!map.has(log.aquarium_id)) {
+        map.set(log.aquarium_id, log);
+      }
     }
     return map;
   }, [careLogs]);
@@ -679,16 +728,33 @@ export function DailyTrackingPage() {
                             </button>
                           )}
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            openResolveModal(issue, aquarium.code_or_name)
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800 hover:bg-rose-100"
-                        >
-                          <Wrench className="h-3 w-3" aria-hidden="true" />
-                          טיפול בתקלה
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={buildIssueWhatsAppUrl({
+                              aquariumName: aquarium.code_or_name,
+                              location: aquarium.location,
+                              description: issue.description,
+                              reportedByName: issue.reported_by_name,
+                              aquariumUrl: buildAquariumQrUrl(aquarium.id),
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white transition hover:bg-emerald-700"
+                          >
+                            <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                            שיתוף ב-WhatsApp
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openResolveModal(issue, aquarium.code_or_name)
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                          >
+                            <Wrench className="h-3 w-3" aria-hidden="true" />
+                            טיפול בתקלה
+                          </button>
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -830,6 +896,12 @@ export function DailyTrackingPage() {
                   {filteredRows.map((aq) => {
                     const aqLogs = logsByAquarium.get(aq.id) ?? [];
                     const latestLog = aqLogs[0] ?? null;
+                    const cleaningLog = cleaningLogByAquarium.get(aq.id) ?? null;
+                    const cleaningScheduled = isScheduledForDate(
+                      aq.cleaning_days ?? [],
+                      selectedDateKey
+                    );
+                    const isCleaningThis = Boolean(cleaningById[aq.id]);
                     const dailyTarget = getAquariumDailyFeedingsCount(aq);
                     const completedCount = aqLogs.length;
                     const isDone = completedCount >= dailyTarget;
@@ -842,6 +914,10 @@ export function DailyTrackingPage() {
                     const members = resolveAquariumMembers(aq, usersById);
                     const lead = members.find((m) => m.is_lead);
                     const extraMembers = members.filter((m) => !m.is_lead);
+                    const latestTempStatus =
+                      typeof latestLog?.temperature_c === 'number'
+                        ? evaluateTemperatureRange(latestLog.temperature_c, aq)
+                        : null;
 
                     return (
                       <tr
@@ -962,6 +1038,37 @@ export function DailyTrackingPage() {
                               </button>
                             </div>
                           )}
+
+                          {(cleaningScheduled || cleaningLog) && (
+                            <div className="pt-1 space-y-1 border-t border-slate-100">
+                              {cleaningLog ? (
+                                <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-[11px] font-bold text-sky-900">
+                                  <Sparkles className="h-3 w-3 text-sky-600" aria-hidden="true" />
+                                  ניקוי בוצע
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-900">
+                                    <Sparkles className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                                    ממתין לניקוי
+                                  </span>
+                                  <div>
+                                    <button
+                                      type="button"
+                                      onClick={() => void handleQuickLogCleaning(aq)}
+                                      disabled={isCleaningThis}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-60"
+                                    >
+                                      <Sparkles className="h-3 w-3" aria-hidden="true" />
+                                      <span>
+                                        {isCleaningThis ? 'מתעד...' : 'אישור ניקוי'}
+                                      </span>
+                                    </button>
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          )}
                         </td>
 
                         {/* 6. מבצע ושעה */}
@@ -978,6 +1085,19 @@ export function DailyTrackingPage() {
                                   {completedCount > 1 &&
                                     ` (${completedCount} תיעודים)`}
                                 </div>
+                                {typeof latestLog.temperature_c === 'number' && (
+                                  <span
+                                    className={`mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-extrabold ${
+                                      latestTempStatus?.outOfRange
+                                        ? 'border-rose-300 bg-rose-100 text-rose-900'
+                                        : 'border-orange-200 bg-orange-50 text-orange-900'
+                                    }`}
+                                  >
+                                    <Thermometer className="h-3 w-3" aria-hidden="true" />
+                                    <span dir="ltr">{latestLog.temperature_c}°C</span>
+                                    {latestTempStatus?.outOfRange && <span>חריגה!</span>}
+                                  </span>
+                                )}
                               </div>
                             </div>
                           ) : (
@@ -988,6 +1108,14 @@ export function DailyTrackingPage() {
                               פתיחה
                               <ExternalLink className="h-3 w-3" aria-hidden="true" />
                             </Link>
+                          )}
+                          {cleaningLog && (
+                            <div className="mt-1.5 text-[11px] text-sky-800">
+                              ניקוי: {cleaningLog.user_display_name}
+                              {formatIsraelTime(cleaningLog.performed_at)
+                                ? ` • ${formatIsraelTime(cleaningLog.performed_at)}`
+                                : ''}
+                            </div>
                           )}
                         </td>
 
@@ -1003,16 +1131,33 @@ export function DailyTrackingPage() {
                                   status={issue.status}
                                   description={issue.description}
                                 />
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    openResolveModal(issue, aq.code_or_name)
-                                  }
-                                  className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-rose-800 shadow-sm ring-1 ring-inset ring-rose-200 hover:bg-rose-100"
-                                >
-                                  <Wrench className="h-3 w-3" aria-hidden="true" />
-                                  טיפול
-                                </button>
+                                <div className="flex flex-wrap items-center gap-1">
+                                  <a
+                                    href={buildIssueWhatsAppUrl({
+                                      aquariumName: aq.code_or_name,
+                                      location: aq.location,
+                                      description: issue.description,
+                                      reportedByName: issue.reported_by_name,
+                                      aquariumUrl: buildAquariumQrUrl(aq.id),
+                                    })}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white shadow-sm hover:bg-emerald-700"
+                                  >
+                                    <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                                    שיתוף ב-WhatsApp
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openResolveModal(issue, aq.code_or_name)
+                                    }
+                                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2 py-1 text-[11px] font-bold text-rose-800 shadow-sm ring-1 ring-inset ring-rose-200 hover:bg-rose-100"
+                                  >
+                                    <Wrench className="h-3 w-3" aria-hidden="true" />
+                                    טיפול
+                                  </button>
+                                </div>
                               </div>
                               {issue.photo_data_url && (
                                 <button
@@ -1066,6 +1211,12 @@ export function DailyTrackingPage() {
             {filteredRows.map((aq) => {
               const aqLogs = logsByAquarium.get(aq.id) ?? [];
               const latestLog = aqLogs[0] ?? null;
+              const cleaningLog = cleaningLogByAquarium.get(aq.id) ?? null;
+              const cleaningScheduled = isScheduledForDate(
+                aq.cleaning_days ?? [],
+                selectedDateKey
+              );
+              const isCleaningThis = Boolean(cleaningById[aq.id]);
               const dailyTarget = getAquariumDailyFeedingsCount(aq);
               const completedCount = aqLogs.length;
               const isDone = completedCount >= dailyTarget;
@@ -1168,6 +1319,33 @@ export function DailyTrackingPage() {
                     </p>
                   )}
 
+                  {(cleaningScheduled || cleaningLog) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200 bg-sky-50/70 px-3 py-2 text-xs">
+                      {cleaningLog ? (
+                        <span className="inline-flex items-center gap-1 font-bold text-sky-900">
+                          <Sparkles className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                          ניקוי בוצע ע״י {cleaningLog.user_display_name}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="inline-flex items-center gap-1 font-bold text-amber-900">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+                            ממתין לניקוי
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void handleQuickLogCleaning(aq)}
+                            disabled={isCleaningThis}
+                            className="inline-flex items-center gap-1 rounded-lg bg-sky-600 px-2.5 py-1 text-xs font-extrabold text-white shadow-sm hover:bg-sky-700 disabled:opacity-60"
+                          >
+                            <Sparkles className="h-3 w-3" aria-hidden="true" />
+                            <span>{isCleaningThis ? 'מתעד...' : 'אישור ניקוי'}</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  )}
+
                   {aqIssues.map((issue) => (
                     <div
                       key={issue.id}
@@ -1178,13 +1356,30 @@ export function DailyTrackingPage() {
                           status={issue.status}
                           description={issue.description}
                         />
-                        <button
-                          type="button"
-                          onClick={() => openResolveModal(issue, aq.code_or_name)}
-                          className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-800 ring-1 ring-inset ring-rose-200"
-                        >
-                          עדכון תקלה
-                        </button>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <a
+                            href={buildIssueWhatsAppUrl({
+                              aquariumName: aq.code_or_name,
+                              location: aq.location,
+                              description: issue.description,
+                              reportedByName: issue.reported_by_name,
+                              aquariumUrl: buildAquariumQrUrl(aq.id),
+                            })}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white"
+                          >
+                            <MessageCircle className="h-3 w-3" aria-hidden="true" />
+                            שיתוף ב-WhatsApp
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => openResolveModal(issue, aq.code_or_name)}
+                            className="rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-rose-800 ring-1 ring-inset ring-rose-200"
+                          >
+                            עדכון תקלה
+                          </button>
+                        </div>
                       </div>
                       {issue.photo_data_url && (
                         <button

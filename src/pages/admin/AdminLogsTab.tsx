@@ -6,13 +6,17 @@ import {
   CheckCircle2,
   ClipboardList,
   Edit3,
+  MessageCircle,
   RotateCcw,
   Search,
   Shield,
+  Sparkles,
+  Thermometer,
   Trash2,
   Wrench,
 } from 'lucide-react';
 import {
+  CLEANING_ACTION_TYPE,
   ISSUE_STATUS_LABELS_HE,
   type Aquarium,
   type CareLog,
@@ -24,6 +28,7 @@ import {
 import {
   deleteCareLogByAdmin,
   deleteIssueReportByAdmin,
+  isCleaningCareLog,
   translateFirestoreError,
   updateCareLogByAdmin,
   updateIssueStatus,
@@ -34,6 +39,12 @@ import {
   formatIsraelTime,
 } from '../../utils/israelTime';
 import { extractIsraelDateKey, filterByDateRange } from '../../utils/csvExport';
+import {
+  evaluateTemperatureRange,
+  formatTempRangeLabel,
+} from '../../utils/tempRange';
+import { buildIssueWhatsAppUrl } from '../../utils/whatsappShare';
+import { buildAquariumQrUrl } from './adminTypes';
 import {
   EmptyState,
   IssueStatusBadge,
@@ -211,7 +222,7 @@ export function AdminLogsTab({
   ]);
 
   const availableActionTypes = useMemo(() => {
-    const set = new Set<string>(settings.action_types);
+    const set = new Set<string>([...settings.action_types, CLEANING_ACTION_TYPE]);
     if (editingLog?.action_type) set.add(editingLog.action_type);
     return Array.from(set);
   }, [settings.action_types, editingLog]);
@@ -624,6 +635,28 @@ export function AdminLogsTab({
                                 {issue.status === 'resolved' ? 'עדכון' : 'עדכון / פתרון'}
                               </button>
 
+                              {(issue.status === 'open' ||
+                                issue.status === 'in_progress') && (
+                                <a
+                                  href={buildIssueWhatsAppUrl({
+                                    aquariumName: aq?.code_or_name ?? issue.aquarium_id,
+                                    location: aq?.location,
+                                    description: issue.description,
+                                    reportedByName: issue.reported_by_name,
+                                    aquariumUrl: buildAquariumQrUrl(issue.aquarium_id),
+                                  })}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 text-xs font-bold text-emerald-800 transition hover:bg-emerald-100"
+                                >
+                                  <MessageCircle
+                                    className="h-3.5 w-3.5"
+                                    aria-hidden="true"
+                                  />
+                                  שיתוף ב-WhatsApp
+                                </a>
+                              )}
+
                               <button
                                 type="button"
                                 onClick={() => setConfirmDeleteIssue(issue)}
@@ -774,6 +807,17 @@ export function AdminLogsTab({
                       const editorAdminName = log.updated_by_admin_id
                         ? usersById[log.updated_by_admin_id]?.display_name || 'מנהל מערכת'
                         : null;
+                      const isCleaning = isCleaningCareLog(log);
+                      const hasTemp =
+                        typeof log.temperature_c === 'number' &&
+                        Number.isFinite(log.temperature_c);
+                      const tempStatus = hasTemp
+                        ? evaluateTemperatureRange(log.temperature_c, aq)
+                        : null;
+                      const tempRangeLabel = formatTempRangeLabel(
+                        aq?.temp_min_c,
+                        aq?.temp_max_c
+                      );
 
                       return (
                         <tr key={log.id} className="transition hover:bg-slate-50/80">
@@ -796,9 +840,41 @@ export function AdminLogsTab({
                           </td>
 
                           <td className="px-4 py-3.5 align-top">
-                            <span className="inline-flex items-center rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-800">
-                              {log.action_type}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                                  isCleaning
+                                    ? 'border-cyan-200 bg-cyan-50 text-cyan-900'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                }`}
+                              >
+                                {isCleaning && (
+                                  <Sparkles
+                                    className="h-3 w-3 text-cyan-700"
+                                    aria-hidden="true"
+                                  />
+                                )}
+                                {log.action_type}
+                              </span>
+                              {hasTemp && (
+                                <span
+                                  title={
+                                    tempRangeLabel
+                                      ? `טווח תקין: ${tempRangeLabel}`
+                                      : 'טמפרטורה שנמדדה'
+                                  }
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
+                                    tempStatus?.outOfRange
+                                      ? 'border-rose-300 bg-rose-100 font-extrabold text-rose-900'
+                                      : 'border-teal-200 bg-teal-50 font-bold text-teal-900'
+                                  }`}
+                                >
+                                  <Thermometer className="h-3 w-3" aria-hidden="true" />
+                                  <span dir="ltr">{log.temperature_c}°C</span>
+                                  {tempStatus?.outOfRange && <span>חריגה!</span>}
+                                </span>
+                              )}
+                            </div>
                           </td>
 
                           <td className="px-4 py-3.5 align-top font-semibold text-slate-800">

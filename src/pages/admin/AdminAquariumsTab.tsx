@@ -3,14 +3,19 @@ import { Link, useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Archive,
+  ArrowRightLeft,
   CalendarClock,
   Camera,
   CheckSquare,
+  Copy,
   Edit3,
   Fish,
+  GraduationCap,
   History,
   MapPin,
   Plus,
+  Power,
+  PowerOff,
   Printer,
   QrCode,
   RotateCcw,
@@ -25,6 +30,7 @@ import {
 } from 'lucide-react';
 import {
   DAILY_FEEDINGS_OPTIONS,
+  GRADUATION_YEARS,
   type Aquarium,
   type DayOfWeek,
   type FeedingPlanItem,
@@ -33,6 +39,8 @@ import {
   type User,
 } from '../../types/models';
 import {
+  bulkReassignAquariums,
+  bulkSetAquariumsStatus,
   closeAquarium,
   deleteAquarium,
   getAquariumDailyFeedingsCount,
@@ -50,6 +58,11 @@ import {
   formatWeeklyFrequencyHebrew,
   HEBREW_DAYS,
 } from '../../utils/israelTime';
+import {
+  formatTempRangeLabel,
+  MAX_ALLOWED_TEMP_C,
+  MIN_ALLOWED_TEMP_C,
+} from '../../utils/tempRange';
 import {
   AquariumStatusBadge,
   EmptyState,
@@ -84,6 +97,8 @@ interface EditFormState {
   cleaning_days: DayOfWeek[];
   needs_holiday_care: boolean;
   requires_temp_check: boolean;
+  temp_min_c: string;
+  temp_max_c: string;
   feeding_plan: FeedingPlanItem[];
 }
 
@@ -105,10 +120,19 @@ export function AdminAquariumsTab({
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
   const [leadFilter, setLeadFilter] = useState<string>('all');
+  const [cohortFilter, setCohortFilter] = useState<string>('all');
   const [onlyOpenIssues, setOnlyOpenIssues] = useState(false);
 
-  // Bulk QR selection
+  // Bulk QR & rollover selection
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [bulkStatusConfirm, setBulkStatusConfirm] = useState<'active' | 'closed' | null>(
+    null
+  );
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [reassignModalOpen, setReassignModalOpen] = useState(false);
+  const [reassignLeadId, setReassignLeadId] = useState('');
+  const [reassignMemberIds, setReassignMemberIds] = useState<string[]>([]);
+  const [reassignMemberSearch, setReassignMemberSearch] = useState('');
 
   // Admin Override Edit modal
   const [editingAquarium, setEditingAquarium] = useState<Aquarium | null>(null);
@@ -169,6 +193,14 @@ export function AdminAquariumsTab({
       }
       if (purposeFilter !== 'all' && aq.purpose !== purposeFilter) return false;
       if (leadFilter !== 'all' && aq.lead_student_id !== leadFilter) return false;
+      if (cohortFilter !== 'all') {
+        const leadGradYear = usersById[aq.lead_student_id]?.graduation_year ?? null;
+        if (cohortFilter === '__none__') {
+          if (leadGradYear !== null) return false;
+        } else if (String(leadGradYear ?? '') !== cohortFilter) {
+          return false;
+        }
+      }
       if (onlyOpenIssues && !(openIssuesCountByAquarium[aq.id] > 0)) return false;
 
       if (q) {
@@ -191,10 +223,21 @@ export function AdminAquariumsTab({
     locationFilter,
     purposeFilter,
     leadFilter,
+    cohortFilter,
     onlyOpenIssues,
     openIssuesCountByAquarium,
     usersById,
   ]);
+
+  const cohortAquariumIds = useMemo(() => {
+    if (cohortFilter === 'all' || cohortFilter === '__none__') return [];
+    return aquariums
+      .filter(
+        (aq) =>
+          String(usersById[aq.lead_student_id]?.graduation_year ?? '') === cohortFilter
+      )
+      .map((aq) => aq.id);
+  }, [aquariums, cohortFilter, usersById]);
 
   const selectedAquariums = useMemo(() => {
     const idSet = new Set(selectedIds);
@@ -212,6 +255,116 @@ export function AdminAquariumsTab({
       .filter((aq) => aq.status === 'active')
       .map((aq) => aq.id);
     setSelectedIds(activeIds);
+  };
+
+  const selectAllCohortAquariums = () => {
+    if (cohortAquariumIds.length === 0) {
+      showToast(`לא נמצאו אקווריומים המשויכים למחזור ${cohortFilter}.`, 'info');
+      return;
+    }
+    setSelectedIds(cohortAquariumIds);
+    showToast(
+      `נבחרו ${cohortAquariumIds.length} אקווריומים של מחזור ${cohortFilter}.`,
+      'success'
+    );
+  };
+
+  const handleExecuteBulkStatus = async () => {
+    if (!bulkStatusConfirm || selectedIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const updatedCount = await bulkSetAquariumsStatus(
+        selectedIds,
+        bulkStatusConfirm,
+        currentAdmin
+      );
+      if (updatedCount === 0) {
+        showToast(
+          bulkStatusConfirm === 'closed'
+            ? 'כל האקווריומים שנבחרו כבר נמצאים בסטטוס לא פעיל.'
+            : 'כל האקווריומים שנבחרו כבר נמצאים בסטטוס פעיל.',
+          'info'
+        );
+      } else {
+        showToast(
+          bulkStatusConfirm === 'closed'
+            ? `הועברו ${updatedCount} אקווריומים לסטטוס לא פעיל (ארכיון).`
+            : `הופעלו מחדש ${updatedCount} אקווריומים.`,
+          'success'
+        );
+      }
+      setBulkStatusConfirm(null);
+      setSelectedIds([]);
+    } catch (err) {
+      showToast(
+        translateFirestoreError(err, 'שגיאה בעדכון מרוכז של סטטוס האקווריומים.'),
+        'error'
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const openReassignModal = () => {
+    setReassignLeadId('');
+    setReassignMemberIds([]);
+    setReassignMemberSearch('');
+    setReassignModalOpen(true);
+  };
+
+  const handleReassignLeadChange = (nextLeadId: string) => {
+    setReassignLeadId(nextLeadId);
+    if (nextLeadId) {
+      setReassignMemberIds((prev) => Array.from(new Set([nextLeadId, ...prev])));
+    }
+  };
+
+  const handleToggleReassignMember = (uid: string) => {
+    if (uid === reassignLeadId) return;
+    setReassignMemberIds((prev) =>
+      prev.includes(uid) ? prev.filter((id) => id !== uid) : [...prev, uid]
+    );
+  };
+
+  const handleExecuteBulkReassign = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reassignLeadId) {
+      showToast('יש לבחור תלמיד אחראי חדש להעברת הבעלות.', 'warning');
+      return;
+    }
+    if (selectedIds.length === 0) return;
+
+    setBulkBusy(true);
+    try {
+      const updatedCount = await bulkReassignAquariums(
+        selectedIds,
+        reassignLeadId,
+        reassignMemberIds,
+        currentAdmin
+      );
+      const newLeadName =
+        usersById[reassignLeadId]?.display_name || 'התלמיד שנבחר';
+      if (updatedCount === 0) {
+        showToast(
+          'לא נמצאו אקווריומים פעילים מבין הנבחרים (אקווריומים סגורים נשמרים בארכיון ללא שינוי).',
+          'info'
+        );
+      } else {
+        showToast(
+          `הבעלות על ${updatedCount} אקווריומים פעילים הועברה ל-${newLeadName}.`,
+          'success'
+        );
+      }
+      setReassignModalOpen(false);
+      setSelectedIds([]);
+    } catch (err) {
+      showToast(
+        translateFirestoreError(err, 'שגיאה בהעברת בעלות מרוכזת.'),
+        'error'
+      );
+    } finally {
+      setBulkBusy(false);
+    }
   };
 
   const toggleSelectAllFiltered = () => {
@@ -243,6 +396,14 @@ export function AdminAquariumsTab({
       cleaning_days: [...(aq.cleaning_days ?? [])],
       needs_holiday_care: Boolean(aq.needs_holiday_care),
       requires_temp_check: Boolean(aq.requires_temp_check),
+      temp_min_c:
+        typeof aq.temp_min_c === 'number' && Number.isFinite(aq.temp_min_c)
+          ? String(aq.temp_min_c)
+          : '',
+      temp_max_c:
+        typeof aq.temp_max_c === 'number' && Number.isFinite(aq.temp_max_c)
+          ? String(aq.temp_max_c)
+          : '',
       feeding_plan: (aq.feeding_plan ?? []).map((item) => ({
         food: item.food,
         amount: item.amount,
@@ -383,6 +544,54 @@ export function AdminAquariumsTab({
       return;
     }
 
+    let parsedTempMin: number | null = null;
+    let parsedTempMax: number | null = null;
+    if (editForm.requires_temp_check) {
+      const rawMin = editForm.temp_min_c.trim().replace(',', '.');
+      const rawMax = editForm.temp_max_c.trim().replace(',', '.');
+      if (rawMin !== '') {
+        const num = Number(rawMin);
+        if (
+          !Number.isFinite(num) ||
+          num < MIN_ALLOWED_TEMP_C ||
+          num > MAX_ALLOWED_TEMP_C
+        ) {
+          showToast(
+            `טמפרטורה מינימלית חייבת להיות בין ${MIN_ALLOWED_TEMP_C}°C ל-${MAX_ALLOWED_TEMP_C}°C.`,
+            'warning'
+          );
+          return;
+        }
+        parsedTempMin = Math.round(num * 10) / 10;
+      }
+      if (rawMax !== '') {
+        const num = Number(rawMax);
+        if (
+          !Number.isFinite(num) ||
+          num < MIN_ALLOWED_TEMP_C ||
+          num > MAX_ALLOWED_TEMP_C
+        ) {
+          showToast(
+            `טמפרטורה מקסימלית חייבת להיות בין ${MIN_ALLOWED_TEMP_C}°C ל-${MAX_ALLOWED_TEMP_C}°C.`,
+            'warning'
+          );
+          return;
+        }
+        parsedTempMax = Math.round(num * 10) / 10;
+      }
+      if (
+        parsedTempMin !== null &&
+        parsedTempMax !== null &&
+        parsedTempMin > parsedTempMax
+      ) {
+        showToast(
+          'טמפרטורה מינימלית אינה יכולה להיות גבוהה מהטמפרטורה המקסימלית.',
+          'warning'
+        );
+        return;
+      }
+    }
+
     const targetAquariumId = editingAquarium.id;
     setSavingEdit(true);
     try {
@@ -408,6 +617,8 @@ export function AdminAquariumsTab({
           cleaning_days: editForm.cleaning_days,
           needs_holiday_care: editForm.needs_holiday_care,
           requires_temp_check: editForm.requires_temp_check,
+          temp_min_c: parsedTempMin,
+          temp_max_c: parsedTempMax,
           feeding_plan: normalizedFeedingPlan,
         },
         currentAdmin,
@@ -476,6 +687,27 @@ export function AdminAquariumsTab({
     () => users.filter((u) => u.role === 'student'),
     [users]
   );
+
+  const activeStudentsForReassign = useMemo(
+    () => users.filter((u) => u.role === 'student' && u.is_active),
+    [users]
+  );
+
+  const filteredActiveStudentsForReassign = useMemo(() => {
+    const q = reassignMemberSearch.trim().toLowerCase();
+    if (!q) return activeStudentsForReassign;
+    return activeStudentsForReassign.filter(
+      (u) =>
+        u.display_name.toLowerCase().includes(q) ||
+        u.email.toLowerCase().includes(q)
+    );
+  }, [activeStudentsForReassign, reassignMemberSearch]);
+
+  const selectedActiveCount = useMemo(
+    () => selectedAquariums.filter((aq) => aq.status === 'active').length,
+    [selectedAquariums]
+  );
+  const selectedClosedCount = selectedAquariums.length - selectedActiveCount;
 
   const availableLeadStudentsForEdit = useMemo(() => {
     const legacyLeadIds = new Set(
@@ -557,6 +789,45 @@ export function AdminAquariumsTab({
             אקווריום חדש
           </Link>
         </div>
+
+        {selectedIds.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-xl border border-indigo-200/80 bg-indigo-50/50 p-2.5">
+            <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-indigo-950">
+              <GraduationCap className="h-4 w-4 text-indigo-700" aria-hidden="true" />
+              פעולות מעבר שנה וסיום מחזור ({selectedIds.length} נבחרו):
+            </span>
+
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setBulkStatusConfirm('closed')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-900 shadow-sm transition hover:bg-amber-100 disabled:opacity-50"
+            >
+              <PowerOff className="h-3.5 w-3.5" aria-hidden="true" />
+              הפוך נבחרים ללא פעיל
+            </button>
+
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setBulkStatusConfirm('active')}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-900 shadow-sm transition hover:bg-emerald-100 disabled:opacity-50"
+            >
+              <Power className="h-3.5 w-3.5" aria-hidden="true" />
+              הפוך נבחרים לפעיל
+            </button>
+
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={openReassignModal}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-white px-3 py-1.5 text-xs font-bold text-indigo-900 shadow-sm transition hover:bg-indigo-100 disabled:opacity-50"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              העברת בעלות מרוכזת
+            </button>
+          </div>
+        )}
 
         <p className="text-xs text-slate-500">
           {selectedAquariums.length > 0
@@ -647,16 +918,55 @@ export function AdminAquariumsTab({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs">
-          <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
-            <input
-              type="checkbox"
-              checked={onlyOpenIssues}
-              onChange={(e) => setOnlyOpenIssues(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
-            />
-            <span>הצג רק אקווריומים עם תקלה פתוחה / בטיפול</span>
-          </label>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-2.5 text-xs">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="flex items-center gap-2">
+              <label
+                htmlFor="admin-aq-cohort-filter"
+                className="inline-flex items-center gap-1 font-bold text-slate-700"
+              >
+                <GraduationCap className="h-4 w-4 text-indigo-600" aria-hidden="true" />
+                מחזור סיום:
+              </label>
+              <select
+                id="admin-aq-cohort-filter"
+                aria-label="סינון אקווריומים לפי מחזור סיום"
+                value={cohortFilter}
+                onChange={(e) => setCohortFilter(e.target.value)}
+                className="input-field w-auto py-1.5 text-xs"
+              >
+                <option value="all">כל המחזורים</option>
+                {GRADUATION_YEARS.map((year) => (
+                  <option key={year} value={String(year)}>
+                    מחזור {year}
+                  </option>
+                ))}
+                <option value="__none__">ללא שנת סיום</option>
+              </select>
+            </div>
+
+            {cohortFilter !== 'all' && cohortFilter !== '__none__' && (
+              <button
+                type="button"
+                onClick={selectAllCohortAquariums}
+                disabled={cohortAquariumIds.length === 0}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-900 shadow-sm transition hover:bg-indigo-100 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <CheckSquare className="h-3.5 w-3.5 text-indigo-700" aria-hidden="true" />
+                בחר את כל אקווריומי מחזור {cohortFilter} ({cohortAquariumIds.length})
+              </button>
+            )}
+
+            <label className="inline-flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={onlyOpenIssues}
+                onChange={(e) => setOnlyOpenIssues(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500"
+              />
+              <span>הצג רק אקווריומים עם תקלה פתוחה / בטיפול</span>
+            </label>
+          </div>
           <span className="text-slate-500">
             מציג {filteredAquariums.length} מתוך {aquariums.length} אקווריומים
           </span>
@@ -833,7 +1143,12 @@ export function AdminAquariumsTab({
                           {aq.requires_temp_check && (
                             <span className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-900">
                               <Thermometer className="h-3 w-3 text-rose-600" aria-hidden="true" />
-                              בדיקת טמפ׳
+                              <span>
+                                בדיקת טמפ׳
+                                {formatTempRangeLabel(aq.temp_min_c, aq.temp_max_c)
+                                  ? ` (${formatTempRangeLabel(aq.temp_min_c, aq.temp_max_c)})`
+                                  : ''}
+                              </span>
                             </span>
                           )}
                         </div>
@@ -885,6 +1200,15 @@ export function AdminAquariumsTab({
                           >
                             <QrCode className="h-3.5 w-3.5" aria-hidden="true" />
                             הדפסת QR
+                          </Link>
+
+                          <Link
+                            to={`/aquariums/new?duplicateFrom=${aq.id}`}
+                            aria-label={`שכפול אקווריום ${aq.code_or_name}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-800 transition hover:bg-indigo-100"
+                          >
+                            <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                            שכפול
                           </Link>
 
                           <Link
@@ -1354,26 +1678,86 @@ export function AdminAquariumsTab({
               </div>
             </div>
 
-            {/* Temperature Check Toggle */}
-            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs transition hover:bg-rose-50">
-              <input
-                type="checkbox"
-                checked={editForm.requires_temp_check}
-                onChange={(e) =>
-                  setEditForm({ ...editForm, requires_temp_check: e.target.checked })
-                }
-                className="mt-0.5 h-4 w-4 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
-              />
-              <div>
-                <div className="flex items-center gap-1.5 font-extrabold text-rose-950">
-                  <Thermometer className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                  <span>מיכל שדורש בדיקת טמפרטורה</span>
+            {/* Temperature Check Toggle & Optional Safe Range */}
+            <div className="rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs space-y-3">
+              <label className="flex cursor-pointer items-start gap-2.5">
+                <input
+                  type="checkbox"
+                  checked={editForm.requires_temp_check}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, requires_temp_check: e.target.checked })
+                  }
+                  className="mt-0.5 h-4 w-4 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+                />
+                <div>
+                  <div className="flex items-center gap-1.5 font-extrabold text-rose-950">
+                    <Thermometer className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                    <span>מיכל שדורש בדיקת טמפרטורה</span>
+                  </div>
+                  <p className="mt-0.5 text-rose-900/80">
+                    מחייב הזנת טמפרטורה (°C) בכל תיעוד האכלה ומופיע על תווית ה-QR המודפסת.
+                  </p>
                 </div>
-                <p className="mt-0.5 text-rose-900/80">
-                  מחייב הזנת טמפרטורה (°C) בכל תיעוד האכלה ומופיע על תווית ה-QR המודפסת.
-                </p>
-              </div>
-            </label>
+              </label>
+
+              {editForm.requires_temp_check && (
+                <div className="space-y-2 border-t border-rose-200/80 pt-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <div>
+                      <label
+                        htmlFor="admin-aq-temp-min"
+                        className="mb-1 block text-xs font-bold text-rose-950"
+                      >
+                        טמפרטורה מינימלית (°C)
+                      </label>
+                      <input
+                        id="admin-aq-temp-min"
+                        type="number"
+                        step="0.1"
+                        min={MIN_ALLOWED_TEMP_C}
+                        max={MAX_ALLOWED_TEMP_C}
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={editForm.temp_min_c}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, temp_min_c: e.target.value })
+                        }
+                        placeholder="לדוגמה: 24"
+                        className="input-field bg-white py-2 text-xs text-left"
+                      />
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="admin-aq-temp-max"
+                        className="mb-1 block text-xs font-bold text-rose-950"
+                      >
+                        טמפרטורה מקסימלית (°C)
+                      </label>
+                      <input
+                        id="admin-aq-temp-max"
+                        type="number"
+                        step="0.1"
+                        min={MIN_ALLOWED_TEMP_C}
+                        max={MAX_ALLOWED_TEMP_C}
+                        inputMode="decimal"
+                        dir="ltr"
+                        value={editForm.temp_max_c}
+                        onChange={(e) =>
+                          setEditForm({ ...editForm, temp_max_c: e.target.value })
+                        }
+                        placeholder="לדוגמה: 26"
+                        className="input-field bg-white py-2 text-xs text-left"
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-rose-900/80">
+                    אופציונלי — מדידה החורגת מהטווח תסומן באדום ותשלח התראה מיידית למורים
+                    ולמנהלים.
+                  </p>
+                </div>
+              )}
+            </div>
 
             {/* Supervising Teachers Checklist */}
             <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-2.5">
@@ -1606,6 +1990,213 @@ export function AdminAquariumsTab({
             )}
           </div>
         )}
+      </Modal>
+
+      {/* Bulk Status Rollover Confirmation Modal */}
+      <Modal
+        isOpen={Boolean(bulkStatusConfirm)}
+        onClose={() => {
+          if (!bulkBusy) setBulkStatusConfirm(null);
+        }}
+        title={
+          bulkStatusConfirm === 'closed'
+            ? 'אישור העברה מרוכזת ללא פעיל'
+            : 'אישור הפעלה מרוכזת של אקווריומים'
+        }
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setBulkStatusConfirm(null)}
+              className="btn-secondary py-2"
+            >
+              ביטול
+            </button>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => void handleExecuteBulkStatus()}
+              className={
+                bulkStatusConfirm === 'closed' ? 'btn-danger py-2' : 'btn-primary py-2'
+              }
+            >
+              {bulkBusy
+                ? 'מעדכן...'
+                : bulkStatusConfirm === 'closed'
+                  ? `העברה ללא פעיל (${selectedActiveCount})`
+                  : `הפעלה מחדש (${selectedClosedCount})`}
+            </button>
+          </>
+        }
+      >
+        {bulkStatusConfirm && (
+          <div className="space-y-2 text-sm text-slate-700 leading-relaxed">
+            {bulkStatusConfirm === 'closed' ? (
+              <>
+                <p>
+                  האם להעביר{' '}
+                  <span className="font-bold text-slate-900">
+                    {selectedActiveCount} אקווריומים פעילים
+                  </span>{' '}
+                  (מתוך {selectedIds.length} שנבחרו) לסטטוס{' '}
+                  <span className="font-bold text-amber-900">לא פעיל (ארכיון)</span>?
+                </p>
+                <p className="text-xs text-slate-500">
+                  האקווריומים יוסרו מרשימת הטיפולים היומית ומהתזכורות, וכל היסטוריית
+                  ההאכלות והמדידות שלהם תישמר לקריאה בלבד.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  האם להחזיר{' '}
+                  <span className="font-bold text-slate-900">
+                    {selectedClosedCount} אקווריומים סגורים
+                  </span>{' '}
+                  (מתוך {selectedIds.length} שנבחרו) לסטטוס{' '}
+                  <span className="font-bold text-emerald-800">פעיל</span>?
+                </p>
+                <p className="text-xs text-slate-500">
+                  האקווריומים יחזרו להופיע בלוח הטיפולים היומי בהתאם לימי ההאכלה שלהם.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+      </Modal>
+
+      {/* Bulk Reassign Ownership Modal */}
+      <Modal
+        isOpen={reassignModalOpen}
+        onClose={() => {
+          if (!bulkBusy) setReassignModalOpen(false);
+        }}
+        title="העברת בעלות מרוכזת"
+        subtitle={`עדכון התלמיד האחראי והקבוצה עבור ${selectedActiveCount} אקווריומים פעילים שנבחרו`}
+        maxWidthClass="max-w-xl"
+        footer={
+          <>
+            <button
+              type="button"
+              disabled={bulkBusy}
+              onClick={() => setReassignModalOpen(false)}
+              className="btn-secondary py-2"
+            >
+              ביטול
+            </button>
+            <button
+              type="submit"
+              form="admin-bulk-reassign-form"
+              disabled={bulkBusy || !reassignLeadId || selectedActiveCount === 0}
+              className="btn-primary py-2"
+            >
+              {bulkBusy
+                ? 'מעביר בעלות...'
+                : `העברת בעלות (${selectedActiveCount} פעילים)`}
+            </button>
+          </>
+        }
+      >
+        <form
+          id="admin-bulk-reassign-form"
+          onSubmit={handleExecuteBulkReassign}
+          className="space-y-4"
+        >
+          <div className="rounded-xl border border-indigo-200 bg-indigo-50/70 p-3 text-xs text-indigo-950 leading-relaxed">
+            <p className="font-bold">
+              נבחרו {selectedIds.length} אקווריומים ({selectedActiveCount} פעילים
+              {selectedClosedCount > 0 ? `, ${selectedClosedCount} סגורים` : ''}).
+            </p>
+            <p className="mt-0.5 text-indigo-900/80">
+              העברת הבעלות תחול על האקווריומים הפעילים בלבד כדי לשמור על תיעוד היסטורי
+              מדויק באקווריומים סגורים (ארכיון).
+            </p>
+          </div>
+
+          <div>
+            <label htmlFor="bulk-reassign-lead" className="label-field">
+              תלמיד אחראי חדש (פעיל) *
+            </label>
+            <select
+              id="bulk-reassign-lead"
+              required
+              value={reassignLeadId}
+              onChange={(e) => handleReassignLeadChange(e.target.value)}
+              className="input-field"
+            >
+              <option value="">בחרו תלמיד אחראי חדש...</option>
+              {activeStudentsForReassign.map((u) => (
+                <option key={u.uid} value={u.uid}>
+                  {u.display_name}
+                  {u.graduation_year ? ` (מחזור ${u.graduation_year})` : ''}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800">
+                <Users className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                חברי קבוצה נוספים (אופציונלי — {reassignMemberIds.length} נבחרו)
+              </span>
+            </div>
+            <input
+              type="search"
+              value={reassignMemberSearch}
+              onChange={(e) => setReassignMemberSearch(e.target.value)}
+              placeholder="חיפוש תלמידים פעילים להוספה לקבוצה..."
+              className="input-field py-2 text-xs"
+            />
+            <div className="max-h-44 space-y-1 overflow-y-auto pr-1">
+              {filteredActiveStudentsForReassign.length === 0 ? (
+                <p className="py-3 text-center text-xs text-slate-500">
+                  לא נמצאו תלמידים פעילים התואמים לחיפוש.
+                </p>
+              ) : (
+                filteredActiveStudentsForReassign.map((u) => {
+                  const isLead = u.uid === reassignLeadId;
+                  const isMember = isLead || reassignMemberIds.includes(u.uid);
+                  return (
+                    <label
+                      key={u.uid}
+                      className={`flex cursor-pointer items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+                        isMember
+                          ? 'border-teal-200 bg-white font-semibold text-slate-900'
+                          : 'border-transparent text-slate-600 hover:bg-white/80'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="checkbox"
+                          checked={isMember}
+                          disabled={isLead}
+                          onChange={() => handleToggleReassignMember(u.uid)}
+                          className="h-4 w-4 rounded border-slate-300 text-teal-700 focus:ring-teal-500 disabled:opacity-70"
+                        />
+                        <span>{u.display_name}</span>
+                        {u.graduation_year && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                            מחזור {u.graduation_year}
+                          </span>
+                        )}
+                        {isLead && (
+                          <span className="rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-900">
+                            תלמיד אחראי
+                          </span>
+                        )}
+                      </div>
+                      <span dir="ltr" className="font-mono text-[11px] text-slate-400">
+                        {u.email}
+                      </span>
+                    </label>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        </form>
       </Modal>
     </div>
   );

@@ -142,9 +142,22 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("'feeding_plan'");
     expect(validAqFn).toContain("(!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))");
     expect(aqBlock).toContain(
-      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'requires_temp_check', 'qr_email_sent_at'])"
+      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'requires_temp_check', 'temp_min_c', 'temp_max_c', 'qr_email_sent_at'])"
     );
     expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'feeding_plan'/);
+
+    // Optional target temperature bounds (temp_min_c, temp_max_c in -10..60 °C, min <= max), Teacher/Admin-only
+    expect(validAqFn).toContain("'temp_min_c'");
+    expect(validAqFn).toContain("'temp_max_c'");
+    expect(validAqFn).toContain('data.temp_min_c >= -10');
+    expect(validAqFn).toContain('data.temp_min_c <= 60');
+    expect(validAqFn).toContain('data.temp_max_c >= -10');
+    expect(validAqFn).toContain('data.temp_max_c <= 60');
+    expect(validAqFn).toContain('data.temp_min_c <= data.temp_max_c');
+    expect(aqBlock).toContain("request.resource.data.temp_min_c == null");
+    expect(aqBlock).toContain("request.resource.data.temp_max_c == null");
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'temp_min_c'/);
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'temp_max_c'/);
 
     // Mandatory square photo on create (O(1) prefix slicing via isValidPhotoDataUrl — never RE2 .matches on large base64),
     // Admin-only daily_feedings_count (1..5), and server-only qr_email_sent_at
@@ -233,6 +246,7 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(careBlock).toContain('isValidCareLog(logId, request.resource.data)');
     expect(careBlock).toContain('isValidCareLogId(logId, request.resource.data)');
     expect(idFn).toContain("data.aquarium_id + '__' + data.date_key");
+    expect(idFn).toContain("data.aquarium_id + '__' + data.date_key + '__clean'");
     expect(careBlock).toContain('request.resource.data.user_id == request.auth.uid');
     expect(careBlock).toContain('request.resource.data.performed_at == request.time');
     expect(careBlock).toContain('request.resource.data.updated_by_admin_id == null');

@@ -48,6 +48,7 @@ const ALLOWED_TECH_TOKENS = new Set([
   'https',
   'kpi',
   'ok',
+  'whatsapp',
 ]);
 
 // Common English UI words that must NEVER appear as visible labels/buttons/placeholders/headers
@@ -198,6 +199,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       '/aquariums/:id',
       '/daily',
       '/duty',
+      '/board',
       '/compliance',
       '/admin',
     ];
@@ -565,6 +567,105 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(adminAquariumsSource).toContain('תוויות QR בדף אחד');
     expect(adminAquariumsSource).toContain('הדפסת QR');
     expect(adminAquariumsSource).toContain('שמירה והדפסת QR');
+
+    // 7-Feature Wave Audit:
+    // 1. Temp range config & live out-of-range alerts
+    for (const [label, src] of [
+      ['src/pages/AquariumFormPage.tsx', formSource],
+      ['src/pages/admin/AdminAquariumsTab.tsx', adminAquariumsSource],
+    ] as const) {
+      expect(src, `${label} must include temp_min_c`).toContain('temp_min_c');
+      expect(src, `${label} must include temp_max_c`).toContain('temp_max_c');
+      expect(src, `${label} must include טמפרטורה מינימלית`).toContain('טמפרטורה מינימלית');
+      expect(src, `${label} must include טמפרטורה מקסימלית`).toContain('טמפרטורה מקסימלית');
+    }
+    expect(detailSource).toContain('evaluateTemperatureRange');
+    expect(detailSource).toContain('formatTempRangeLabel');
+    expect(detailSource).toContain('חריגת טמפרטורה');
+    expect(qrSource).toContain('formatTempRangeLabel');
+    expect(bulkQrSource).toContain('formatTempRangeLabel');
+
+    // 2. Interactive 7/30-day SVG TemperatureChart in AquariumHistoryPage
+    const tempChartSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/TemperatureChart.tsx'),
+      'utf8'
+    );
+    expect(tempChartSource).toContain('7 ימים');
+    expect(tempChartSource).toContain('30 ימים');
+    expect(tempChartSource).toContain('מינימום');
+    expect(tempChartSource).toContain('מקסימום');
+    expect(tempChartSource).toContain('ממוצע');
+    expect(tempChartSource).toContain('חריגות');
+    expect(tempChartSource).toContain('<svg');
+    expect(tempChartSource).toContain('<polyline');
+    const historySource = readFileSync(
+      resolve(SRC_DIR, 'pages/AquariumHistoryPage.tsx'),
+      'utf8'
+    );
+    expect(historySource).toContain('TemperatureChart');
+    expect(historySource).toContain('evaluateTemperatureRange');
+
+    // 3. 1-tap cleaning confirmation (אישור ניקוי) & cleaning/feeding separation
+    expect(detailSource).toContain('אישור ניקוי');
+    expect(detailSource).toContain('logCleaningAction');
+    expect(detailSource).toContain('isCleaningCareLog');
+    expect(dailyTrackingSource).toContain('אישור ניקוי');
+    expect(dailyTrackingSource).toContain('ממתין לניקוי');
+    expect(dailyTrackingSource).toContain('ניקוי בוצע');
+    expect(dailyTrackingSource).toContain('isCleaningCareLog');
+    const adminLogsSource = readFileSync(
+      resolve(SRC_DIR, 'pages/admin/AdminLogsTab.tsx'),
+      'utf8'
+    );
+    expect(adminLogsSource).toContain('isCleaningCareLog');
+    expect(adminLogsSource).toContain('evaluateTemperatureRange');
+
+    // 4. Visual Lab / Room Floor Status Board (/board)
+    const labBoardSource = readFileSync(
+      resolve(SRC_DIR, 'pages/LabBoardPage.tsx'),
+      'utf8'
+    );
+    expect(labBoardSource).toContain('לוח חדרים בזמן אמת');
+    expect(labBoardSource).toContain('מסך מלא');
+    expect(labBoardSource).toContain('כל החדרים');
+    expect(labBoardSource).toContain('requestFullscreen');
+    expect(layoutSource).toContain('לוח חדרים');
+
+    // 5. Graduation / End-of-Year Cohort Rollover Helpers
+    expect(adminAquariumsSource).toContain('bulkSetAquariumsStatus');
+    expect(adminAquariumsSource).toContain('bulkReassignAquariums');
+    expect(adminAquariumsSource).toContain('הפוך נבחרים ללא פעיל');
+    expect(adminAquariumsSource).toContain('הפוך נבחרים לפעיל');
+    expect(adminAquariumsSource).toContain('העברת בעלות מרוכזת');
+
+    // 6. Quick Duplicate Tank (?duplicateFrom=)
+    expect(formSource).toContain('duplicateFrom');
+    expect(formSource).toContain('getAquariumById');
+    expect(detailSource).toContain('duplicateFrom');
+    expect(detailSource).toContain('שכפול אקווריום');
+    expect(adminAquariumsSource).toContain('duplicateFrom');
+    expect(adminAquariumsSource).toContain('שכפול');
+
+    // 7. WhatsApp Quick-Share (שיתוף ב-WhatsApp)
+    for (const [label, src] of [
+      ['src/components/common/ReportIssueModal.tsx', reportModalSource],
+      ['src/pages/AquariumDetailPage.tsx', detailSource],
+      ['src/pages/DailyTrackingPage.tsx', dailyTrackingSource],
+      ['src/pages/admin/AdminLogsTab.tsx', adminLogsSource],
+    ] as const) {
+      expect(src, `${label} must wire buildIssueWhatsAppUrl`).toContain(
+        'buildIssueWhatsAppUrl'
+      );
+      expect(src, `${label} must show שיתוף ב-WhatsApp`).toContain('שיתוף ב-WhatsApp');
+    }
+
+    // Apps Script instant mailer supports temp_alert in addition to issue_report
+    const appsScriptSource = readFileSync(
+      resolve(ROOT, 'scripts/google-apps-script-mailer.gs'),
+      'utf8'
+    );
+    expect(appsScriptSource).toContain("body.type === 'temp_alert'");
+    expect(appsScriptSource).toContain('buildTempAlertEmail');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
@@ -574,6 +675,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       resolve(ROOT, 'scripts/daily-reminder.mjs'),
       resolve(ROOT, 'scripts/issue-alerts.mjs'),
       resolve(ROOT, 'scripts/qr-print-emails.mjs'),
+      resolve(ROOT, 'scripts/google-apps-script-mailer.gs'),
       ...walkFiles(SRC_DIR, ['.ts', '.tsx']),
     ];
 

@@ -11,9 +11,11 @@ import {
   QrCode,
   Search,
   Shield,
+  Sparkles,
   Thermometer,
 } from 'lucide-react';
 import {
+  isCleaningCareLog,
   subscribeAquarium,
   subscribeCareLogsForAquarium,
   subscribeIssuesForAquarium,
@@ -26,6 +28,7 @@ import {
   formatIsraelTime,
   toMillis,
 } from '../utils/israelTime';
+import { evaluateTemperatureRange } from '../utils/tempRange';
 import { buildTemperatureLogsCsv, downloadCsv } from '../utils/csvExport';
 import {
   AquariumStatusBadge,
@@ -35,6 +38,7 @@ import {
   LoadingSpinner,
   LocationBadge,
   PhotoLightboxModal,
+  TemperatureChart,
 } from '../components/common';
 
 type HistoryFilter = 'all' | 'care' | 'issues';
@@ -286,6 +290,15 @@ export function AquariumHistoryPage() {
         </div>
       </div>
 
+      {/* Interactive 7/30-Day Temperature Chart */}
+      {(temperatureLogs.length > 0 || aquarium.requires_temp_check) && (
+        <TemperatureChart
+          logs={careLogs}
+          tempMinC={aquarium.temp_min_c}
+          tempMaxC={aquarium.temp_max_c}
+        />
+      )}
+
       {/* Filter & Search Bar */}
       <div className="card p-4 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div
@@ -343,33 +356,70 @@ export function AquariumHistoryPage() {
           {timeline.map((entry) => {
             if (entry.kind === 'care') {
               const { log } = entry;
+              const isCleaning = isCleaningCareLog(log);
               const editorAdmin = log.updated_by_admin_id
                 ? usersById.get(log.updated_by_admin_id)
                 : null;
               const timeStr = formatIsraelTime(log.performed_at);
+              const tempStatus =
+                typeof log.temperature_c === 'number'
+                  ? evaluateTemperatureRange(log.temperature_c, aquarium)
+                  : null;
 
               return (
                 <li
                   key={`care-${log.id}`}
-                  className="card border-r-4 border-r-emerald-500 p-4 sm:p-5"
+                  className={`card border-r-4 p-4 sm:p-5 ${
+                    isCleaning ? 'border-r-sky-500' : 'border-r-emerald-500'
+                  }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-start gap-3">
-                      <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                        <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                      <div
+                        className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                          isCleaning
+                            ? 'bg-sky-50 text-sky-700'
+                            : 'bg-emerald-50 text-emerald-700'
+                        }`}
+                      >
+                        {isCleaning ? (
+                          <Sparkles className="h-5 w-5" aria-hidden="true" />
+                        ) : (
+                          <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+                        )}
                       </div>
                       <div>
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-extrabold text-slate-900">
                             {log.action_type}
                           </span>
-                          <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
+                          <span
+                            className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+                              isCleaning
+                                ? 'bg-sky-50 text-sky-800'
+                                : 'bg-emerald-50 text-emerald-800'
+                            }`}
+                          >
                             בוצע ע״י {log.user_display_name}
                           </span>
                           {typeof log.temperature_c === 'number' && (
-                            <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-extrabold text-orange-900">
-                              <Thermometer className="h-3 w-3 text-orange-600" aria-hidden="true" />
-                              {log.temperature_c}°C
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-extrabold ${
+                                tempStatus?.outOfRange
+                                  ? 'border-rose-300 bg-rose-100 text-rose-900'
+                                  : 'border-orange-200 bg-orange-50 text-orange-900'
+                              }`}
+                            >
+                              <Thermometer
+                                className={`h-3 w-3 ${
+                                  tempStatus?.outOfRange
+                                    ? 'text-rose-600'
+                                    : 'text-orange-600'
+                                }`}
+                                aria-hidden="true"
+                              />
+                              <span dir="ltr">{log.temperature_c}°C</span>
+                              {tempStatus?.outOfRange && <span>(חריגה!)</span>}
                             </span>
                           )}
                           {log.updated_by_admin_id && (

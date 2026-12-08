@@ -1,6 +1,7 @@
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import type { Aquarium, DayOfWeek, FeedingPlanItem, User } from '../types/models';
+import { formatTempRangeLabel, type TempRangeStatus } from '../utils/tempRange';
 import { getSystemSettings } from './settingsService';
 import { getAllUsers } from './usersService';
 
@@ -245,6 +246,69 @@ export async function triggerInstantIssueAlertEmail(
       return true;
     }
     return false;
+  } catch {
+    return false;
+  }
+}
+
+export interface InstantTempAlertEmailParams {
+  aquarium: Aquarium;
+  temperatureC: number;
+  rangeStatus: TempRangeStatus;
+  recordedByName: string;
+  appUrl: string;
+}
+
+/**
+ * Non-blocking instant email alert when a recorded water temperature is out of
+ * the aquarium's configured safe range. Uses the existing `issue_report` webhook
+ * type so already-deployed Google Apps Script URLs deliver it immediately without redeploy.
+ */
+export async function triggerInstantTempAlertEmail(
+  params: InstantTempAlertEmailParams
+): Promise<boolean> {
+  try {
+    const settings = await getSystemSettings();
+    const webhookUrl = (settings.instant_email_webhook_url ?? '').trim();
+    if (!isValidInstantEmailWebhookUrl(webhookUrl)) {
+      return false;
+    }
+
+    const users = await getAllUsers();
+    const recipients = collectRecipients(users, params.aquarium.teacher_ids);
+    if (recipients.length === 0) {
+      return false;
+    }
+
+    const directionLabel =
+      params.rangeStatus.direction === 'low'
+        ? 'נמוכה מהטווח התקין'
+        : params.rangeStatus.direction === 'high'
+          ? 'גבוהה מהטווח התקין'
+          : 'חריגה מהטווח התקין';
+    const rangeLabel = formatTempRangeLabel(
+      params.rangeStatus.min,
+      params.rangeStatus.max
+    );
+    const description = rangeLabel
+      ? `התראת חריגת טמפרטורה! נמדדו ${params.temperatureC}°C (${directionLabel} — טווח תקין: ${rangeLabel}).`
+      : `התראת חריגת טמפרטורה! נמדדו ${params.temperatureC}°C (${directionLabel}).`;
+
+    const result = await postToAppsScript(webhookUrl, {
+      type: 'issue_report',
+      recipients,
+      payload: {
+        issueId: `temp-alert-${params.aquarium.id}-${Date.now()}`,
+        aquariumId: params.aquarium.id,
+        aquariumName: params.aquarium.code_or_name,
+        location: params.aquarium.location?.trim() ?? '',
+        reportedByName: params.recordedByName,
+        description,
+        appUrl: params.appUrl,
+      },
+    });
+
+    return Boolean(result.ok);
   } catch {
     return false;
   }

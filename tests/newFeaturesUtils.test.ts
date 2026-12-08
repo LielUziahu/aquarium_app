@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  CLEANING_ACTION_TYPE,
   DAILY_FEEDINGS_OPTIONS,
   DEFAULT_ACTION_TYPE,
   DEFAULT_AQUARIUM_LOCATIONS,
@@ -18,7 +19,16 @@ import {
   computeScaledDimensions,
   computeSquareCropRect,
 } from '../src/utils/imageCompress';
-import { buildDailyCareLogSlotDocId } from '../src/services/careLogsService';
+import {
+  evaluateTemperatureRange,
+  formatTempRangeLabel,
+} from '../src/utils/tempRange';
+import { buildIssueWhatsAppUrl } from '../src/utils/whatsappShare';
+import {
+  buildDailyCareLogSlotDocId,
+  buildDailyCleaningLogDocId,
+  isCleaningCareLog,
+} from '../src/services/careLogsService';
 import {
   MAX_ISSUE_PHOTO_DATA_URL_LENGTH,
   validateIssuePhotoDataUrl,
@@ -799,5 +809,188 @@ describe('Supervising Teachers (מורים מלווים — normalizeTeacherIds)
 
     const eleven = [...ten, 'tch-11'];
     expect(() => normalizeTeacherIds(eleven)).toThrow(/עד 10 מורים מלווים/);
+  });
+});
+
+describe('Temperature Range Evaluation & Formatting (tempRange.ts)', () => {
+  it('evaluates low, high, exact boundary, single-bound, and missing values accurately', () => {
+    const tank = { temp_min_c: 24, temp_max_c: 26.5 };
+
+    expect(evaluateTemperatureRange(25, tank)).toEqual({
+      outOfRange: false,
+      direction: null,
+      min: 24,
+      max: 26.5,
+    });
+    // Exact boundaries are in-range
+    expect(evaluateTemperatureRange(24, tank).outOfRange).toBe(false);
+    expect(evaluateTemperatureRange(26.5, tank).outOfRange).toBe(false);
+
+    // Out-of-range low & high
+    expect(evaluateTemperatureRange(23.9, tank)).toEqual({
+      outOfRange: true,
+      direction: 'low',
+      min: 24,
+      max: 26.5,
+    });
+    expect(evaluateTemperatureRange(26.6, tank)).toEqual({
+      outOfRange: true,
+      direction: 'high',
+      min: 24,
+      max: 26.5,
+    });
+
+    // Single-sided bounds
+    expect(evaluateTemperatureRange(21.5, { temp_min_c: 22, temp_max_c: null })).toEqual({
+      outOfRange: true,
+      direction: 'low',
+      min: 22,
+      max: null,
+    });
+    expect(evaluateTemperatureRange(29, { temp_min_c: null, temp_max_c: 28 })).toEqual({
+      outOfRange: true,
+      direction: 'high',
+      min: null,
+      max: 28,
+    });
+
+    // Missing measured value or no configured range never falsely alerts
+    expect(evaluateTemperatureRange(null, tank)).toEqual({
+      outOfRange: false,
+      direction: null,
+      min: 24,
+      max: 26.5,
+    });
+    expect(evaluateTemperatureRange(undefined, tank).outOfRange).toBe(false);
+    expect(evaluateTemperatureRange(Number.NaN, tank).outOfRange).toBe(false);
+    expect(evaluateTemperatureRange(35, { temp_min_c: null, temp_max_c: null })).toEqual({
+      outOfRange: false,
+      direction: null,
+      min: null,
+      max: null,
+    });
+  });
+
+  it('formats concise Hebrew temperature range labels for both, min-only, max-only, and empty bounds', () => {
+    expect(formatTempRangeLabel(24, 26)).toBe('24°C–26°C');
+    expect(formatTempRangeLabel(24.5, 26.2)).toBe('24.5°C–26.2°C');
+    expect(formatTempRangeLabel(22, null)).toBe('מינימום 22°C');
+    expect(formatTempRangeLabel(null, 28)).toBe('מקסימום 28°C');
+    expect(formatTempRangeLabel(null, null)).toBe('');
+    expect(formatTempRangeLabel(undefined, undefined)).toBe('');
+  });
+});
+
+describe('WhatsApp Quick-Share Malfunction Link (whatsappShare.ts)', () => {
+  it('builds a valid https://wa.me/?text=... URL with Hebrew urgent malfunction details', () => {
+    const url = buildIssueWhatsAppUrl({
+      aquariumName: 'אקווריום אלמוגים 3',
+      location: 'אולם טרופי',
+      description: 'המשאבה הפסיקה לעבוד',
+      reportedByName: 'דנה כהן',
+      aquariumUrl: 'https://lieluziahu.github.io/aquarium_app/#/aquariums/aq-3',
+    });
+
+    expect(url.startsWith('https://wa.me/?text=')).toBe(true);
+    const decoded = decodeURIComponent(url.slice('https://wa.me/?text='.length));
+    expect(decoded).toContain('המגמה לחקלאות ימית');
+    expect(decoded).toContain('אקווריום: אקווריום אלמוגים 3');
+    expect(decoded).toContain('מיקום: אולם טרופי');
+    expect(decoded).toContain('פירוט התקלה: המשאבה הפסיקה לעבוד');
+    expect(decoded).toContain('דווח ע״י: דנה כהן');
+    expect(decoded).toContain(
+      'קישור לאקווריום: https://lieluziahu.github.io/aquarium_app/#/aquariums/aq-3'
+    );
+
+    // Optional fields omitted cleanly without blank label rows
+    const minimalUrl = buildIssueWhatsAppUrl({
+      aquariumName: 'מיכל 1',
+      description: 'נזילה קלה',
+    });
+    const minimalDecoded = decodeURIComponent(
+      minimalUrl.slice('https://wa.me/?text='.length)
+    );
+    expect(minimalDecoded).toContain('אקווריום: מיכל 1');
+    expect(minimalDecoded).toContain('פירוט התקלה: נזילה קלה');
+    expect(minimalDecoded).not.toContain('מיקום:');
+    expect(minimalDecoded).not.toContain('דווח ע״י:');
+    expect(minimalDecoded).not.toContain('קישור לאקווריום:');
+  });
+});
+
+describe('Daily Cleaning Confirmation Helpers (buildDailyCleaningLogDocId & isCleaningCareLog)', () => {
+  it('generates deterministic __clean doc IDs and separates cleaning logs from feeding logs in compliance reports', () => {
+    expect(CLEANING_ACTION_TYPE).toBe('ניקוי');
+    expect(buildDailyCleaningLogDocId('aq-7', '2026-12-08')).toBe(
+      'aq-7__2026-12-08__clean'
+    );
+
+    expect(
+      isCleaningCareLog({ id: 'aq-7__2026-12-08__clean', action_type: 'ניקוי' })
+    ).toBe(true);
+    expect(
+      isCleaningCareLog({ id: 'aq-7__2026-12-08__clean', action_type: 'האכלה' })
+    ).toBe(true);
+    expect(
+      isCleaningCareLog({ id: 'custom-id', action_type: CLEANING_ACTION_TYPE })
+    ).toBe(true);
+    expect(
+      isCleaningCareLog({ id: 'aq-7__2026-12-08', action_type: 'האכלה' })
+    ).toBe(false);
+    expect(
+      isCleaningCareLog({ id: 'aq-7__2026-12-08__2', action_type: 'האכלה' })
+    ).toBe(false);
+
+    // Compliance report must ignore cleaning logs so cleaning never falsely satisfies daily feeding
+    const stu: User = {
+      uid: 'stu-clean',
+      email: 'stu@test.il',
+      display_name: 'רועי אברהם',
+      role: 'student',
+      is_active: true,
+      created_at: null,
+    };
+    const tank: Aquarium = {
+      id: 'aq-clean-test',
+      code_or_name: 'מיכל ניקוי',
+      description: '',
+      purpose: 'תצוגה',
+      contents: '',
+      lead_student_id: 'stu-clean',
+      member_ids: ['stu-clean'],
+      schedule_days: [2], // Tuesday (2026-12-08)
+      cleaning_days: [2],
+      action_type: 'האכלה',
+      daily_feedings_count: 1,
+      status: 'active',
+      created_at: null,
+      closed_at: null,
+    };
+    const onlyCleaningLogs: CareLog[] = [
+      {
+        id: 'aq-clean-test__2026-12-08__clean',
+        aquarium_id: 'aq-clean-test',
+        user_id: 'stu-clean',
+        user_display_name: 'רועי אברהם',
+        action_type: CLEANING_ACTION_TYPE,
+        date_key: '2026-12-08',
+        performed_at: null,
+        note: null,
+        updated_by_admin_id: null,
+      },
+    ];
+
+    const report = buildComplianceReport({
+      aquariums: [tank],
+      careLogs: onlyCleaningLogs,
+      issues: [],
+      users: [stu],
+      windowDays: 7,
+      endDateKey: '2026-12-08',
+    });
+
+    expect(report.rows[0].scheduledDaysCount).toBe(1);
+    expect(report.rows[0].completedDaysCount).toBe(0);
+    expect(report.rows[0].missedDaysCount).toBe(1);
   });
 });

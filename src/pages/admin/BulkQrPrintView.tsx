@@ -2,6 +2,7 @@ import { ArrowRight, Printer, QrCode } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import type { Aquarium, User } from '../../types/models';
 import { formatScheduleDaysHebrew } from '../../utils/israelTime';
+import { formatTempRangeLabel } from '../../utils/tempRange';
 import logoWhite from '../../assets/logo_white.jpg';
 import { buildAquariumQrUrl } from './adminTypes';
 
@@ -115,6 +116,10 @@ export function BulkQrPrintView({
               aq.cleaning_days && aq.cleaning_days.length > 0
                 ? formatScheduleDaysHebrew(aq.cleaning_days, true)
                 : '';
+            const tempRangeLabel = formatTempRangeLabel(
+              aq.temp_min_c,
+              aq.temp_max_c
+            );
 
             return (
               <article
@@ -162,6 +167,7 @@ export function BulkQrPrintView({
                         {aq.requires_temp_check && (
                           <p className="line-clamp-1 font-extrabold text-rose-900">
                             מיכל שדורש בדיקת טמפרטורה
+                            {tempRangeLabel ? ` (${tempRangeLabel})` : ''}
                           </p>
                         )}
                       </div>

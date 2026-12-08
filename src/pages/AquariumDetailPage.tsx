@@ -8,14 +8,17 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Copy,
   Edit3,
   Fish,
   History,
   Lock,
   MapPin,
+  MessageCircle,
   Plus,
   QrCode,
   RotateCcw,
+  Sparkles,
   Sun,
   Thermometer,
   Trash2,
@@ -35,7 +38,10 @@ import {
   canReportIssue,
   closeAquarium,
   getAquariumDailyFeedingsCount,
+  isAquariumLead,
+  isCleaningCareLog,
   logCareAction,
+  logCleaningAction,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
   reopenAquarium,
@@ -65,8 +71,14 @@ import {
   isScheduledForDate,
 } from '../utils/israelTime';
 import {
+  evaluateTemperatureRange,
+  formatTempRangeLabel,
+} from '../utils/tempRange';
+import { buildIssueWhatsAppUrl } from '../utils/whatsappShare';
+import {
   AquariumStatusBadge,
   AquariumThumbnail,
+  buildAquariumQrUrl,
   CareStatusBadge,
   ErrorAlert,
   HolidayBadge,
@@ -98,6 +110,11 @@ export function AquariumDetailPage() {
   const [loggingCare, setLoggingCare] = useState(false);
   const [careError, setCareError] = useState<string | null>(null);
   const [extraLogModalOpen, setExtraLogModalOpen] = useState(false);
+
+  // Separate daily cleaning confirmation state
+  const [cleaningNote, setCleaningNote] = useState('');
+  const [loggingCleaning, setLoggingCleaning] = useState(false);
+  const [cleaningError, setCleaningError] = useState<string | null>(null);
 
   // Independent malfunction report modal state
   const [reportModalOpen, setReportModalOpen] = useState(false);
@@ -211,16 +228,56 @@ export function AquariumDetailPage() {
     [aquarium, todayKey]
   );
 
+  const cleaningScheduledToday = useMemo(
+    () =>
+      aquarium
+        ? isScheduledForDate(aquarium.cleaning_days ?? [], todayKey)
+        : false,
+    [aquarium, todayKey]
+  );
+
   const dailyTarget = useMemo(
     () => (aquarium ? getAquariumDailyFeedingsCount(aquarium) : 1),
     [aquarium]
   );
 
-  const completedTodayCount = todayLogs.length;
-  const latestTodayLog = todayLogs[0] ?? null;
+  const todayFeedingLogs = useMemo(
+    () => todayLogs.filter((log) => !isCleaningCareLog(log)),
+    [todayLogs]
+  );
+
+  const todayCleaningLog = useMemo(
+    () => todayLogs.find((log) => isCleaningCareLog(log)) ?? null,
+    [todayLogs]
+  );
+
+  const completedTodayCount = todayFeedingLogs.length;
+  const latestTodayLog = todayFeedingLogs[0] ?? null;
   const allDoneToday = completedTodayCount >= dailyTarget;
   const partiallyDoneToday =
     completedTodayCount > 0 && completedTodayCount < dailyTarget;
+
+  const tempRangeLabel = useMemo(
+    () =>
+      aquarium
+        ? formatTempRangeLabel(aquarium.temp_min_c, aquarium.temp_max_c)
+        : '',
+    [aquarium]
+  );
+
+  const liveTempStatus = useMemo(() => {
+    if (!aquarium?.requires_temp_check) return null;
+    const trimmed = temperatureInput.trim().replace(',', '.');
+    if (!trimmed) return null;
+    const num = Number(trimmed);
+    if (!Number.isFinite(num)) return null;
+    return evaluateTemperatureRange(num, aquarium);
+  }, [aquarium, temperatureInput]);
+
+  const userCanDuplicate = useMemo(() => {
+    if (!aquarium || !userProfile) return false;
+    return isTeacherOrAdmin || isAquariumLead(aquarium, userProfile.uid);
+  }, [aquarium, userProfile, isTeacherOrAdmin]);
 
   const userCanLog = useMemo(
     () => (aquarium ? canLogCare(userProfile, aquarium) : false),
@@ -357,10 +414,21 @@ export function AquariumDetailPage() {
           setTemperatureInput('');
           setExtraLogModalOpen(false);
           const nextDone = result.completedCountToday ?? completedTodayCount + 1;
+          const savedTempStatus =
+            parsedTemp !== null
+              ? evaluateTemperatureRange(parsedTemp, aquarium)
+              : null;
           if (result.queuedOffline) {
             showToast(
               'אין קליטה — תיעוד הפעולה נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
               'warning'
+            );
+          } else if (savedTempStatus?.outOfRange) {
+            showToast(
+              `אזהרה: חריגת טמפרטורה (${parsedTemp}°C${
+                tempRangeLabel ? ` • טווח תקין: ${tempRangeLabel}` : ''
+              })! נשלחה התראה מיידית למורים ולמנהלים.`,
+              'error'
             );
           } else if (dailyTarget > 1) {
             showToast(
@@ -397,9 +465,51 @@ export function AquariumDetailPage() {
       todayKey,
       dailyTarget,
       completedTodayCount,
+      tempRangeLabel,
       showToast,
     ]
   );
+
+  const handleConfirmCleaning = useCallback(async () => {
+    if (!aquarium || !userProfile || loggingCleaning) return;
+    setCleaningError(null);
+    setLoggingCleaning(true);
+    try {
+      const result = await logCleaningAction(
+        aquarium,
+        userProfile,
+        cleaningNote.trim() || null,
+        todayKey
+      );
+      if (result.alreadyLoggedToday) {
+        const existingTime = formatIsraelTime(result.log.performed_at);
+        showToast(
+          `ניקוי כבר בוצע היום ע״י ${result.log.user_display_name}${
+            existingTime ? ` בשעה ${existingTime}` : ''
+          }`,
+          'warning'
+        );
+      } else {
+        setCleaningNote('');
+        if (result.queuedOffline) {
+          showToast(
+            'אין קליטה — תיעוד הניקוי נשמר במכשיר ויסתנכרן אוטומטית עם חזרת החיבור',
+            'warning'
+          );
+        } else {
+          showToast('ניקוי האקווריום תועד בהצלחה!', 'success');
+        }
+      }
+    } catch (err) {
+      setCleaningError(
+        err instanceof Error
+          ? err.message
+          : 'שגיאה בשמירת תיעוד הניקוי. נסו שוב.'
+      );
+    } finally {
+      setLoggingCleaning(false);
+    }
+  }, [aquarium, userProfile, loggingCleaning, cleaningNote, todayKey, showToast]);
 
   const handleCloseAquarium = async () => {
     if (!aquarium || !userProfile || closingAquarium) return;
@@ -544,6 +654,15 @@ export function AquariumDetailPage() {
             >
               <Edit3 className="h-4 w-4" aria-hidden="true" />
               עריכה
+            </Link>
+          )}
+          {userCanDuplicate && (
+            <Link
+              to={`/aquariums/new?duplicateFrom=${aquarium.id}`}
+              className="btn-secondary px-3 py-2 text-xs"
+            >
+              <Copy className="h-4 w-4" aria-hidden="true" />
+              שכפול אקווריום
             </Link>
           )}
         </div>
@@ -751,6 +870,13 @@ export function AquariumDetailPage() {
               <History className="h-4 w-4" aria-hidden="true" />
               צפייה בהיסטוריית טיפולים (קריאה בלבד)
             </Link>
+            <Link
+              to={`/aquariums/new?duplicateFrom=${aquarium.id}`}
+              className="btn-secondary py-3 px-5"
+            >
+              <Copy className="h-4 w-4" aria-hidden="true" />
+              שכפול אקווריום
+            </Link>
             <Link to="/aquariums/new" className="btn-secondary py-3 px-5">
               <Plus className="h-4 w-4" aria-hidden="true" />
               יצירת אקווריום חדש
@@ -775,11 +901,11 @@ export function AquariumDetailPage() {
                     נותרו עוד {dailyTarget - completedTodayCount}
                   </h2>
                   <ul className="space-y-1 text-xs text-cyan-900">
-                    {todayLogs.map((log, idx) => {
+                    {todayFeedingLogs.map((log, idx) => {
                       const t = formatIsraelTime(log.performed_at);
                       return (
                         <li key={log.id}>
-                          • האכלה {todayLogs.length - idx}: ע״י{' '}
+                          • האכלה {todayFeedingLogs.length - idx}: ע״י{' '}
                           <span className="font-bold">{log.user_display_name}</span>
                           {t ? ` בשעה ${t}` : ''}
                           {typeof log.temperature_c === 'number'
@@ -819,12 +945,32 @@ export function AquariumDetailPage() {
                     סטטוס הטיפול משותף לכל חברי הקבוצה והמורים — אין צורך לבצע{' '}
                     {aquarium.action_type} נוספת היום כדי למנוע האכלת יתר או טיפול כפול.
                   </p>
-                  {typeof latestTodayLog.temperature_c === 'number' && (
-                    <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 py-1 text-xs font-extrabold text-rose-800">
-                      <Thermometer className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
-                      <span>טמפרטורה שנמדדה: {latestTodayLog.temperature_c}°C</span>
-                    </p>
-                  )}
+                  {typeof latestTodayLog.temperature_c === 'number' && (() => {
+                    const latestTempStatus = evaluateTemperatureRange(
+                      latestTodayLog.temperature_c,
+                      aquarium
+                    );
+                    return (
+                      <p
+                        className={`mt-1 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-extrabold ${
+                          latestTempStatus.outOfRange
+                            ? 'border-rose-400 bg-rose-600 text-white'
+                            : 'border-rose-200 bg-white text-rose-800'
+                        }`}
+                      >
+                        <Thermometer
+                          className={`h-3.5 w-3.5 ${
+                            latestTempStatus.outOfRange ? 'text-white' : 'text-rose-600'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <span>
+                          טמפרטורה שנמדדה: {latestTodayLog.temperature_c}°C
+                          {latestTempStatus.outOfRange ? ' (חריגה!)' : ''}
+                        </span>
+                      </p>
+                    );
+                  })()}
                   {latestTodayLog.note && (
                     <p className="mt-2 rounded-xl bg-white/75 px-3 py-2 text-xs font-medium text-amber-950">
                       <span className="font-bold">הערה שצורפה: </span>
@@ -944,15 +1090,28 @@ export function AquariumDetailPage() {
               {!allDoneToday ? (
                 <div className="space-y-3.5">
                   {aquarium.requires_temp_check && (
-                    <div className="rounded-2xl border-2 border-rose-200 bg-rose-50/60 p-4 space-y-2">
-                      <label
-                        htmlFor="care-temperature"
-                        className="flex items-center gap-1.5 text-sm font-extrabold text-rose-950"
-                      >
-                        <Thermometer className="h-4 w-4 text-rose-600" aria-hidden="true" />
-                        <span>נא למלא את הטמפרטורה במיכל</span>
-                        <span className="text-rose-600">*</span>
-                      </label>
+                    <div
+                      className={`rounded-2xl border-2 p-4 space-y-2 transition ${
+                        liveTempStatus?.outOfRange
+                          ? 'border-rose-500 bg-rose-100/80 ring-2 ring-rose-300'
+                          : 'border-rose-200 bg-rose-50/60'
+                      }`}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label
+                          htmlFor="care-temperature"
+                          className="flex items-center gap-1.5 text-sm font-extrabold text-rose-950"
+                        >
+                          <Thermometer className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                          <span>נא למלא את הטמפרטורה במיכל</span>
+                          <span className="text-rose-600">*</span>
+                        </label>
+                        {tempRangeLabel && (
+                          <span className="inline-flex items-center rounded-full border border-emerald-200 bg-white px-2.5 py-0.5 text-xs font-bold text-emerald-800">
+                            טווח תקין: {tempRangeLabel}
+                          </span>
+                        )}
+                      </div>
                       <div className="relative">
                         <input
                           id="care-temperature"
@@ -970,12 +1129,34 @@ export function AquariumDetailPage() {
                           placeholder="לדוגמה: 24.5"
                           disabled={loggingCare}
                           dir="ltr"
-                          className="input-field pl-12 text-left font-bold text-base"
+                          className={`input-field pl-12 text-left font-bold text-base ${
+                            liveTempStatus?.outOfRange
+                              ? 'border-rose-500 bg-white text-rose-900 focus:border-rose-600 focus:ring-rose-500/30'
+                              : ''
+                          }`}
                         />
                         <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-extrabold text-rose-700">
                           °C
                         </span>
                       </div>
+                      {liveTempStatus?.outOfRange && (
+                        <div
+                          role="alert"
+                          className="flex items-start gap-2 rounded-xl bg-rose-600 px-3 py-2 text-xs font-extrabold text-white shadow-sm"
+                        >
+                          <AlertTriangle
+                            className="mt-0.5 h-4 w-4 shrink-0"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            חריגת טמפרטורה! (
+                            {liveTempStatus.direction === 'low'
+                              ? 'נמוכה מהטווח התקין'
+                              : 'גבוהה מהטווח התקין'}
+                            ) תישלח התראה מיידית למורים ולמנהלים
+                          </span>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -1054,6 +1235,101 @@ export function AquariumDetailPage() {
             </section>
           )}
 
+          {/* SEPARATE 1-TAP CLEANING CONFIRMATION CARD */}
+          {userCanLog && (aquarium.cleaning_days?.length ?? 0) > 0 && (
+            <section className="card border-sky-200 bg-sky-50/30 p-5 sm:p-6 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-100 text-sky-700">
+                    <Sparkles className="h-5 w-5" aria-hidden="true" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">
+                      ניקוי האקווריום
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      ימי ניקוי: {formatScheduleDaysHebrew(aquarium.cleaning_days ?? [], true)}
+                    </p>
+                  </div>
+                </div>
+                {todayCleaningLog ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-extrabold text-emerald-800">
+                    <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                    ניקוי בוצע היום
+                  </span>
+                ) : cleaningScheduledToday ? (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-sky-100 px-3 py-1 text-xs font-extrabold text-sky-900">
+                    מתוכנן ניקוי להיום
+                  </span>
+                ) : (
+                  <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+                    לא מתוכנן להיום
+                  </span>
+                )}
+              </div>
+
+              {cleaningError && (
+                <ErrorAlert
+                  title="לא ניתן היה לשמור את תיעוד הניקוי"
+                  message={cleaningError}
+                  onRetry={() => void handleConfirmCleaning()}
+                  retryLabel="נסה שוב"
+                />
+              )}
+
+              {todayCleaningLog ? (
+                <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3.5 text-sm text-emerald-950">
+                  <CheckCircle2
+                    className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
+                    aria-hidden="true"
+                  />
+                  <div className="space-y-0.5">
+                    <p className="font-extrabold">
+                      ניקוי בוצע היום ע״י {todayCleaningLog.user_display_name}
+                      {formatIsraelTime(todayCleaningLog.performed_at)
+                        ? ` בשעה ${formatIsraelTime(todayCleaningLog.performed_at)}`
+                        : ''}
+                    </p>
+                    {todayCleaningLog.note && (
+                      <p className="text-xs text-emerald-900">
+                        <span className="font-bold">הערה: </span>
+                        {todayCleaningLog.note}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor="cleaning-note" className="label-field text-xs">
+                      הערת ניקוי (אופציונלי)
+                    </label>
+                    <input
+                      id="cleaning-note"
+                      type="text"
+                      value={cleaningNote}
+                      onChange={(e) => setCleaningNote(e.target.value)}
+                      placeholder="לדוגמה: שאיבת רפש, החלפת 20% מים, ניקוי פילטר..."
+                      disabled={loggingCleaning}
+                      className="input-field bg-white"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirmCleaning()}
+                    disabled={loggingCleaning}
+                    className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-2xl bg-sky-600 px-5 py-3 text-base font-extrabold text-white shadow-sm transition hover:bg-sky-700 focus:outline-none focus:ring-4 focus:ring-sky-500/30 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
+                  >
+                    <Sparkles className="h-5 w-5" aria-hidden="true" />
+                    <span>
+                      {loggingCleaning ? 'שומר תיעוד ניקוי...' : 'אישור ניקוי'}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </section>
+          )}
+
           {/* ACTIVE MALFUNCTIONS SECTION */}
           {activeIssues.length > 0 && (
             <section className="card border-rose-200 bg-rose-50/40 p-5 sm:p-6 space-y-3">
@@ -1123,16 +1399,33 @@ export function AquariumDetailPage() {
                       )}
                     </div>
 
-                    {userCanManageIssues && (
-                      <button
-                        type="button"
-                        onClick={() => openIssueResolutionModal(issue)}
-                        className="btn-secondary shrink-0 py-2 text-xs"
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <a
+                        href={buildIssueWhatsAppUrl({
+                          aquariumName: aquarium.code_or_name,
+                          location: aquarium.location,
+                          description: issue.description,
+                          reportedByName: issue.reported_by_name,
+                          aquariumUrl: buildAquariumQrUrl(aquarium.id),
+                        })}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-emerald-700"
                       >
-                        <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-                        עדכון / סגירת תקלה
-                      </button>
-                    )}
+                        <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                        שיתוף ב-WhatsApp
+                      </a>
+                      {userCanManageIssues && (
+                        <button
+                          type="button"
+                          onClick={() => openIssueResolutionModal(issue)}
+                          className="btn-secondary py-2 text-xs"
+                        >
+                          <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                          עדכון / סגירת תקלה
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>

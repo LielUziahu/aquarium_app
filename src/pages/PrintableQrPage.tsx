@@ -13,6 +13,7 @@ import logoWhite from '../assets/logo_white.jpg';
 import { subscribeAquarium, subscribeUsers } from '../services';
 import type { Aquarium, User } from '../types/models';
 import { formatScheduleDaysHebrew } from '../utils/israelTime';
+import { formatTempRangeLabel } from '../utils/tempRange';
 import {
   buildAquariumQrUrl,
   ErrorAlert,
@@ -125,6 +126,14 @@ export function PrintableQrPage() {
     }
     return formatScheduleDaysHebrew(aquarium.cleaning_days, true);
   }, [aquarium]);
+
+  const tempRangeLabel = useMemo(
+    () =>
+      aquarium
+        ? formatTempRangeLabel(aquarium.temp_min_c, aquarium.temp_max_c)
+        : '',
+    [aquarium]
+  );
 
   const handlePrint = () => {
     window.print();
@@ -282,6 +291,7 @@ export function PrintableQrPage() {
                   {aquarium.requires_temp_check && (
                     <p className="line-clamp-1 font-extrabold text-rose-900">
                       מיכל שדורש בדיקת טמפרטורה
+                      {tempRangeLabel ? ` (${tempRangeLabel})` : ''}
                     </p>
                   )}
                 </div>

@@ -5,6 +5,7 @@ import {
   ClipboardCheck,
   Download,
   Fish,
+  LayoutGrid,
   LogOut,
   Menu,
   Pencil,
@@ -177,6 +178,13 @@ export function AppLayout({ children }: AppLayoutProps) {
       to: '/duty',
       label: 'תורנות סופ״ש וחגים',
       icon: Sun,
+      visible: canAccessDuty,
+      end: false,
+    },
+    {
+      to: '/board',
+      label: 'לוח חדרים',
+      icon: LayoutGrid,
       visible: canAccessDuty,
       end: false,
     },
@@ -473,6 +481,20 @@ export function AppLayout({ children }: AppLayoutProps) {
             >
               <Sun className="h-5 w-5" aria-hidden="true" />
               <span>תורנות</span>
+            </NavLink>
+          )}
+
+          {isDuty && (
+            <NavLink
+              to="/board"
+              className={({ isActive }) =>
+                `flex flex-col items-center gap-1 rounded-xl px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                  isActive ? 'text-teal-700' : 'text-slate-500'
+                }`
+              }
+            >
+              <LayoutGrid className="h-5 w-5" aria-hidden="true" />
+              <span>לוח חדרים</span>
             </NavLink>
           )}
 

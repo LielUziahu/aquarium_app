@@ -17,6 +17,7 @@ import {
   canQuickLogCareWithoutQr,
   canReportIssue,
   getAquariumDailyFeedingsCount,
+  isCleaningCareLog,
   isWeekendOrHolidayAquarium,
   logCareAction,
   subscribeAllAquariums,
@@ -169,6 +170,7 @@ export function DutyTrackingPage() {
   const logsByAquarium = useMemo(() => {
     const map = new Map<string, CareLog[]>();
     for (const log of todayLogs) {
+      if (isCleaningCareLog(log)) continue;
       const list = map.get(log.aquarium_id) ?? [];
       list.push(log);
       map.set(log.aquarium_id, list);
