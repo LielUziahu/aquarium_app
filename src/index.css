@@ -68,29 +68,29 @@
   padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
 }
 
-/* Exact 8cm × 6cm landscape printable QR label with dashed scissors crop border & A4 landscape 3×3 bulk grid (9 per sheet) */
-.qr-label-8x6 {
+/* Exact 8cm × 5cm landscape printable QR label with dashed scissors crop border & A4 portrait 2×5 bulk grid (10 per sheet) */
+.qr-label-8x5 {
   position: relative;
   width: 8cm;
-  height: 6cm;
+  height: 5cm;
   box-sizing: border-box;
   direction: rtl;
   text-align: right;
   background-color: #ffffff;
   color: #0f172a;
   border: 1.25px dashed #475569;
-  padding: 2.5mm 3mm;
+  padding: 2mm 2.5mm;
   display: flex;
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  gap: 2.5mm;
+  gap: 2mm;
   overflow: visible;
   break-inside: avoid;
   page-break-inside: avoid;
 }
 
-.qr-label-8x6::after {
+.qr-label-8x5::after {
   content: '✂';
   position: absolute;
   top: -8px;
@@ -111,10 +111,10 @@
   padding-top: 3mm;
 }
 
-/* Print optimization for single & bulk 8cm × 6cm A4 landscape QR labels (3×3 = 9 per sheet with cutting margins) */
+/* Print optimization for single & bulk 8cm × 5cm A4 portrait QR labels (2×5 = 10 per sheet with cutting margins) */
 @media print {
   @page {
-    size: A4 landscape;
+    size: A4 portrait;
     margin: 5mm;
   }
 
@@ -144,10 +144,10 @@
     max-width: none !important;
   }
 
-  .qr-label-8x6 {
+  .qr-label-8x5 {
     position: relative !important;
     width: 8cm !important;
-    height: 6cm !important;
+    height: 5cm !important;
     box-sizing: border-box !important;
     box-shadow: none !important;
     border: 1.25px dashed #475569 !important;
@@ -159,7 +159,7 @@
 
   .qr-bulk-grid-a4 {
     display: grid !important;
-    grid-template-columns: repeat(3, 8cm) !important;
+    grid-template-columns: repeat(2, 8cm) !important;
     row-gap: 4mm !important;
     column-gap: 4mm !important;
     justify-content: center !important;

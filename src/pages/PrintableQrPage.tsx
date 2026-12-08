@@ -233,24 +233,24 @@ export function PrintableQrPage() {
 
       {/* Screen-only size guide */}
       <p className="no-print text-center text-xs font-medium text-slate-500">
-        גודל תווית להדפסה: 8×6 ס״מ עם קווי גזירה מקווקווים • עד 9 תוויות בדף A4 לרוחב בהדפסה מרוכזת
+        גודל תווית להדפסה: 8×5 ס״מ עם קווי גזירה מקווקווים • עד 10 תוויות בדף A4 בהדפסה מרוכזת
       </p>
 
-      {/* Print-Ready Exact 8cm × 6cm Landscape RTL Label with Dashed Scissors Crop Border */}
+      {/* Print-Ready Exact 8cm × 5cm Landscape RTL Label with Dashed Scissors Crop Border */}
       <div className="flex justify-center overflow-x-auto py-3 print:block print:overflow-visible print:py-0">
         <article
           dir="rtl"
-          className="qr-label-8x6 shrink-0 shadow-md print:shadow-none"
+          className="qr-label-8x5 shrink-0 shadow-md print:shadow-none"
         >
-          <div className="flex h-full w-full flex-row items-center justify-between gap-[2.5mm] overflow-hidden">
+          <div className="flex h-full w-full flex-row items-center justify-between gap-[2mm] overflow-hidden">
             {/* Right column (RTL): Aquarium Name, Students, Teachers, Feeding Days, Cleaning Days, Scan Instruction */}
             <div className="flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden text-right">
-              <div className="min-h-0 space-y-1 overflow-hidden">
-                <h1 className="truncate text-[13px] font-extrabold leading-tight text-slate-950">
+              <div className="min-h-0 space-y-0.5 overflow-hidden">
+                <h1 className="truncate text-[12px] font-extrabold leading-tight text-slate-950">
                   {aquarium.code_or_name}
                 </h1>
 
-                <div className="space-y-0.5 border-t border-slate-300 pt-1 text-[9px] leading-[1.2] text-slate-900">
+                <div className="space-y-0.5 border-t border-slate-300 pt-0.5 text-[8.5px] leading-[1.18] text-slate-900">
                   <p className="line-clamp-2">
                     <span className="font-bold">תלמידים: </span>
                     <span>
@@ -281,7 +281,7 @@ export function PrintableQrPage() {
                 </div>
               </div>
 
-              <p className="shrink-0 pt-1 text-[8.5px] font-bold leading-[1.15] text-slate-800">
+              <p className="shrink-0 pt-0.5 text-[8px] font-bold leading-[1.12] text-slate-800">
                 {QR_LABEL_INSTRUCTION_HE}
               </p>
             </div>
@@ -290,15 +290,15 @@ export function PrintableQrPage() {
             <div className="flex shrink-0 items-center justify-center bg-white">
               <QRCodeSVG
                 value={qrUrl}
-                size={136}
+                size={120}
                 level="H"
                 includeMargin={false}
                 bgColor="#ffffff"
                 fgColor="#0f172a"
                 imageSettings={{
                   src: logoWhite,
-                  height: 40,
-                  width: 40,
+                  height: 36,
+                  width: 36,
                   excavate: true,
                 }}
               />

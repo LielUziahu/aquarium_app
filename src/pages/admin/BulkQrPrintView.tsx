@@ -54,7 +54,7 @@ export function BulkQrPrintView({
   usersById,
   onClose,
 }: BulkQrPrintViewProps) {
-  const pageCount = Math.max(1, Math.ceil(aquariums.length / 9));
+  const pageCount = Math.max(1, Math.ceil(aquariums.length / 10));
 
   const handlePrint = () => {
     window.print();
@@ -83,7 +83,7 @@ export function BulkQrPrintView({
                 הדפסת תוויות QR מרוכזת ({aquariums.length})
               </h1>
               <p className="text-xs text-slate-500">
-                גודל כל תווית: 8×6 ס״מ • עד 9 תוויות בדף A4 לרוחב עם מרווח וקווי גזירה מקווקווים (
+                גודל כל תווית: 8×5 ס״מ • עד 10 תוויות בדף A4 עם מרווח וקווי גזירה מקווקווים (
                 {pageCount === 1 ? 'דף A4 אחד' : `${pageCount} דפי A4`})
               </p>
             </div>
@@ -100,7 +100,7 @@ export function BulkQrPrintView({
         </div>
       </div>
 
-      {/* Exact 3×3 A4 Landscape Printable Grid of 8cm × 6cm Landscape RTL Labels with Slim Cutting Margins */}
+      {/* Exact 2×5 A4 Portrait Printable Grid of 8cm × 5cm Landscape RTL Labels with Slim Cutting Margins */}
       <div className="mx-auto overflow-x-auto px-4 py-6 print:overflow-visible print:p-0">
         <div className="qr-bulk-grid-a4">
           {aquariums.map((aq) => {
@@ -120,17 +120,17 @@ export function BulkQrPrintView({
               <article
                 key={aq.id}
                 dir="rtl"
-                className="qr-label-8x6 shadow-sm print:shadow-none"
+                className="qr-label-8x5 shadow-sm print:shadow-none"
               >
-                <div className="flex h-full min-h-0 w-full flex-row items-center justify-between gap-[2.5mm] overflow-hidden">
+                <div className="flex h-full min-h-0 w-full flex-row items-center justify-between gap-[2mm] overflow-hidden">
                   {/* Right column (RTL): Aquarium Name, Students, Teachers, Feeding Days, Cleaning Days, Scan Instruction */}
                   <div className="flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden text-right">
-                    <div className="min-h-0 space-y-1 overflow-hidden">
-                      <h2 className="shrink-0 truncate text-[13px] font-extrabold leading-tight text-slate-950">
+                    <div className="min-h-0 space-y-0.5 overflow-hidden">
+                      <h2 className="shrink-0 truncate text-[12px] font-extrabold leading-tight text-slate-950">
                         {aq.code_or_name}
                       </h2>
 
-                      <div className="space-y-0.5 border-t border-slate-300 pt-1 text-[9px] leading-[1.2] text-slate-900">
+                      <div className="space-y-0.5 border-t border-slate-300 pt-0.5 text-[8.5px] leading-[1.18] text-slate-900">
                         <p className="line-clamp-2">
                           <span className="font-bold">תלמידים: </span>
                           <span>
@@ -161,7 +161,7 @@ export function BulkQrPrintView({
                       </div>
                     </div>
 
-                    <p className="shrink-0 pt-1 text-[8.5px] font-bold leading-[1.15] text-slate-800">
+                    <p className="shrink-0 pt-0.5 text-[8px] font-bold leading-[1.12] text-slate-800">
                       {QR_LABEL_INSTRUCTION_HE}
                     </p>
                   </div>
@@ -170,15 +170,15 @@ export function BulkQrPrintView({
                   <div className="flex shrink-0 items-center justify-center bg-white">
                     <QRCodeSVG
                       value={qrUrl}
-                      size={136}
+                      size={120}
                       level="H"
                       includeMargin={false}
                       bgColor="#ffffff"
                       fgColor="#0f172a"
                       imageSettings={{
                         src: logoWhite,
-                        height: 40,
-                        width: 40,
+                        height: 36,
+                        width: 36,
                         excavate: true,
                       }}
                     />
