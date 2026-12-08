@@ -99,6 +99,8 @@ export interface Aquarium {
   cleaning_days?: DayOfWeek[];
   /** True when the aquarium requires feeding/care during weekends & holidays (visible to duty users) */
   needs_holiday_care?: boolean;
+  /** True when students must record water temperature (°C) on each feeding (teacher/admin-only setting) */
+  requires_temp_check?: boolean;
   /** Required number of daily feedings/treatments (1..5, default 1; admin-configurable) */
   daily_feedings_count?: number;
   action_type: string;
@@ -125,6 +127,7 @@ export interface CareLog {
   /** 'YYYY-MM-DD' computed in Asia/Jerusalem timezone */
   date_key: string;
   performed_at: Timestamp | null;
+  temperature_c?: number | null;
   note: string | null;
   updated_by_admin_id: string | null;
   updated_at?: Timestamp | null;
@@ -190,6 +193,7 @@ export interface CreateAquariumInput {
   schedule_days: number[];
   cleaning_days?: DayOfWeek[];
   needs_holiday_care?: boolean;
+  requires_temp_check?: boolean;
   daily_feedings_count?: number;
   action_type?: string;
 }
@@ -208,6 +212,7 @@ export interface UpdateAquariumInput {
   schedule_days?: number[];
   cleaning_days?: DayOfWeek[];
   needs_holiday_care?: boolean;
+  requires_temp_check?: boolean;
   daily_feedings_count?: number;
   action_type?: string;
 }
@@ -215,6 +220,7 @@ export interface UpdateAquariumInput {
 export interface CreateCareLogInput {
   aquarium_id: string;
   action_type: string;
+  temperature_c?: number | null;
   note?: string | null;
   /** Optional override (defaults to today's Asia/Jerusalem date_key) */
   date_key?: string;
@@ -235,6 +241,7 @@ export interface LogCareResult {
 
 export interface UpdateCareLogInput {
   action_type?: string;
+  temperature_c?: number | null;
   note?: string | null;
   date_key?: string;
 }

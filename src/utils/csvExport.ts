@@ -38,6 +38,7 @@ export interface CsvAquariumRef {
   teacher_ids?: string[];
   schedule_days?: number[];
   needs_holiday_care?: boolean;
+  requires_temp_check?: boolean;
   daily_feedings_count?: number;
   action_type?: string;
   feeding_plan?: readonly { food: string; amount: string }[];
@@ -54,6 +55,7 @@ export interface CsvCareLogRef {
   action_type: string;
   date_key: string;
   performed_at?: DateInput;
+  temperature_c?: number | null;
   note?: string | null;
   updated_by_admin_id?: string | null;
 }
@@ -305,6 +307,47 @@ export function buildCareLogsCsv(
       ? resolveUserName(log.updated_by_admin_id, usersById)
       : '',
   ]);
+
+  return buildCsvDocument(headers, rows);
+}
+
+/**
+ * Generates a UTF-8 BOM Hebrew CSV string strictly for recorded temperature measurements (°C)
+ * to support temperature tracking in Excel / Google Sheets.
+ */
+export function buildTemperatureLogsCsv(
+  careLogs: readonly CsvCareLogRef[],
+  aquariumsById?: Record<string, CsvAquariumRef>,
+  usersById?: Record<string, CsvUserRef>
+): string {
+  const headers = [
+    'תאריך (ישראל)',
+    'תאריך ושעת מדידה',
+    'שם אקווריום',
+    'מיקום / חממה',
+    'טמפרטורה (°C)',
+    'נמדד על ידי',
+    'הערה',
+  ];
+
+  const rows = careLogs
+    .filter(
+      (log) =>
+        typeof log.temperature_c === 'number' &&
+        Number.isFinite(log.temperature_c)
+    )
+    .map((log) => {
+      const aq = aquariumsById?.[log.aquarium_id];
+      return [
+        log.date_key,
+        formatCsvIsraelDateTime(log.performed_at),
+        resolveAquariumName(log.aquarium_id, aquariumsById),
+        aq?.location?.trim() ?? '',
+        log.temperature_c,
+        log.user_display_name || resolveUserName(log.user_id, usersById),
+        log.note ?? '',
+      ];
+    });
 
   return buildCsvDocument(headers, rows);
 }

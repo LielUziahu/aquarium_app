@@ -243,14 +243,14 @@ export function PrintableQrPage() {
           className="qr-label-8x5 shrink-0 shadow-md print:shadow-none"
         >
           <div className="flex h-full w-full flex-row items-center justify-between gap-[2mm] overflow-hidden">
-            {/* Right column (RTL): Aquarium Name, Students, Teachers, Feeding Days, Cleaning Days, Scan Instruction */}
+            {/* Right column (RTL): Aquarium Name, Students, Teachers, Feeding Days, Cleaning Days, Temp Check Notice, Scan Instruction */}
             <div className="flex h-full min-w-0 flex-1 flex-col justify-between overflow-hidden text-right">
               <div className="min-h-0 space-y-0.5 overflow-hidden">
-                <h1 className="truncate text-[12px] font-extrabold leading-tight text-slate-950">
+                <h1 className="truncate text-[13.5px] font-extrabold leading-tight text-slate-950">
                   {aquarium.code_or_name}
                 </h1>
 
-                <div className="space-y-0.5 border-t border-slate-300 pt-0.5 text-[8.5px] leading-[1.18] text-slate-900">
+                <div className="space-y-0.5 border-t border-slate-300 pt-0.5 text-[9.5px] leading-[1.2] text-slate-900">
                   <p className="line-clamp-2">
                     <span className="font-bold">תלמידים: </span>
                     <span>
@@ -278,10 +278,16 @@ export function PrintableQrPage() {
                       <span>{cleaningDaysText}</span>
                     </p>
                   )}
+
+                  {aquarium.requires_temp_check && (
+                    <p className="line-clamp-1 font-extrabold text-rose-900">
+                      מיכל שדורש בדיקת טמפרטורה
+                    </p>
+                  )}
                 </div>
               </div>
 
-              <p className="shrink-0 pt-0.5 text-[8px] font-bold leading-[1.12] text-slate-800">
+              <p className="shrink-0 pt-0.5 text-[8.5px] font-bold leading-[1.15] text-slate-800">
                 {QR_LABEL_INSTRUCTION_HE}
               </p>
             </div>
@@ -290,7 +296,7 @@ export function PrintableQrPage() {
             <div className="flex shrink-0 items-center justify-center bg-white">
               <QRCodeSVG
                 value={qrUrl}
-                size={120}
+                size={116}
                 level="H"
                 includeMargin={false}
                 bgColor="#ffffff"

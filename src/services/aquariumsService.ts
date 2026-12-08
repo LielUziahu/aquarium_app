@@ -35,6 +35,7 @@ import {
   canEditAquarium,
   canEditDailyFeedingsCount,
   canEditFeedingPlan,
+  canEditTempCheckSetting,
   canManageAquariumMembers,
   canRemoveAquariumMembers,
   canReopenAquarium,
@@ -230,6 +231,7 @@ function mapAquarium(id: string, data: Record<string, unknown>): Aquarium {
     schedule_days: normalizeScheduleDays(rawSchedule),
     cleaning_days: normalizeScheduleDays(rawCleaningDays),
     needs_holiday_care: Boolean(data.needs_holiday_care),
+    requires_temp_check: Boolean(data.requires_temp_check),
     daily_feedings_count: dailyFeedingsCount,
     action_type:
       typeof data.action_type === 'string' && data.action_type.trim()
@@ -454,6 +456,8 @@ export async function createAquarium(
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
   const cleaningDays = normalizeScheduleDays(input.cleaning_days);
   const needsHolidayCare = Boolean(input.needs_holiday_care);
+  const requiresTempCheck =
+    Boolean(input.requires_temp_check) && canEditTempCheckSetting(currentUser);
   const feedingPlan = normalizeFeedingPlan(input.feeding_plan);
   const location = (input.location ?? '').trim();
   if (location.length > 100) {
@@ -481,6 +485,7 @@ export async function createAquarium(
       schedule_days: scheduleDays,
       cleaning_days: cleaningDays,
       needs_holiday_care: needsHolidayCare,
+      requires_temp_check: requiresTempCheck,
       daily_feedings_count: dailyFeedingsCount,
       action_type: actionType,
       status: 'active' as const,
@@ -536,6 +541,7 @@ export async function createAquarium(
       schedule_days: payload.schedule_days,
       cleaning_days: payload.cleaning_days,
       needs_holiday_care: payload.needs_holiday_care,
+      requires_temp_check: payload.requires_temp_check,
       daily_feedings_count: payload.daily_feedings_count,
       action_type: payload.action_type,
       status: 'active',
@@ -649,6 +655,20 @@ export async function updateAquarium(
 
   if (updates.needs_holiday_care !== undefined) {
     patch.needs_holiday_care = Boolean(updates.needs_holiday_care);
+  }
+
+  if (updates.requires_temp_check !== undefined) {
+    const nextTempCheck = Boolean(updates.requires_temp_check);
+    const existingTempCheck = Boolean(existing.requires_temp_check);
+    if (nextTempCheck !== existingTempCheck) {
+      if (!canEditTempCheckSetting(currentUser)) {
+        throw new AppServiceError(
+          'הגדרת בדיקת טמפרטורה מותרת למורים ולמנהלי מערכת בלבד.',
+          'permission-denied'
+        );
+      }
+      patch.requires_temp_check = nextTempCheck;
+    }
   }
 
   if (updates.teacher_ids !== undefined) {
@@ -832,7 +852,7 @@ export async function reopenAquarium(
 
   if (!canReopenAquarium(currentUser, existing)) {
     throw new AppServiceError(
-      'רק מנהל מערכת יכול לפתוח מחדש אקווריום סגור.',
+      'רק מורה או מנהל מערכת יכולים להפעיל מחדש אקווריום לא פעיל.',
       'permission-denied'
     );
   }

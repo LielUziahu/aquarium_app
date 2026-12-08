@@ -12,6 +12,7 @@ import {
   Search,
   Sparkles,
   Sun,
+  Thermometer,
   Trash2,
   UserCheck,
   Users,
@@ -84,6 +85,7 @@ export function AquariumFormPage() {
   const [scheduleDays, setScheduleDays] = useState<number[]>([0, 1, 2, 3, 4]);
   const [cleaningDays, setCleaningDays] = useState<DayOfWeek[]>([]);
   const [needsHolidayCare, setNeedsHolidayCare] = useState<boolean>(false);
+  const [requiresTempCheck, setRequiresTempCheck] = useState<boolean>(false);
   const [dailyFeedingsCount, setDailyFeedingsCount] = useState<number>(1);
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(null);
   const [compressingPhoto, setCompressingPhoto] = useState<boolean>(false);
@@ -158,6 +160,7 @@ export function AquariumFormPage() {
       setScheduleDays(existingAquarium.schedule_days);
       setCleaningDays(existingAquarium.cleaning_days ?? []);
       setNeedsHolidayCare(Boolean(existingAquarium.needs_holiday_care));
+      setRequiresTempCheck(Boolean(existingAquarium.requires_temp_check));
       setDailyFeedingsCount(getAquariumDailyFeedingsCount(existingAquarium));
       setPhotoDataUrl(existingAquarium.photo_data_url ?? null);
       setFeedingPlanRows(
@@ -478,6 +481,9 @@ export function AquariumFormPage() {
             schedule_days: scheduleDays,
             cleaning_days: cleaningDays,
             needs_holiday_care: needsHolidayCare,
+            ...(isTeacherOrAdmin
+              ? { requires_temp_check: requiresTempCheck }
+              : {}),
             ...(photoDataUrl ? { photo_data_url: photoDataUrl } : {}),
             ...(userCanEditDailyFeedings
               ? { daily_feedings_count: dailyFeedingsCount }
@@ -512,6 +518,9 @@ export function AquariumFormPage() {
             schedule_days: scheduleDays,
             cleaning_days: cleaningDays,
             needs_holiday_care: needsHolidayCare,
+            ...(isTeacherOrAdmin
+              ? { requires_temp_check: requiresTempCheck }
+              : {}),
             action_type: DEFAULT_ACTION_TYPE,
             feeding_plan: normalizedFeedingPlan,
             photo_data_url: photoDataUrl,
@@ -989,6 +998,29 @@ export function AquariumFormPage() {
               </p>
             </div>
           </label>
+
+          {/* Teacher & System Manager Only: Temperature Check Toggle */}
+          {isTeacherOrAdmin && (
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-rose-200 bg-rose-50/50 p-3.5 transition hover:bg-rose-50">
+              <input
+                type="checkbox"
+                checked={requiresTempCheck}
+                onChange={(e) => setRequiresTempCheck(e.target.checked)}
+                className="mt-0.5 h-5 w-5 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+              />
+              <div className="space-y-0.5">
+                <div className="flex items-center gap-1.5 text-sm font-extrabold text-rose-950">
+                  <Thermometer className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                  <span>מיכל שדורש בדיקת טמפרטורה</span>
+                </div>
+                <p className="text-xs leading-relaxed text-rose-900/80">
+                  כאשר מסומן, התלמידים יתבקשו להזין את הטמפרטורה במיכל (°C) בכל
+                  תיעוד האכלה, הכיתוב יופיע על תווית ה-QR המודפסת, ונתוני הטמפרטורה
+                  יישמרו לייצוא מעקב.
+                </p>
+              </div>
+            </label>
+          )}
 
           {/* Separate Cleaning Days Selector (Optional) */}
           <div className="border-t border-slate-100 pt-4 space-y-3">

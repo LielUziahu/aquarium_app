@@ -121,6 +121,10 @@ function mapCareLog(id: string, data: Record<string, unknown>): CareLog {
     action_type: typeof data.action_type === 'string' ? data.action_type : 'טיפול',
     date_key: typeof data.date_key === 'string' ? data.date_key : '',
     performed_at: (data.performed_at as Timestamp | null) ?? null,
+    temperature_c:
+      typeof data.temperature_c === 'number' && Number.isFinite(data.temperature_c)
+        ? data.temperature_c
+        : null,
     note: typeof data.note === 'string' && data.note.trim() ? data.note : null,
     updated_by_admin_id:
       typeof data.updated_by_admin_id === 'string' && data.updated_by_admin_id.trim()
@@ -405,6 +409,21 @@ export async function logCareAction(
 
   const dateKey = input.date_key?.trim() || getIsraelDateKey();
   const note = input.note?.trim() ? input.note.trim() : null;
+  let temperatureC: number | null = null;
+  if (input.temperature_c !== undefined && input.temperature_c !== null) {
+    if (
+      typeof input.temperature_c !== 'number' ||
+      !Number.isFinite(input.temperature_c) ||
+      input.temperature_c < -10 ||
+      input.temperature_c > 60
+    ) {
+      throw new AppServiceError(
+        'יש להזין טמפרטורה תקינה במעלות צלזיוס (בין 10- ל-60).',
+        'validation-error'
+      );
+    }
+    temperatureC = Math.round(input.temperature_c * 10) / 10;
+  }
   const allowAdditional = Boolean(input.allowAdditionalToday);
   const dailyTarget = getAquariumDailyFeedingsCount(aquarium);
 
@@ -423,6 +442,7 @@ export async function logCareAction(
       action_type: actionType,
       date_key: dateKey,
       performed_at: serverTimestamp(),
+      ...(temperatureC !== null ? { temperature_c: temperatureC } : {}),
       note,
       updated_by_admin_id: null,
     });
@@ -435,6 +455,7 @@ export async function logCareAction(
       action_type: actionType,
       date_key: dateKey,
       performed_at: null,
+      temperature_c: temperatureC,
       note,
       updated_by_admin_id: null,
     });
@@ -671,6 +692,24 @@ export async function updateCareLogByAdmin(
 
   if (updates.note !== undefined) {
     patch.note = updates.note && updates.note.trim() ? updates.note.trim() : null;
+  }
+
+  if (updates.temperature_c !== undefined) {
+    if (updates.temperature_c === null) {
+      patch.temperature_c = null;
+    } else if (
+      typeof updates.temperature_c !== 'number' ||
+      !Number.isFinite(updates.temperature_c) ||
+      updates.temperature_c < -10 ||
+      updates.temperature_c > 60
+    ) {
+      throw new AppServiceError(
+        'יש להזין טמפרטורה תקינה במעלות צלזיוס (בין 10- ל-60).',
+        'validation-error'
+      );
+    } else {
+      patch.temperature_c = Math.round(updates.temperature_c * 10) / 10;
+    }
   }
 
   if (updates.date_key !== undefined) {

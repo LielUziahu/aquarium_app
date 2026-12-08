@@ -142,9 +142,9 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validAqFn).toContain("'feeding_plan'");
     expect(validAqFn).toContain("(!('feeding_plan' in data) || isValidFeedingPlan(data.feeding_plan))");
     expect(aqBlock).toContain(
-      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'qr_email_sent_at'])"
+      "areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'requires_temp_check', 'qr_email_sent_at'])"
     );
-    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'feeding_plan'/);
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'feeding_plan'/);
 
     // Mandatory square photo on create (O(1) prefix slicing via isValidPhotoDataUrl — never RE2 .matches on large base64),
     // Admin-only daily_feedings_count (1..5), and server-only qr_email_sent_at
@@ -170,7 +170,8 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(aqBlock).toContain(
       "areImmutableFieldsUnchanged(['id', 'created_at', 'daily_feedings_count', 'qr_email_sent_at'])"
     );
-    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'daily_feedings_count'/);
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'daily_feedings_count'/);
+    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'requires_temp_check'/);
     // Dedicated one-time qr_email_sent_at stamp branch (unset/null -> request.time)
     expect(aqBlock).toContain(
       "(!('qr_email_sent_at' in resource.data) || resource.data.qr_email_sent_at == null)"
@@ -205,8 +206,11 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(aqBlock).toContain('groupMembersCanEdit()');
     expect(aqBlock).toContain('!isAquariumLeadData(resource.data)');
-    // Non-lead group member cannot touch status, closed_at, lead_student_id, or member_ids
-    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'status'/);
+    // Non-lead group member cannot touch status, closed_at, lead_student_id, member_ids, or requires_temp_check
+    const groupMemberBranch = stripComments(aqBlock).slice(
+      stripComments(aqBlock).indexOf('groupMembersCanEdit()')
+    );
+    expect(groupMemberBranch).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[^\]]*'status'/);
 
     // Only Admin can delete aquariums
     expect(aqBlock).toMatch(/allow delete:\s*if\s*isAdmin\(\);/);

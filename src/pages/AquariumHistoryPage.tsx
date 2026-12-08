@@ -6,10 +6,12 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Download,
   FileText,
   QrCode,
   Search,
   Shield,
+  Thermometer,
 } from 'lucide-react';
 import {
   subscribeAquarium,
@@ -24,6 +26,7 @@ import {
   formatIsraelTime,
   toMillis,
 } from '../utils/israelTime';
+import { buildTemperatureLogsCsv, downloadCsv } from '../utils/csvExport';
 import {
   AquariumStatusBadge,
   EmptyState,
@@ -107,6 +110,31 @@ export function AquariumHistoryPage() {
       issues.filter((i) => i.status === 'open' || i.status === 'in_progress').length,
     [issues]
   );
+
+  const temperatureLogs = useMemo(
+    () =>
+      careLogs.filter(
+        (log) =>
+          typeof log.temperature_c === 'number' &&
+          Number.isFinite(log.temperature_c)
+      ),
+    [careLogs]
+  );
+
+  const handleExportTankTemperatureCsv = () => {
+    if (!aquarium || temperatureLogs.length === 0) return;
+    const usersRecord: Record<string, User> = {};
+    users.forEach((u) => {
+      usersRecord[u.uid] = u;
+    });
+    const csv = buildTemperatureLogsCsv(
+      temperatureLogs,
+      { [aquarium.id]: aquarium },
+      usersRecord
+    );
+    const safeName = aquarium.code_or_name.trim().replace(/\s+/g, '_');
+    downloadCsv(`יומן_טמפרטורות_${safeName}.csv`, csv);
+  };
 
   const timeline = useMemo<TimelineEntry[]>(() => {
     const entries: TimelineEntry[] = [];
@@ -214,10 +242,22 @@ export function AquariumHistoryPage() {
           )}
         </div>
 
-        <Link to={`/aquariums/${aquarium.id}/qr`} className="btn-secondary shrink-0">
-          <QrCode className="h-4 w-4" aria-hidden="true" />
-          תווית QR
-        </Link>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {temperatureLogs.length > 0 && (
+            <button
+              type="button"
+              onClick={handleExportTankTemperatureCsv}
+              className="btn-secondary"
+            >
+              <Download className="h-4 w-4 text-orange-600" aria-hidden="true" />
+              ייצוא טמפרטורות ({temperatureLogs.length})
+            </button>
+          )}
+          <Link to={`/aquariums/${aquarium.id}/qr`} className="btn-secondary">
+            <QrCode className="h-4 w-4" aria-hidden="true" />
+            תווית QR
+          </Link>
+        </div>
       </div>
 
       {/* Summary Cards */}
@@ -326,6 +366,12 @@ export function AquariumHistoryPage() {
                           <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-800">
                             בוצע ע״י {log.user_display_name}
                           </span>
+                          {typeof log.temperature_c === 'number' && (
+                            <span className="inline-flex items-center gap-1 rounded-full border border-orange-200 bg-orange-50 px-2.5 py-0.5 text-xs font-extrabold text-orange-900">
+                              <Thermometer className="h-3 w-3 text-orange-600" aria-hidden="true" />
+                              {log.temperature_c}°C
+                            </span>
+                          )}
                           {log.updated_by_admin_id && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-semibold text-indigo-800">
                               <Shield className="h-3 w-3" aria-hidden="true" />

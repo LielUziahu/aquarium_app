@@ -513,6 +513,9 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     expect(detailSource).toContain('ימי ניקוי');
     expect(detailSource).toContain('cleaning_days');
     expect(detailSource).toContain('כולל שבתות וחגים');
+    expect(detailSource).toContain('נא למלא את הטמפרטורה במיכל');
+    expect(detailSource).toContain('מיכל שדורש בדיקת טמפרטורה');
+    expect(detailSource).toContain('הפוך לפעיל');
     expect(aquariumsListSource).toContain('ימי ניקוי');
     expect(aquariumsListSource).toContain('cleaning_days');
     expect(aquariumsListSource).toContain('כולל שבתות וחגים');
@@ -527,7 +530,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       expect(src, `${label} must use .qr-label-8x5`).toContain('qr-label-8x5');
       expect(src, `${label} must not use stale .qr-label-8x6`).not.toContain('qr-label-8x6');
       expect(src, `${label} must import logo_white.jpg`).toContain('logo_white.jpg');
-      expect(src, `${label} must use QR size={120}`).toContain('size={120}');
+      expect(src, `${label} must use QR size={116}`).toContain('size={116}');
       expect(src, `${label} must use QR error correction level="H"`).toContain('level="H"');
       expect(src, `${label} must configure imageSettings`).toContain('imageSettings');
       expect(src, `${label} must use enlarged center logo width: 36`).toContain('width: 36');
@@ -543,6 +546,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
         'ימי האכלה:',
         'ימי ניקוי:',
         'כולל שבתות וחגים',
+        'מיכל שדורש בדיקת טמפרטורה',
         scanInstructionHe,
       ]) {
         expect(src, `${label} missing QR label detail "${field}"`).toContain(field);

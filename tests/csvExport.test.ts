@@ -6,6 +6,7 @@ import {
   buildComplianceCsv,
   buildCsvDocument,
   buildIssueReportsCsv,
+  buildTemperatureLogsCsv,
   escapeCsvCell,
   extractIsraelDateKey,
   filterByDateRange,
@@ -261,5 +262,47 @@ describe('csvExport (UTF-8 BOM, Hebrew, RFC-4180 escaping, Israel time)', () => 
       '"אקווריום ""שונית"", 1",חממת אלמוגים,דנה כהן,"דנה כהן, יואב לוי",6,5,1,83,1,2'
     );
     expect(lines[2]).toBe('אקווריום תצוגה,,נועה מזרחי,נועה מזרחי,0,0,0,,0,0');
+  });
+
+  it('builds Temperature Logs CSV strictly for logs with temperature_c readings', () => {
+    const csv = buildTemperatureLogsCsv(
+      [
+        {
+          id: 'log-1',
+          aquarium_id: 'aq-1',
+          user_id: 'u1',
+          user_display_name: 'דנה כהן',
+          action_type: 'האכלה',
+          date_key: '2026-12-08',
+          performed_at: new Date('2026-12-08T08:30:00Z'), // 10:30 IST
+          temperature_c: 24.5,
+          note: 'תקין',
+        },
+        {
+          id: 'log-2',
+          aquarium_id: 'aq-1',
+          user_id: 'u2',
+          user_display_name: 'יואב לוי',
+          action_type: 'האכלה',
+          date_key: '2026-12-08',
+          performed_at: new Date('2026-12-08T09:00:00Z'),
+          temperature_c: null,
+          note: 'ללא מדידה',
+        },
+      ],
+      {
+        'aq-1': { id: 'aq-1', code_or_name: 'אקווריום אלמוגים', location: 'חממת אלמוגים' },
+      }
+    );
+
+    expect(csv.startsWith(UTF8_BOM)).toBe(true);
+    const lines = csv.slice(1).split('\r\n');
+    expect(lines).toHaveLength(2); // header + 1 measured row (null row excluded)
+    expect(lines[0]).toBe(
+      'תאריך (ישראל),תאריך ושעת מדידה,שם אקווריום,מיקום / חממה,טמפרטורה (°C),נמדד על ידי,הערה'
+    );
+    expect(lines[1]).toBe(
+      '2026-12-08,08/12/2026 10:30,אקווריום אלמוגים,חממת אלמוגים,24.5,דנה כהן,תקין'
+    );
   });
 });

@@ -15,7 +15,9 @@ import {
   MapPin,
   Plus,
   QrCode,
+  RotateCcw,
   Sun,
+  Thermometer,
   Trash2,
   UserCheck,
   Users,
@@ -29,12 +31,14 @@ import {
   canEditFeedingPlan,
   canLogCare,
   canManageIssues,
+  canReopenAquarium,
   canReportIssue,
   closeAquarium,
   getAquariumDailyFeedingsCount,
   logCareAction,
   MAX_FEEDING_PLAN_ITEMS,
   normalizeFeedingPlan,
+  reopenAquarium,
   resolveAquariumMembers,
   subscribeAquarium,
   subscribeCareLogsForAquariumOnDate,
@@ -90,6 +94,7 @@ export function AquariumDetailPage() {
 
   // Treatment confirmation state
   const [careNote, setCareNote] = useState('');
+  const [temperatureInput, setTemperatureInput] = useState('');
   const [loggingCare, setLoggingCare] = useState(false);
   const [careError, setCareError] = useState<string | null>(null);
   const [extraLogModalOpen, setExtraLogModalOpen] = useState(false);
@@ -104,9 +109,10 @@ export function AquariumDetailPage() {
     subtitle?: string;
   } | null>(null);
 
-  // Close aquarium modal state
+  // Close / reopen aquarium modal state
   const [closeModalOpen, setCloseModalOpen] = useState(false);
   const [closingAquarium, setClosingAquarium] = useState(false);
+  const [reopeningAquarium, setReopeningAquarium] = useState(false);
 
   // Teacher/Admin quick issue status modal
   const [editingIssue, setEditingIssue] = useState<IssueReport | null>(null);
@@ -237,6 +243,11 @@ export function AquariumDetailPage() {
     [userProfile, aquarium]
   );
 
+  const userCanReopen = useMemo(
+    () => (aquarium ? canReopenAquarium(userProfile, aquarium) : false),
+    [userProfile, aquarium]
+  );
+
   const userCanManageIssues = useMemo(
     () => canManageIssues(userProfile),
     [userProfile]
@@ -294,6 +305,22 @@ export function AquariumDetailPage() {
     async (allowAdditionalToday = false) => {
       if (!aquarium || !userProfile || loggingCare) return;
       setCareError(null);
+
+      let parsedTemp: number | null = null;
+      if (aquarium.requires_temp_check) {
+        const trimmedTemp = temperatureInput.trim().replace(',', '.');
+        if (!trimmedTemp) {
+          setCareError('נא למלא את הטמפרטורה במיכל (°C) לפני אישור ההאכלה.');
+          return;
+        }
+        const num = Number(trimmedTemp);
+        if (!Number.isFinite(num) || num < -10 || num > 60) {
+          setCareError('יש להזין ערך טמפרטורה תקין במעלות צלזיוס (לדוגמה 24.5).');
+          return;
+        }
+        parsedTemp = Math.round(num * 10) / 10;
+      }
+
       setLoggingCare(true);
 
       try {
@@ -301,6 +328,7 @@ export function AquariumDetailPage() {
           {
             aquarium_id: aquarium.id,
             action_type: aquarium.action_type,
+            temperature_c: parsedTemp,
             note: careNote.trim() || null,
             date_key: todayKey,
             allowAdditionalToday,
@@ -326,6 +354,7 @@ export function AquariumDetailPage() {
           );
         } else {
           setCareNote('');
+          setTemperatureInput('');
           setExtraLogModalOpen(false);
           const nextDone = result.completedCountToday ?? completedTodayCount + 1;
           if (result.queuedOffline) {
@@ -335,12 +364,16 @@ export function AquariumDetailPage() {
             );
           } else if (dailyTarget > 1) {
             showToast(
-              `תועדה פעולת ${aquarium.action_type} (${nextDone}/${dailyTarget}) בהצלחה!`,
+              `תועדה פעולת ${aquarium.action_type} (${nextDone}/${dailyTarget})${
+                parsedTemp !== null ? ` • ${parsedTemp}°C` : ''
+              } בהצלחה!`,
               'success'
             );
           } else {
             showToast(
-              `בוצעה ותועדה פעולת ${aquarium.action_type} בהצלחה!`,
+              `בוצעה ותועדה פעולת ${aquarium.action_type}${
+                parsedTemp !== null ? ` (${parsedTemp}°C)` : ''
+              } בהצלחה!`,
               'success'
             );
           }
@@ -360,6 +393,7 @@ export function AquariumDetailPage() {
       userProfile,
       loggingCare,
       careNote,
+      temperatureInput,
       todayKey,
       dailyTarget,
       completedTodayCount,
@@ -373,13 +407,28 @@ export function AquariumDetailPage() {
     try {
       await closeAquarium(aquarium.id, userProfile);
       setCloseModalOpen(false);
-      showToast('האקווריום נסגר בהצלחה. ההיסטוריה נשמרה לצפייה בלבד.', 'info');
+      showToast('האקווריום הועבר לסטטוס "לא פעיל". ההיסטוריה נשמרה לצפייה בלבד.', 'info');
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : 'שגיאה בסגירת האקווריום.';
+        err instanceof Error ? err.message : 'שגיאה בעדכון סטטוס האקווריום.';
       showToast(msg, 'error');
     } finally {
       setClosingAquarium(false);
+    }
+  };
+
+  const handleReopenAquarium = async () => {
+    if (!aquarium || !userProfile || reopeningAquarium) return;
+    setReopeningAquarium(true);
+    try {
+      await reopenAquarium(aquarium.id, userProfile);
+      showToast('האקווריום הוחזר לסטטוס "פעיל" בהצלחה', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בהפעלת האקווריום מחדש.';
+      showToast(msg, 'error');
+    } finally {
+      setReopeningAquarium(false);
     }
   };
 
@@ -539,6 +588,12 @@ export function AquariumDetailPage() {
                       כולל שבתות וחגים
                     </span>
                   )}
+                  {aquarium.requires_temp_check && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-400/25 px-2.5 py-0.5 text-xs font-bold text-rose-50 ring-1 ring-inset ring-rose-300/40">
+                      <Thermometer className="h-3.5 w-3.5" aria-hidden="true" />
+                      מיכל שדורש בדיקת טמפרטורה
+                    </span>
+                  )}
                   {dailyTarget > 1 && (
                     <span className="inline-flex items-center rounded-full bg-white/20 px-2.5 py-0.5 text-xs font-bold text-white">
                       {dailyTarget} האכלות ביום
@@ -678,6 +733,17 @@ export function AquariumDetailPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-3 pt-1">
+            {userCanReopen && (
+              <button
+                type="button"
+                disabled={reopeningAquarium}
+                onClick={() => void handleReopenAquarium()}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-60"
+              >
+                <RotateCcw className="h-4 w-4" aria-hidden="true" />
+                {reopeningAquarium ? 'מפעיל...' : 'הפוך לפעיל'}
+              </button>
+            )}
             <Link
               to={`/aquariums/${aquarium.id}/history`}
               className="btn-primary py-3 px-5"
@@ -716,6 +782,9 @@ export function AquariumDetailPage() {
                           • האכלה {todayLogs.length - idx}: ע״י{' '}
                           <span className="font-bold">{log.user_display_name}</span>
                           {t ? ` בשעה ${t}` : ''}
+                          {typeof log.temperature_c === 'number'
+                            ? ` • ${log.temperature_c}°C`
+                            : ''}
                           {log.note ? ` (${log.note})` : ''}
                         </li>
                       );
@@ -750,6 +819,12 @@ export function AquariumDetailPage() {
                     סטטוס הטיפול משותף לכל חברי הקבוצה והמורים — אין צורך לבצע{' '}
                     {aquarium.action_type} נוספת היום כדי למנוע האכלת יתר או טיפול כפול.
                   </p>
+                  {typeof latestTodayLog.temperature_c === 'number' && (
+                    <p className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-rose-200 bg-white px-3 py-1 text-xs font-extrabold text-rose-800">
+                      <Thermometer className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                      <span>טמפרטורה שנמדדה: {latestTodayLog.temperature_c}°C</span>
+                    </p>
+                  )}
                   {latestTodayLog.note && (
                     <p className="mt-2 rounded-xl bg-white/75 px-3 py-2 text-xs font-medium text-amber-950">
                       <span className="font-bold">הערה שצורפה: </span>
@@ -868,6 +943,42 @@ export function AquariumDetailPage() {
 
               {!allDoneToday ? (
                 <div className="space-y-3.5">
+                  {aquarium.requires_temp_check && (
+                    <div className="rounded-2xl border-2 border-rose-200 bg-rose-50/60 p-4 space-y-2">
+                      <label
+                        htmlFor="care-temperature"
+                        className="flex items-center gap-1.5 text-sm font-extrabold text-rose-950"
+                      >
+                        <Thermometer className="h-4 w-4 text-rose-600" aria-hidden="true" />
+                        <span>נא למלא את הטמפרטורה במיכל</span>
+                        <span className="text-rose-600">*</span>
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="care-temperature"
+                          type="number"
+                          inputMode="decimal"
+                          step="0.1"
+                          min="-10"
+                          max="60"
+                          required
+                          value={temperatureInput}
+                          onChange={(e) => {
+                            setTemperatureInput(e.target.value);
+                            if (careError) setCareError(null);
+                          }}
+                          placeholder="לדוגמה: 24.5"
+                          disabled={loggingCare}
+                          dir="ltr"
+                          className="input-field pl-12 text-left font-bold text-base"
+                        />
+                        <span className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm font-extrabold text-rose-700">
+                          °C
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
                   <div>
                     <label htmlFor="care-note" className="label-field">
                       הערה אופציונלית

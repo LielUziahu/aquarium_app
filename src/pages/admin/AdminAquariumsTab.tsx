@@ -17,6 +17,7 @@ import {
   Search,
   Sparkles,
   Square,
+  Thermometer,
   Trash2,
   UserCheck,
   Users,
@@ -82,6 +83,7 @@ interface EditFormState {
   schedule_days: number[];
   cleaning_days: DayOfWeek[];
   needs_holiday_care: boolean;
+  requires_temp_check: boolean;
   feeding_plan: FeedingPlanItem[];
 }
 
@@ -240,6 +242,7 @@ export function AdminAquariumsTab({
       schedule_days: [...aq.schedule_days],
       cleaning_days: [...(aq.cleaning_days ?? [])],
       needs_holiday_care: Boolean(aq.needs_holiday_care),
+      requires_temp_check: Boolean(aq.requires_temp_check),
       feeding_plan: (aq.feeding_plan ?? []).map((item) => ({
         food: item.food,
         amount: item.amount,
@@ -404,6 +407,7 @@ export function AdminAquariumsTab({
           schedule_days: editForm.schedule_days,
           cleaning_days: editForm.cleaning_days,
           needs_holiday_care: editForm.needs_holiday_care,
+          requires_temp_check: editForm.requires_temp_check,
           feeding_plan: normalizedFeedingPlan,
         },
         currentAdmin,
@@ -589,7 +593,7 @@ export function AdminAquariumsTab({
             >
               <option value="all">כל הסטטוסים</option>
               <option value="active">פעילים בלבד</option>
-              <option value="closed">סגורים (ארכיון)</option>
+              <option value="closed">לא פעילים (ארכיון)</option>
             </select>
           </div>
 
@@ -824,6 +828,12 @@ export function AdminAquariumsTab({
                           {getAquariumDailyFeedingsCount(aq) > 1 && (
                             <span className="inline-block rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] font-bold text-indigo-900">
                               {getAquariumDailyFeedingsCount(aq)} האכלות ביום
+                            </span>
+                          )}
+                          {aq.requires_temp_check && (
+                            <span className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-900">
+                              <Thermometer className="h-3 w-3 text-rose-600" aria-hidden="true" />
+                              בדיקת טמפ׳
                             </span>
                           )}
                         </div>
@@ -1343,6 +1353,27 @@ export function AdminAquariumsTab({
                 })}
               </div>
             </div>
+
+            {/* Temperature Check Toggle */}
+            <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50/50 p-3 text-xs transition hover:bg-rose-50">
+              <input
+                type="checkbox"
+                checked={editForm.requires_temp_check}
+                onChange={(e) =>
+                  setEditForm({ ...editForm, requires_temp_check: e.target.checked })
+                }
+                className="mt-0.5 h-4 w-4 rounded border-rose-400 text-rose-600 focus:ring-rose-500"
+              />
+              <div>
+                <div className="flex items-center gap-1.5 font-extrabold text-rose-950">
+                  <Thermometer className="h-3.5 w-3.5 text-rose-600" aria-hidden="true" />
+                  <span>מיכל שדורש בדיקת טמפרטורה</span>
+                </div>
+                <p className="mt-0.5 text-rose-900/80">
+                  מחייב הזנת טמפרטורה (°C) בכל תיעוד האכלה ומופיע על תווית ה-QR המודפסת.
+                </p>
+              </div>
+            </label>
 
             {/* Supervising Teachers Checklist */}
             <div className="rounded-2xl border border-teal-200/80 bg-teal-50/40 p-3.5 space-y-2.5">

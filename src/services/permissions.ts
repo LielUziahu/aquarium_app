@@ -226,7 +226,22 @@ export function canReopenAquarium(
   aquarium: Aquarium
 ): boolean {
   if (!isActiveUser(user)) return false;
-  return user.role === 'admin' && aquarium.status === 'closed';
+  return (
+    (user.role === 'admin' || user.role === 'teacher') &&
+    aquarium.status === 'closed'
+  );
+}
+
+export function canToggleAquariumActiveStatus(
+  user: User | null | undefined
+): boolean {
+  return isActiveUser(user) && (user.role === 'admin' || user.role === 'teacher');
+}
+
+export function canEditTempCheckSetting(
+  user: User | null | undefined
+): boolean {
+  return isActiveUser(user) && (user.role === 'admin' || user.role === 'teacher');
 }
 
 export function canDeleteAquarium(user: User | null | undefined): boolean {

@@ -235,9 +235,9 @@ describe('RBAC permissions & bootstrap role resolution (Spec §§4, 5, 6, 10)', 
     expect(canCloseAquarium(unassignedStudent, activeTank)).toBe(false);
     expect(canCloseAquarium(adminUser, closedTank)).toBe(false);
 
-    // Reopen, delete, care-log audit, issue resolution, route access
+    // Reopen (active/inactive toggle for both Admin and Teacher), delete, care-log audit, issue resolution, route access
     expect(canReopenAquarium(adminUser, closedTank)).toBe(true);
-    expect(canReopenAquarium(teacherUser, closedTank)).toBe(false);
+    expect(canReopenAquarium(teacherUser, closedTank)).toBe(true);
     expect(canReopenAquarium(leadStudent, closedTank)).toBe(false);
 
     expect(canDeleteAquarium(adminUser)).toBe(true);

@@ -8,6 +8,7 @@ import {
   FileSpreadsheet,
   Fish,
   RotateCcw,
+  Thermometer,
 } from 'lucide-react';
 import type { Aquarium, CareLog, IssueReport, User } from '../../types/models';
 import {
@@ -18,6 +19,7 @@ import {
   buildAquariumsCsv,
   buildCareLogsCsv,
   buildIssueReportsCsv,
+  buildTemperatureLogsCsv,
   downloadCsv,
   extractIsraelDateKey,
   filterByDateRange,
@@ -47,6 +49,7 @@ export function AdminExportTab({
   const [includeClosedAquariums, setIncludeClosedAquariums] = useState<boolean>(true);
   const [filterAquariumsByCreationDate, setFilterAquariumsByCreationDate] =
     useState<boolean>(false);
+  const [tempAquariumFilter, setTempAquariumFilter] = useState<string>('all');
 
   const filteredAquariums = useMemo(() => {
     const base = includeClosedAquariums
@@ -66,6 +69,17 @@ export function AdminExportTab({
   const filteredCareLogs = useMemo(
     () => filterByDateRange(careLogs, (log) => log.date_key, fromDate, toDate),
     [careLogs, fromDate, toDate]
+  );
+
+  const filteredTemperatureLogs = useMemo(
+    () =>
+      filteredCareLogs.filter(
+        (log) =>
+          typeof log.temperature_c === 'number' &&
+          Number.isFinite(log.temperature_c) &&
+          (tempAquariumFilter === 'all' || log.aquarium_id === tempAquariumFilter)
+      ),
+    [filteredCareLogs, tempAquariumFilter]
   );
 
   const filteredIssues = useMemo(
@@ -128,6 +142,23 @@ export function AdminExportTab({
     downloadCsv(`דיווחי_תקלות_${dateRangeSuffix}.csv`, csv);
     showToast(
       `יוצאו ${filteredIssues.length} דיווחי תקלות לקובץ נתונים בעברית`,
+      'success'
+    );
+  };
+
+  const handleExportTemperatureLogs = () => {
+    const csv = buildTemperatureLogsCsv(
+      filteredTemperatureLogs,
+      aquariumsById,
+      usersById
+    );
+    const tankSuffix =
+      tempAquariumFilter !== 'all' && aquariumsById[tempAquariumFilter]
+        ? `_${aquariumsById[tempAquariumFilter].code_or_name.replace(/\s+/g, '_')}`
+        : '';
+    downloadCsv(`יומן_טמפרטורות${tankSuffix}_${dateRangeSuffix}.csv`, csv);
+    showToast(
+      `יוצאו ${filteredTemperatureLogs.length} מדידות טמפרטורה למעקב`,
       'success'
     );
   };
@@ -337,6 +368,62 @@ export function AdminExportTab({
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             הורדת דיווחי תקלות
+          </button>
+        </article>
+
+        {/* Card 4: Temperature Tracking Logs */}
+        <article className="card flex flex-col justify-between p-5 border-orange-200/80">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-orange-50 text-orange-700">
+                <Thermometer className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <span className="rounded-full bg-orange-50 px-3 py-1 text-xs font-extrabold text-orange-900">
+                {filteredTemperatureLogs.length} מדידות
+              </span>
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900">
+                ייצוא יומן טמפרטורות
+              </h3>
+              <p className="mt-1 text-xs text-slate-500 leading-relaxed">
+                טבלת מדידות טמפרטורה (°C) למעקב וגרפים באקסל — מסוננת לפי טווח
+                התאריכים וניתן לבחור אקווריום ספציפי או את כל המיכלים.
+              </p>
+            </div>
+
+            <div>
+              <label
+                htmlFor="export-temp-aquarium"
+                className="mb-1 block text-xs font-semibold text-slate-600"
+              >
+                סינון לפי אקווריום
+              </label>
+              <select
+                id="export-temp-aquarium"
+                value={tempAquariumFilter}
+                onChange={(e) => setTempAquariumFilter(e.target.value)}
+                className="input-field py-2 text-xs"
+              >
+                <option value="all">כל האקווריומים</option>
+                {aquariums.map((aq) => (
+                  <option key={aq.id} value={aq.id}>
+                    {aq.code_or_name}
+                    {aq.location ? ` (${aq.location})` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={isDateRangeInvalid || filteredTemperatureLogs.length === 0}
+            onClick={handleExportTemperatureLogs}
+            className="btn-primary mt-5 w-full"
+          >
+            <Download className="h-4 w-4" aria-hidden="true" />
+            הורדת יומן טמפרטורות
           </button>
         </article>
       </div>
