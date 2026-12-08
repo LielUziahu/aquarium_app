@@ -158,6 +158,7 @@ export interface SystemSettings {
   action_types: string[];
   malfunction_presets: string[];
   locations: string[];
+  instant_email_webhook_url?: string;
 }
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
@@ -172,6 +173,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   action_types: ['האכלה', 'טיפול'],
   malfunction_presets: ['אין אוויר', 'אין מים', 'המשאבה לא עובדת'],
   locations: [...DEFAULT_AQUARIUM_LOCATIONS],
+  instant_email_webhook_url: '',
 };
 
 export interface CreateAquariumInput {

@@ -50,7 +50,7 @@ rules_version = '2';
 //   - needs_holiday_care: bool (optional; marks aquarium for weekend/holiday duty care)
 //   - photo_data_url: string | null (mandatory non-empty image data URL <= 280000 chars on create; optional/backward-compatible on update)
 //   - daily_feedings_count: int (optional, 1..5; on create non-admins may omit or set 1; only admins may set > 1 or modify on update)
-//   - qr_email_sent_at: timestamp | null (optional, server-only immutable; stamped by firebase-admin QR emailer; disallowed on client create and immutable on client update)
+//   - qr_email_sent_at: timestamp | null (optional; disallowed on client create; may be stamped once == request.time by Admin/Teacher/lead student when unset/null on an active aquarium, immutable thereafter)
 //
 // Collection: care_logs/{logId}
 // Document ID: `${aquarium_id}__${date_key}` (primary daily idempotent log),
@@ -82,12 +82,12 @@ rules_version = '2';
 //   - resolved_by_user_id: string | null (required; null unless resolved; == request.auth.uid when resolving)
 //   - resolved_at: timestamp | null (required; null unless resolved; == request.time when resolving)
 //   - resolution_note: string | null (required; null on create; null or <= 2000 chars on update)
-//   - email_notified_at: timestamp | null (optional, immutable, server-only; absent on client create, stamped by GitHub Actions firebase-admin notifier)
+//   - email_notified_at: timestamp | null (optional; absent on client create; may be stamped once == request.time by Admin/Teacher/reporter when unset/null, immutable thereafter)
 // Note: Completely decoupled from care_logs and schedule_days.
 //
 // Collection: system_settings/default
 // Document ID: strictly 'default'
-// Fields (strict schema — 9 required + 2 optional fields, no extraneous keys):
+// Fields (strict schema — 9 required + 3 optional fields, no extraneous keys):
 //   - students_view_all_aquariums: bool (required)
 //   - group_members_can_edit_aquarium: bool (required)
 //   - lead_student_can_remove_members: bool (required)
@@ -99,6 +99,7 @@ rules_version = '2';
 //   - action_types: list<string> (required, 1..15 non-empty strings <= 80 chars)
 //   - malfunction_presets: list<string> (required, 0..20 non-empty strings <= 120 chars)
 //   - locations: list<string> (optional, 0..20 non-empty strings <= 100 chars)
+//   - instant_email_webhook_url: string (optional, '' or 36..500 chars starting with 'https://script.google.com/macros/')
 // =============================================================================
 
 service cloud.firestore {
@@ -678,7 +679,8 @@ service cloud.firestore {
           'purposes',
           'action_types',
           'malfunction_presets',
-          'locations'
+          'locations',
+          'instant_email_webhook_url'
         ])
         && hasRequiredFields([
           'students_view_all_aquariums',
@@ -701,7 +703,13 @@ service cloud.firestore {
         && isValidPresetList15(data.purposes, 1, 80)
         && isValidPresetList15(data.action_types, 1, 80)
         && isValidPresetList20(data.malfunction_presets, 0, 120)
-        && (!('locations' in data) || isValidPresetList20(data.locations, 0, 100));
+        && (!('locations' in data) || isValidPresetList20(data.locations, 0, 100))
+        && (!('instant_email_webhook_url' in data)
+          || data.instant_email_webhook_url == ''
+          || (data.instant_email_webhook_url is string
+            && data.instant_email_webhook_url.size() >= 36
+            && data.instant_email_webhook_url.size() <= 500
+            && data.instant_email_webhook_url[0:33] == 'https://script.google.com/macros/'));
     }
 
     // =========================================================================
@@ -859,52 +867,66 @@ service cloud.firestore {
         );
 
       allow update: if isValidAquarium(aquariumId, request.resource.data)
-        && areImmutableFieldsUnchanged(['id', 'created_at', 'qr_email_sent_at'])
-        && isValidAquariumStatusTransition()
         && (
-          // 1. Admin: full override — edit active/closed (including feeding_plan, photo_data_url, daily_feedings_count), reassign members/lead, close, or reopen
-          isAdmin()
-
-          // 2. Teacher: edit details/members/lead/schedule/feeding_plan/photo_data_url and close any active aquarium (cannot modify daily_feedings_count or reopen)
-          || (
-            isTeacher()
-            && resource.data.status == 'active'
-            && areImmutableFieldsUnchanged(['id', 'created_at', 'daily_feedings_count', 'qr_email_sent_at'])
-          )
-
-          // 3. Lead Student: edit own active aquarium (including photo_data_url), manage members (respecting removal policy),
-          //    and close it (cannot transfer lead_student_id, modify feeding_plan or daily_feedings_count, or reopen)
-          || (
-            isActiveUser()
-            && resource.data.status == 'active'
-            && isAquariumLeadData(resource.data)
-            && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'qr_email_sent_at'])
+          (
+            areImmutableFieldsUnchanged(['id', 'created_at', 'qr_email_sent_at'])
+            && isValidAquariumStatusTransition()
             && (
-              leadStudentCanRemoveMembers()
-              || request.resource.data.member_ids.hasAll(resource.data.member_ids)
+              // 1. Admin: full override — edit active/closed (including feeding_plan, photo_data_url, daily_feedings_count), reassign members/lead, close, or reopen
+              isAdmin()
+
+              // 2. Teacher: edit details/members/lead/schedule/feeding_plan/photo_data_url and close any active aquarium (cannot modify daily_feedings_count or reopen)
+              || (
+                isTeacher()
+                && resource.data.status == 'active'
+                && areImmutableFieldsUnchanged(['id', 'created_at', 'daily_feedings_count', 'qr_email_sent_at'])
+              )
+
+              // 3. Lead Student: edit own active aquarium (including photo_data_url), manage members (respecting removal policy),
+              //    and close it (cannot transfer lead_student_id, modify feeding_plan or daily_feedings_count, or reopen)
+              || (
+                isActiveUser()
+                && resource.data.status == 'active'
+                && isAquariumLeadData(resource.data)
+                && areImmutableFieldsUnchanged(['id', 'created_at', 'lead_student_id', 'feeding_plan', 'daily_feedings_count', 'qr_email_sent_at'])
+                && (
+                  leadStudentCanRemoveMembers()
+                  || request.resource.data.member_ids.hasAll(resource.data.member_ids)
+                )
+              )
+
+              // 4. Non-lead Group Member: edit safe metadata/schedule/photo_data_url ONLY when policy enables it;
+              //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, teacher_ids, feeding_plan, or daily_feedings_count
+              || (
+                isActiveUser()
+                && resource.data.status == 'active'
+                && isAquariumMemberData(resource.data)
+                && !isAquariumLeadData(resource.data)
+                && groupMembersCanEdit()
+                && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                  'code_or_name',
+                  'description',
+                  'purpose',
+                  'contents',
+                  'location',
+                  'schedule_days',
+                  'cleaning_days',
+                  'action_type',
+                  'needs_holiday_care',
+                  'photo_data_url'
+                ])
+              )
             )
           )
 
-          // 4. Non-lead Group Member: edit safe metadata/schedule/photo_data_url ONLY when policy enables it;
-          //    strictly blocked from closing or modifying status, closed_at, lead_student_id, member_ids, teacher_ids, feeding_plan, or daily_feedings_count
+          // 5. One-time QR email delivery stamp: Admin, Teacher, or Lead Student may
+          //    stamp ONLY qr_email_sent_at == request.time once when unset/null on an active aquarium
           || (
-            isActiveUser()
-            && resource.data.status == 'active'
-            && isAquariumMemberData(resource.data)
-            && !isAquariumLeadData(resource.data)
-            && groupMembersCanEdit()
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-              'code_or_name',
-              'description',
-              'purpose',
-              'contents',
-              'location',
-              'schedule_days',
-              'cleaning_days',
-              'action_type',
-              'needs_holiday_care',
-              'photo_data_url'
-            ])
+            resource.data.status == 'active'
+            && (!('qr_email_sent_at' in resource.data) || resource.data.qr_email_sent_at == null)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['qr_email_sent_at'])
+            && request.resource.data.qr_email_sent_at == request.time
+            && (isAdminOrTeacher() || (isActiveUser() && isAquariumLeadData(resource.data)))
           )
         );
 
@@ -1007,33 +1029,46 @@ service cloud.firestore {
         && !('email_notified_at' in request.resource.data)
         && isActiveAquariumAuthorized(request.resource.data.aquarium_id);
 
-      // Only Admin and Teacher may update status and resolution metadata;
-      // original report metadata and server-only email_notified_at remain strictly immutable.
-      allow update: if isAdminOrTeacher()
-        && isValidIssueReport(issueId, request.resource.data)
-        && areImmutableFieldsUnchanged([
-          'id',
-          'aquarium_id',
-          'reported_by_user_id',
-          'reported_by_name',
-          'description',
-          'photo_data_url',
-          'reported_at',
-          'email_notified_at'
-        ])
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'status',
-          'resolved_by_user_id',
-          'resolved_at',
-          'resolution_note'
-        ])
+      // Update rules:
+      // 1. Admin and Teacher may update status and resolution metadata;
+      //    original report metadata and email_notified_at remain strictly immutable.
+      // 2. One-time email notification stamp: Admin, Teacher, or the issue's reporter
+      //    may stamp ONLY email_notified_at == request.time once when unset/null.
+      allow update: if isValidIssueReport(issueId, request.resource.data)
         && (
-          (request.resource.data.status == 'resolved'
-            && request.resource.data.resolved_by_user_id == request.auth.uid
-            && request.resource.data.resolved_at == request.time)
-          || (request.resource.data.status in ['open', 'in_progress']
-            && request.resource.data.resolved_by_user_id == null
-            && request.resource.data.resolved_at == null)
+          (
+            isAdminOrTeacher()
+            && areImmutableFieldsUnchanged([
+              'id',
+              'aquarium_id',
+              'reported_by_user_id',
+              'reported_by_name',
+              'description',
+              'photo_data_url',
+              'reported_at',
+              'email_notified_at'
+            ])
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status',
+              'resolved_by_user_id',
+              'resolved_at',
+              'resolution_note'
+            ])
+            && (
+              (request.resource.data.status == 'resolved'
+                && request.resource.data.resolved_by_user_id == request.auth.uid
+                && request.resource.data.resolved_at == request.time)
+              || (request.resource.data.status in ['open', 'in_progress']
+                && request.resource.data.resolved_by_user_id == null
+                && request.resource.data.resolved_at == null)
+            )
+          )
+          || (
+            (!('email_notified_at' in resource.data) || resource.data.email_notified_at == null)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['email_notified_at'])
+            && request.resource.data.email_notified_at == request.time
+            && (isAdminOrTeacher() || (isActiveUser() && resource.data.reported_by_user_id == request.auth.uid))
+          )
         );
 
       allow delete: if isAdmin();

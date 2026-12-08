@@ -26,6 +26,7 @@ import type {
 import { toMillis } from '../utils/israelTime';
 import { InFlightActionGuard, isBrowserOffline } from './careLogsService';
 import { AppServiceError, translateFirestoreError } from './errors';
+import { triggerInstantIssueAlertEmail } from './instantEmailService';
 import {
   canEditOrDeleteCareLogs,
   canManageIssues,
@@ -389,10 +390,13 @@ export async function createIssueReport(
       try {
         await setDoc(newRef, payload);
 
-        const appUrl =
+        const baseAppUrl =
           typeof window !== 'undefined' && window.location
-            ? `${window.location.origin}${window.location.pathname}#/aquariums/${aquarium.id}`
+            ? `${window.location.origin}${window.location.pathname}`
             : '';
+        const appUrl = baseAppUrl
+          ? `${baseAppUrl}#/aquariums/${aquarium.id}`
+          : '';
         fireIssueAlertWebhook({
           issueId: newRef.id,
           aquariumId: aquarium.id,
@@ -402,6 +406,14 @@ export async function createIssueReport(
           description,
           hasPhoto: Boolean(cleanPhoto),
           appUrl,
+        });
+
+        void triggerInstantIssueAlertEmail({
+          issueId: newRef.id,
+          aquarium,
+          reportedByName: currentUser.display_name,
+          description,
+          appUrl: baseAppUrl || 'https://lieluziahu.github.io/aquarium_app/',
         });
 
         return createdIssue;

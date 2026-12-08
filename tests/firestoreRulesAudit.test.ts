@@ -171,7 +171,12 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
       "areImmutableFieldsUnchanged(['id', 'created_at', 'daily_feedings_count', 'qr_email_sent_at'])"
     );
     expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'daily_feedings_count'/);
-    expect(stripComments(aqBlock)).not.toMatch(/affectedKeys\(\)\.hasOnly\(\[[\s\S]*?'qr_email_sent_at'/);
+    // Dedicated one-time qr_email_sent_at stamp branch (unset/null -> request.time)
+    expect(aqBlock).toContain(
+      "(!('qr_email_sent_at' in resource.data) || resource.data.qr_email_sent_at == null)"
+    );
+    expect(aqBlock).toContain("affectedKeys().hasOnly(['qr_email_sent_at'])");
+    expect(aqBlock).toContain('request.resource.data.qr_email_sent_at == request.time');
 
     // Read respects admin/teacher, studentsCanViewAll, or membership
     expect(aqBlock).toContain('isAdminOrTeacher()');
@@ -271,8 +276,15 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(issuesBlock).toContain("!('email_notified_at' in request.resource.data)");
     expect(issuesBlock).toContain("'email_notified_at'");
 
-    // Only Admin or Teacher can update status (open / in_progress / resolved) and resolution metadata
-    expect(issuesBlock).toMatch(/allow update:\s*if\s*isAdminOrTeacher\(\)/);
+    // Only Admin or Teacher can update status (open / in_progress / resolved) and resolution metadata,
+    // plus a dedicated one-time email_notified_at stamp branch (unset/null -> request.time)
+    expect(issuesBlock).toContain('allow update: if isValidIssueReport(issueId, request.resource.data)');
+    expect(issuesBlock).toContain('isAdminOrTeacher()');
+    expect(issuesBlock).toContain(
+      "(!('email_notified_at' in resource.data) || resource.data.email_notified_at == null)"
+    );
+    expect(issuesBlock).toContain("affectedKeys().hasOnly(['email_notified_at'])");
+    expect(issuesBlock).toContain('request.resource.data.email_notified_at == request.time');
     expect(validIssueFn).toContain("data.status in ['open', 'in_progress', 'resolved']");
     expect(issuesBlock).toContain('request.resource.data.resolved_by_user_id == request.auth.uid');
     expect(issuesBlock).toContain('request.resource.data.resolved_at == request.time');
@@ -296,6 +308,8 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     );
     expect(validSettingsFn).toContain("'locations'");
     expect(validSettingsFn).toContain("(!('locations' in data) || isValidPresetList20(data.locations, 0, 100))");
+    expect(validSettingsFn).toContain("'instant_email_webhook_url'");
+    expect(validSettingsFn).toContain("https://script.google.com/macros/");
   });
 
   it('defines composite Firestore indexes covering aquarium_id + date_key and ordering queries', () => {

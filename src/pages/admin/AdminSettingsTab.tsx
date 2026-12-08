@@ -3,9 +3,11 @@ import {
   Bell,
   CheckCircle2,
   ListChecks,
+  Mail,
   Plus,
   RotateCcw,
   Save,
+  Send,
   Settings,
   ShieldCheck,
   X,
@@ -14,7 +16,12 @@ import {
   DEFAULT_SYSTEM_SETTINGS,
   type SystemSettings,
 } from '../../types/models';
+import { useAuth } from '../../contexts/AuthContext';
 import { updateSystemSettings } from '../../services/settingsService';
+import {
+  isValidInstantEmailWebhookUrl,
+  sendInstantTestEmail,
+} from '../../services/instantEmailService';
 import { translateFirestoreError } from '../../services/errors';
 import { ErrorAlert, useToast } from '../../components/common';
 
@@ -185,6 +192,7 @@ function PolicyToggleRow({
 
 export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
   const { showToast } = useToast();
+  const { userProfile } = useAuth();
 
   const [studentsViewAll, setStudentsViewAll] = useState(
     settings.students_view_all_aquariums
@@ -203,8 +211,12 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     settings.malfunction_presets
   );
   const [locations, setLocations] = useState<string[]>(settings.locations);
+  const [instantEmailWebhookUrl, setInstantEmailWebhookUrl] = useState(
+    settings.instant_email_webhook_url ?? ''
+  );
 
   const [saving, setSaving] = useState(false);
+  const [testingEmail, setTestingEmail] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   // Sync draft when live Firestore settings change
@@ -216,6 +228,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     setPurposes(settings.purposes);
     setMalfunctionPresets(settings.malfunction_presets);
     setLocations(settings.locations);
+    setInstantEmailWebhookUrl(settings.instant_email_webhook_url ?? '');
   }, [settings]);
 
   const hasUnsavedChanges = useMemo(() => {
@@ -224,6 +237,8 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       membersCanEdit !== settings.group_members_can_edit_aquarium ||
       leadCanRemove !== settings.lead_student_can_remove_members ||
       enableReminder1300 !== settings.enable_daily_reminder_1300 ||
+      instantEmailWebhookUrl.trim() !==
+        (settings.instant_email_webhook_url ?? '').trim() ||
       JSON.stringify(purposes) !== JSON.stringify(settings.purposes) ||
       JSON.stringify(malfunctionPresets) !==
         JSON.stringify(settings.malfunction_presets) ||
@@ -234,6 +249,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     membersCanEdit,
     leadCanRemove,
     enableReminder1300,
+    instantEmailWebhookUrl,
     purposes,
     malfunctionPresets,
     locations,
@@ -261,6 +277,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
             : DEFAULT_SYSTEM_SETTINGS.action_types,
         malfunction_presets: malfunctionPresets,
         locations,
+        instant_email_webhook_url: instantEmailWebhookUrl.trim(),
       });
       showToast('הגדרות המערכת נשמרו בהצלחה ומוחלות מיידית על כלל המשתמשים', 'success');
     } catch (err) {
@@ -269,6 +286,26 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       showToast(message, 'error');
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestInstantEmail = async () => {
+    const recipient = userProfile?.email ?? '';
+    setTestingEmail(true);
+    try {
+      const res = await sendInstantTestEmail(instantEmailWebhookUrl, recipient);
+      if (res.ok) {
+        showToast(`מייל בדיקה נשלח מיידית אל ${recipient}`, 'success');
+      } else {
+        showToast(
+          res.error || 'שליחת מייל הבדיקה נכשלה. בדקו את כתובת השירות וההרשאות.',
+          'error'
+        );
+      }
+    } catch {
+      showToast('שליחת מייל הבדיקה נכשלה. בדקו את החיבור לאינטרנט.', 'error');
+    } finally {
+      setTestingEmail(false);
     }
   };
 
@@ -359,6 +396,72 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
           checked={enableReminder1300}
           onChange={setEnableReminder1300}
         />
+      </section>
+
+      {/* Instant Free Email Delivery (Google Apps Script) */}
+      <section className="card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+              <Mail className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                שליחת מיילים מיידית (חינמי)
+              </h2>
+              <p className="text-xs text-slate-500">
+                שליחת מייל תוך שניות בפתיחת אקווריום חדש ובדיווח תקלה באמצעות Google Apps Script
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center rounded-full px-3 py-1 text-xs font-bold ${
+              isValidInstantEmailWebhookUrl(instantEmailWebhookUrl)
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-600 border border-slate-200'
+            }`}
+          >
+            {isValidInstantEmailWebhookUrl(instantEmailWebhookUrl)
+              ? 'מחובר לשליחה מיידית'
+              : 'טרם הוגדר'}
+          </span>
+        </div>
+
+        <div className="space-y-2">
+          <label
+            htmlFor="instant-email-webhook-url"
+            className="block text-xs font-bold text-slate-700"
+          >
+            כתובת שירות השליחה המיידית (Web App URL)
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="instant-email-webhook-url"
+              type="url"
+              dir="ltr"
+              value={instantEmailWebhookUrl}
+              onChange={(e) => setInstantEmailWebhookUrl(e.target.value)}
+              placeholder="https://script.google.com/macros/s/.../exec"
+              className="input-field flex-1 text-left text-xs font-mono"
+            />
+            <button
+              type="button"
+              disabled={
+                testingEmail ||
+                !isValidInstantEmailWebhookUrl(instantEmailWebhookUrl)
+              }
+              onClick={handleTestInstantEmail}
+              className="btn-secondary shrink-0 py-2 text-xs"
+            >
+              <Send className="h-3.5 w-3.5" aria-hidden="true" />
+              {testingEmail ? 'שולח בדיקה...' : 'שליחת מייל בדיקה'}
+            </button>
+          </div>
+          <p className="text-xs text-slate-500">
+            לאחר הדבקת הכתובת יש ללחוץ על <strong>שמירת הגדרות</strong> למטה. השליחה המתוזמנת ממשיכה לפעול אוטומטית כגיבוי ללא כפילויות.
+          </p>
+        </div>
       </section>
 
       {/* Preset Dropdown Lists */}

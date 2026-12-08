@@ -48,6 +48,7 @@ export function mergeWithDefaultSettings(
       action_types: [...DEFAULT_SYSTEM_SETTINGS.action_types],
       malfunction_presets: [...DEFAULT_SYSTEM_SETTINGS.malfunction_presets],
       locations: [...DEFAULT_AQUARIUM_LOCATIONS],
+      instant_email_webhook_url: '',
     };
   }
 
@@ -94,6 +95,10 @@ export function mergeWithDefaultSettings(
       DEFAULT_SYSTEM_SETTINGS.malfunction_presets
     ),
     locations: normalizePresetList(raw.locations, [...DEFAULT_AQUARIUM_LOCATIONS]),
+    instant_email_webhook_url:
+      typeof raw.instant_email_webhook_url === 'string'
+        ? raw.instant_email_webhook_url.trim()
+        : '',
   };
 }
 
@@ -230,6 +235,18 @@ export async function updateSystemSettings(
     }
     if (merged.action_types.length === 0) {
       throw new AppServiceError('יש להשאיר לפחות סוג פעולה אחד ברשימה.', 'validation-error');
+    }
+    const webhookUrl = (merged.instant_email_webhook_url ?? '').trim();
+    if (
+      webhookUrl !== '' &&
+      (!webhookUrl.startsWith('https://script.google.com/macros/') ||
+        webhookUrl.length < 36 ||
+        webhookUrl.length > 500)
+    ) {
+      throw new AppServiceError(
+        'כתובת השליחה המיידית חייבת להיות כתובת Google Apps Script Web App תקינה (https://script.google.com/macros/...).',
+        'validation-error'
+      );
     }
 
     await setDoc(

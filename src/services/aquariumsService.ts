@@ -26,6 +26,7 @@ import {
   type User,
 } from '../types/models';
 import { AppServiceError, translateFirestoreError } from './errors';
+import { triggerInstantNewAquariumEmail } from './instantEmailService';
 import { validateIssuePhotoDataUrl } from './issuesService';
 import {
   canCloseAquarium,
@@ -502,6 +503,22 @@ export async function createAquarium(
       createdByName: currentUser.display_name,
       qrUrl: baseAppUrl ? `${baseAppUrl}#/aquariums/${newRef.id}` : '',
       printPageUrl: baseAppUrl ? `${baseAppUrl}#/aquariums/${newRef.id}/qr` : '',
+    });
+
+    void triggerInstantNewAquariumEmail({
+      aquariumId: newRef.id,
+      codeOrName: payload.code_or_name,
+      location: payload.location,
+      purpose: payload.purpose,
+      leadStudentId: payload.lead_student_id,
+      memberIds: payload.member_ids,
+      teacherIds: payload.teacher_ids,
+      scheduleDays: payload.schedule_days,
+      cleaningDays: payload.cleaning_days,
+      needsHolidayCare: payload.needs_holiday_care,
+      dailyFeedingsCount: payload.daily_feedings_count,
+      feedingPlan: payload.feeding_plan,
+      appUrl: baseAppUrl || 'https://lieluziahu.github.io/aquarium_app/',
     });
 
     return {
