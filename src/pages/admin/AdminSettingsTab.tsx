@@ -297,6 +297,9 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       if (res.ok) {
         showToast(`מייל בדיקה נשלח מיידית אל ${recipient}`, 'success');
       } else {
+        setError(
+          res.error || 'שליחת מייל הבדיקה נכשלה. בדקו את כתובת השירות וההרשאות.'
+        );
         showToast(
           res.error || 'שליחת מייל הבדיקה נכשלה. בדקו את כתובת השירות וההרשאות.',
           'error'

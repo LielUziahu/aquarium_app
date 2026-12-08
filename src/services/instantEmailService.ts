@@ -73,22 +73,36 @@ async function postToAppsScript(
     return { ok: false, error: 'not_authenticated' };
   }
 
-  // Use text/plain to keep this a CORS simple request (no OPTIONS preflight required by Google Apps Script).
-  const res = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ ...body, idToken }),
-  });
-
-  if (!res.ok) {
-    return { ok: false, error: `http_${res.status}` };
-  }
-
+  // Use text/plain + credentials: 'omit' to keep this a CORS simple request (no preflight, no multi-account cookie issues).
   try {
-    const parsed = (await res.json()) as { ok?: boolean; error?: string };
-    return { ok: Boolean(parsed?.ok), error: parsed?.error };
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      credentials: 'omit',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ ...body, idToken }),
+    });
+
+    if (!res.ok) {
+      return { ok: false, error: `שגיאת שרת (${res.status}) מ-Google Apps Script.` };
+    }
+
+    try {
+      const parsed = (await res.json()) as { ok?: boolean; error?: string };
+      return { ok: Boolean(parsed?.ok), error: parsed?.error };
+    } catch {
+      return {
+        ok: false,
+        error:
+          'התקבלה תשובה לא תקינה מ-Google Apps Script. ודאו שהפריסה מוגדרת כ-Web app עם Who has access: Anyone.',
+      };
+    }
   } catch {
-    return { ok: false, error: 'invalid_json' };
+    return {
+      ok: false,
+      error:
+        'לא ניתן להתחבר ל-Google Apps Script. ודאו ש: (1) הכתובת מסתיימת ב-/exec (לא /dev), (2) ב-Deploy מוגדר Who has access: Anyone (ולא Anyone with Google account), ו-(3) אושרו ההרשאות.',
+    };
   }
 }
 
@@ -248,6 +262,12 @@ export async function sendInstantTestEmail(
     return {
       ok: false,
       error: 'כתובת ה-Web App חייבת להתחיל ב-https://script.google.com/macros/',
+    };
+  }
+  if (!cleanUrl.endsWith('/exec')) {
+    return {
+      ok: false,
+      error: 'הכתובת חייבת להסתיים ב-/exec (לא /dev). העתיקו את הכתובת ממסך Deploy -> New deployment.',
     };
   }
   const cleanEmail = recipientEmail.trim().toLowerCase();
