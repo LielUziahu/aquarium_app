@@ -13,3 +13,4 @@ export * from './QrScannerModal';
 export * from './AquariumThumbnail';
 export * from './ReportIssueModal';
 export * from './TemperatureChart';
+export * from './PushNotificationPrompt';

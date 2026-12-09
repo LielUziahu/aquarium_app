@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { sendPushToUsers } from './fcm-push.mjs';
 
 export const ISRAEL_TZ = 'Asia/Jerusalem';
 
@@ -68,17 +69,19 @@ export function buildReminderSummary({
 }) {
   const usersById = new Map();
   const recipientSet = new Set();
+  const staffUidSet = new Set();
 
   for (const user of users) {
     if (!user || !user.uid) continue;
     usersById.set(user.uid, user);
     if (
       user.is_active === true &&
-      (user.role === 'admin' || user.role === 'teacher') &&
-      typeof user.email === 'string' &&
-      user.email.trim()
+      (user.role === 'admin' || user.role === 'teacher')
     ) {
-      recipientSet.add(user.email.trim().toLowerCase());
+      staffUidSet.add(user.uid);
+      if (typeof user.email === 'string' && user.email.trim()) {
+        recipientSet.add(user.email.trim().toLowerCase());
+      }
     }
   }
 
@@ -87,12 +90,15 @@ export function buildReminderSummary({
 
   const todayLogsCountByAqId = new Map();
   for (const log of careLogs) {
-    if (log && log.date_key === dateKey && log.aquarium_id) {
-      todayLogsCountByAqId.set(
-        log.aquarium_id,
-        (todayLogsCountByAqId.get(log.aquarium_id) || 0) + 1
-      );
+    if (!log || log.date_key !== dateKey || !log.aquarium_id) continue;
+    // Cleaning logs never count toward daily feeding completion
+    if (log.action_type === 'ניקוי' || String(log.id || '').endsWith('__clean')) {
+      continue;
     }
+    todayLogsCountByAqId.set(
+      log.aquarium_id,
+      (todayLogsCountByAqId.get(log.aquarium_id) || 0) + 1
+    );
   }
 
   const getDailyTarget = (aq) => {
@@ -158,6 +164,7 @@ export function buildReminderSummary({
     untreatedScheduled,
     openIssues,
     recipientEmails: Array.from(recipientSet).sort(),
+    staffRecipientUids: Array.from(staffUidSet).sort(),
     hasAlerts: untreatedScheduled.length > 0 || openIssues.length > 0,
   };
 }
@@ -363,9 +370,15 @@ export async function runDailyReminder() {
     return;
   }
 
-  const [{ cert, getApps, initializeApp }, { getFirestore }, nodemailerMod] = await Promise.all([
+  const [
+    { cert, getApps, initializeApp },
+    { getFirestore },
+    { getMessaging },
+    nodemailerMod,
+  ] = await Promise.all([
     import('firebase-admin/app'),
     import('firebase-admin/firestore'),
+    import('firebase-admin/messaging'),
     import('nodemailer'),
   ]);
   const nodemailer = nodemailerMod.default ?? nodemailerMod;
@@ -376,6 +389,7 @@ export async function runDailyReminder() {
       ? getApps()[0]
       : initializeApp({ credential: cert(serviceAccount) });
   const db = getFirestore(adminApp);
+  const messaging = getMessaging(adminApp);
 
   const settingsSnap = await db.doc('system_settings/default').get();
   const settingsData = settingsSnap.exists ? settingsSnap.data() : {};
@@ -439,6 +453,86 @@ export async function runDailyReminder() {
   console.log(
     `[daily-reminder] Sent reminder email (${info.messageId || 'ok'}) to ${summary.recipientEmails.length} recipient(s): ${summary.untreatedScheduled.length} untreated, ${summary.openIssues.length} open issues.`
   );
+
+  // Also send targeted 13:00 Web Push reminders to assigned students of overdue tanks
+  // and to active Teachers/Admins summarizing overdue tanks + open malfunctions.
+  try {
+    const aquariumsById = new Map(aquariums.map((aq) => [aq.id, aq]));
+    const overdueByStudent = new Map();
+    for (const tank of summary.untreatedScheduled) {
+      const aqDoc = aquariumsById.get(tank.id);
+      const memberIds = Array.from(
+        new Set(
+          [
+            aqDoc?.lead_student_id,
+            ...(Array.isArray(aqDoc?.member_ids) ? aqDoc.member_ids : []),
+          ].filter((uid) => typeof uid === 'string' && uid.trim())
+        )
+      );
+      for (const uid of memberIds) {
+        const list = overdueByStudent.get(uid) ?? [];
+        list.push(tank);
+        overdueByStudent.set(uid, list);
+      }
+    }
+
+    let studentPushSent = 0;
+    for (const [studentUid, tanks] of overdueByStudent.entries()) {
+      const names = tanks.map((t) => t.code_or_name).join(', ');
+      const url =
+        tanks.length === 1
+          ? `#/aquariums/${encodeURIComponent(tanks[0].id)}`
+          : '#/aquariums';
+      const pushRes = await sendPushToUsers({
+        db,
+        messaging,
+        users,
+        targetUids: [studentUid],
+        title: 'תזכורת 13:00 — ממתין לטיפול היום',
+        body:
+          tanks.length === 1
+            ? `האקווריום ${names} עדיין ממתין להאכלה/טיפול היום.`
+            : `${tanks.length} אקווריומים שלך עדיין ממתינים לטיפול היום: ${names}.`,
+        url,
+        type: 'daily_reminder',
+        aquariumId: tanks.length === 1 ? tanks[0].id : '',
+        appUrl,
+      });
+      studentPushSent += pushRes.successCount;
+    }
+
+    let staffPushSent = 0;
+    if (summary.staffRecipientUids.length > 0 && summary.hasAlerts) {
+      const parts = [];
+      if (summary.untreatedScheduled.length > 0) {
+        parts.push(`${summary.untreatedScheduled.length} אקווריומים ממתינים לטיפול`);
+      }
+      if (summary.openIssues.length > 0) {
+        parts.push(`${summary.openIssues.length} תקלות פתוחות`);
+      }
+      const staffRes = await sendPushToUsers({
+        db,
+        messaging,
+        users,
+        targetUids: summary.staffRecipientUids,
+        title: 'תזכורת 13:00 — מעקב אקווריומים',
+        body: `${parts.join(' • ')}. לחצו לפתיחת טבלת המעקב היומי.`,
+        url: '#/daily',
+        type: 'daily_reminder',
+        appUrl,
+      });
+      staffPushSent = staffRes.successCount;
+    }
+
+    console.log(
+      `[daily-reminder] Push reminders delivered: ${studentPushSent} student device(s), ${staffPushSent} staff device(s).`
+    );
+  } catch (pushErr) {
+    console.warn(
+      '[daily-reminder] Non-fatal push error:',
+      pushErr instanceof Error ? pushErr.message : pushErr
+    );
+  }
 }
 
 const isDirectExecution =

@@ -184,6 +184,21 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): User {
   const graduationYear = isValidGraduationYear(data.graduation_year)
     ? data.graduation_year
     : null;
+  const fcmTokens = Array.isArray(data.fcmTokens)
+    ? Array.from(
+        new Set(
+          data.fcmTokens
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0)
+        )
+      )
+    : [];
+  const notificationsEnabled =
+    typeof data.notificationsEnabled === 'boolean'
+      ? data.notificationsEnabled
+      : fcmTokens.length > 0;
+  const lastTokenUpdate = (data.lastTokenUpdate as Timestamp | null) ?? null;
 
   return {
     uid,
@@ -199,6 +214,9 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): User {
     role,
     is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
     created_at: (data.created_at as Timestamp | null) ?? null,
+    fcmTokens,
+    notificationsEnabled,
+    lastTokenUpdate,
   };
 }
 

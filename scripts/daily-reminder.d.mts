@@ -36,6 +36,7 @@ export interface ReminderSummary {
   untreatedScheduled: ReminderUntreatedTank[];
   openIssues: ReminderOpenIssue[];
   recipientEmails: string[];
+  staffRecipientUids?: string[];
   hasAlerts: boolean;
 }
 

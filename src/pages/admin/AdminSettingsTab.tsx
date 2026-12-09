@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bell,
+  BellRing,
   CheckCircle2,
   ListChecks,
   Mail,
@@ -10,6 +11,7 @@ import {
   Send,
   Settings,
   ShieldCheck,
+  Smartphone,
   X,
 } from 'lucide-react';
 import {
@@ -17,11 +19,18 @@ import {
   type SystemSettings,
 } from '../../types/models';
 import { useAuth } from '../../contexts/AuthContext';
+import { isWebPushConfigured } from '../../lib/firebase';
 import { updateSystemSettings } from '../../services/settingsService';
 import {
   isValidInstantEmailWebhookUrl,
   sendInstantTestEmail,
 } from '../../services/instantEmailService';
+import {
+  enablePushNotificationsForUser,
+  getNotificationPermissionState,
+  isIosNonStandalone,
+  isPushApiSupported,
+} from '../../services/pushNotificationsService';
 import { translateFirestoreError } from '../../services/errors';
 import { ErrorAlert, useToast } from '../../components/common';
 
@@ -217,7 +226,20 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
 
   const [saving, setSaving] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getNotificationPermissionState());
+  const [enablingPush, setEnablingPush] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const webPushConfigured = isWebPushConfigured();
+  const iosNonStandalone = isIosNonStandalone();
+  const pushSupported = isPushApiSupported();
+  const adminTokenCount = userProfile?.fcmTokens?.length ?? 0;
+
+  useEffect(() => {
+    setPushPermission(getNotificationPermissionState());
+  }, [adminTokenCount, userProfile?.notificationsEnabled]);
 
   // Sync draft when live Firestore settings change
   useEffect(() => {
@@ -309,6 +331,49 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       showToast('שליחת מייל הבדיקה נכשלה. בדקו את החיבור לאינטרנט.', 'error');
     } finally {
       setTestingEmail(false);
+    }
+  };
+
+  const handleEnableAdminPush = async () => {
+    if (!userProfile) return;
+
+    // Invoke Notification.requestPermission() directly inside the click handler (required by iOS Safari)
+    let preRequestedPermission: NotificationPermission | undefined;
+    if (
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.Notification.permission === 'default'
+    ) {
+      setEnablingPush(true);
+      try {
+        preRequestedPermission = await window.Notification.requestPermission();
+      } catch {
+        setEnablingPush(false);
+        showToast('לא ניתן היה לבקש הרשאת התראות מהדפדפן. נסו שוב.', 'error');
+        return;
+      }
+    } else {
+      setEnablingPush(true);
+    }
+
+    try {
+      const res = await enablePushNotificationsForUser(
+        userProfile,
+        preRequestedPermission
+      );
+      setPushPermission(res.permission);
+      if (res.ok) {
+        showToast('המכשיר שלך נרשם בהצלחה לקבלת התראות דחיפה!', 'success');
+      } else {
+        showToast(
+          res.error || 'לא ניתן היה להפעיל התראות דחיפה במכשיר זה.',
+          res.permission === 'denied' ? 'warning' : 'error'
+        );
+      }
+    } catch {
+      showToast('אירעה שגיאה בהפעלת התראות הדחיפה. נסו שוב.', 'error');
+    } finally {
+      setEnablingPush(false);
     }
   };
 
@@ -464,6 +529,99 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
           <p className="text-xs text-slate-500">
             לאחר הדבקת הכתובת יש ללחוץ על <strong>שמירת הגדרות</strong> למטה. השליחה המתוזמנת ממשיכה לפעול אוטומטית כגיבוי ללא כפילויות.
           </p>
+        </div>
+      </section>
+
+      {/* Web Push Notifications Status & Admin Device Registration */}
+      <section className="card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-50 text-sky-700">
+              <Smartphone className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                התראות דחיפה לטלפונים (Android ו-iOS)
+              </h2>
+              <p className="text-xs text-slate-500">
+                התראות דחיפה ממוקדות לטלפונים על תקלות, חריגות טמפרטורה, שיוך לאקווריום ותזכורות יומיות — במקביל לדוא״ל
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold ${
+              webPushConfigured
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+          >
+            {webPushConfigured
+              ? 'מפתח VAPID מוגדר ופעיל'
+              : 'ממתין להגדרת מפתח VAPID ב-GitHub Secrets'}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4">
+          <div className="min-w-0 flex-1 space-y-1">
+            <p className="text-sm font-bold text-slate-900">
+              סטטוס התראות במכשיר המנהל הנוכחי
+            </p>
+            {pushPermission === 'granted' ? (
+              <p className="inline-flex flex-wrap items-center gap-1.5 text-xs font-semibold text-emerald-700">
+                <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>המכשיר שלך רשום לקבלת התראות</span>
+                {adminTokenCount > 0 && (
+                  <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                    {adminTokenCount === 1
+                      ? 'מכשיר פעיל אחד'
+                      : `${adminTokenCount} מכשירים פעילים`}
+                  </span>
+                )}
+              </p>
+            ) : iosNonStandalone ? (
+              <p className="text-xs text-amber-800 leading-relaxed">
+                במכשירי iPhone ו-iPad יש להוסיף תחילה את האפליקציה למסך הבית (שיתוף ← הוספה למסך הבית) ולפתוח אותה ממסך הבית כדי להפעיל התראות.
+              </p>
+            ) : pushPermission === 'denied' ? (
+              <p className="text-xs text-rose-700 leading-relaxed">
+                ההתראות חסומות כרגע בהגדרות הדפדפן במכשיר זה. יש לאפשר התראות לאתר בהגדרות הדפדפן או המכשיר ולנסות שוב.
+              </p>
+            ) : !pushSupported ? (
+              <p className="text-xs text-slate-500">
+                הדפדפן או המכשיר הנוכחי אינם תומכים בהתראות דחיפה.
+              </p>
+            ) : (
+              <p className="text-xs text-slate-600">
+                טרם אושרו התראות דחיפה במכשיר זה. לחצו להפעלה ורישום מהיר.
+              </p>
+            )}
+          </div>
+
+          {pushPermission !== 'granted' ? (
+            <button
+              type="button"
+              disabled={enablingPush || !webPushConfigured || !pushSupported || iosNonStandalone}
+              onClick={() => void handleEnableAdminPush()}
+              className="btn-primary shrink-0 py-2 text-xs"
+            >
+              <BellRing className="h-4 w-4" aria-hidden="true" />
+              {enablingPush ? 'מפעיל התראות...' : 'הפעל התראות במכשיר זה'}
+            </button>
+          ) : (
+            webPushConfigured &&
+            adminTokenCount === 0 && (
+              <button
+                type="button"
+                disabled={enablingPush}
+                onClick={() => void handleEnableAdminPush()}
+                className="btn-secondary shrink-0 py-2 text-xs"
+              >
+                <BellRing className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                {enablingPush ? 'מסנכרן...' : 'סנכרון רישום מכשיר'}
+              </button>
+            )
+          )}
         </div>
       </section>
 

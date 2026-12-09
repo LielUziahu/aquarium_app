@@ -1,9 +1,11 @@
 import {
+  arrayRemove,
   collection,
   doc,
   getDoc,
   getDocs,
   onSnapshot,
+  serverTimestamp,
   updateDoc,
   writeBatch,
   type Timestamp,
@@ -125,6 +127,21 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
   const graduationYear = isValidGraduationYear(data.graduation_year)
     ? data.graduation_year
     : null;
+  const fcmTokens = Array.isArray(data.fcmTokens)
+    ? Array.from(
+        new Set(
+          data.fcmTokens
+            .filter((t): t is string => typeof t === 'string')
+            .map((t) => t.trim())
+            .filter((t) => t.length > 0)
+        )
+      )
+    : [];
+  const notificationsEnabled =
+    typeof data.notificationsEnabled === 'boolean'
+      ? data.notificationsEnabled
+      : fcmTokens.length > 0;
+  const lastTokenUpdate = (data.lastTokenUpdate as Timestamp | null) ?? null;
 
   return {
     uid,
@@ -140,6 +157,9 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
     role,
     is_active: typeof data.is_active === 'boolean' ? data.is_active : true,
     created_at: (data.created_at as Timestamp | null) ?? null,
+    fcmTokens,
+    notificationsEnabled,
+    lastTokenUpdate,
   };
 }
 
@@ -427,6 +447,77 @@ export async function updateUserDisplayName(
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.')
+    );
+  }
+}
+
+export const MAX_USER_FCM_TOKENS = 10;
+
+/**
+ * Saves an FCM Web Push registration token for a user, capped at 10 unique tokens.
+ */
+export async function saveUserFcmToken(
+  uid: string,
+  token: string
+): Promise<void> {
+  const cleanToken = token.trim();
+  if (!uid || !cleanToken || cleanToken.length > 512) {
+    throw new AppServiceError('מזהה ההתראות של המכשיר אינו תקין.', 'validation-error');
+  }
+
+  const firestore = getDbOrThrow();
+  const userRef = doc(firestore, USERS_COLLECTION, uid);
+  try {
+    const snap = await getDoc(userRef);
+    const existingRaw = snap.exists()
+      ? (snap.data() as Record<string, unknown>).fcmTokens
+      : [];
+    const existingTokens = Array.isArray(existingRaw)
+      ? existingRaw
+          .filter((t): t is string => typeof t === 'string')
+          .map((t) => t.trim())
+          .filter((t) => t.length > 0 && t !== cleanToken)
+      : [];
+    const nextTokens = [...existingTokens, cleanToken].slice(-MAX_USER_FCM_TOKENS);
+
+    await updateDoc(userRef, {
+      fcmTokens: nextTokens,
+      notificationsEnabled: true,
+      lastTokenUpdate: serverTimestamp(),
+    });
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בשמירת הגדרת ההתראות למכשיר.')
+    );
+  }
+}
+
+/**
+ * Removes an FCM token from the user's profile and optionally marks notifications disabled.
+ */
+export async function removeUserFcmToken(
+  uid: string,
+  token: string,
+  disableFlag = false
+): Promise<void> {
+  if (!uid) return;
+  const firestore = getDbOrThrow();
+  const cleanToken = token.trim();
+  const patch: Record<string, unknown> = {
+    lastTokenUpdate: serverTimestamp(),
+  };
+  if (cleanToken) {
+    patch.fcmTokens = arrayRemove(cleanToken);
+  }
+  if (disableFlag) {
+    patch.notificationsEnabled = false;
+  }
+
+  try {
+    await updateDoc(doc(firestore, USERS_COLLECTION, uid), patch);
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בעדכון הגדרת ההתראות למכשיר.')
     );
   }
 }

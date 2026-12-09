@@ -6,3 +6,4 @@ export * from './aquariumsService';
 export * from './careLogsService';
 export * from './issuesService';
 export * from './instantEmailService';
+export * from './pushNotificationsService';

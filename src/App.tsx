@@ -20,6 +20,7 @@ import { GRADUATION_YEARS } from './types/models';
 import {
   ErrorAlert,
   LoadingSpinner,
+  PushNotificationPrompt,
   saveReturnPath,
   ToastProvider,
   useToast,
@@ -358,7 +359,12 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <CompleteProfileScreen />;
   }
 
-  return <AppLayout>{children}</AppLayout>;
+  return (
+    <AppLayout>
+      <PushNotificationPrompt />
+      {children}
+    </AppLayout>
+  );
 }
 
 function TeacherAdminRoute({ children }: { children: React.ReactNode }) {

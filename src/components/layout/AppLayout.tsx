@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useNavigate } from 'react-router-dom';
 import {
   BarChart3,
+  Bell,
+  BellOff,
   ClipboardCheck,
   Download,
   Fish,
@@ -18,10 +20,17 @@ import {
 import schoolLogo from '../../assets/logo_white.jpg';
 import { useAuth } from '../../contexts/AuthContext';
 import {
+  disablePushOnCurrentDevice,
+  enablePushNotificationsForUser,
+  getCurrentDeviceFcmToken,
+  getNotificationPermissionState,
   hasInvalidHebrewNameChars,
   HEBREW_NAME_ERROR_HE,
+  isIosNonStandalone,
+  isPushApiSupported,
   isValidGraduationYear,
   isValidHebrewNamePart,
+  subscribeForegroundPushMessages,
 } from '../../services';
 import { GRADUATION_YEARS } from '../../types/models';
 import {
@@ -65,6 +74,16 @@ export function AppLayout({ children }: AppLayoutProps) {
   const [savingName, setSavingName] = useState(false);
   const [nameError, setNameError] = useState<string | null>(null);
 
+  // Per-device Web Push notifications state inside Profile modal
+  const [pushPermission, setPushPermission] = useState<
+    NotificationPermission | 'unsupported'
+  >(() => getNotificationPermissionState());
+  const [devicePushToken, setDevicePushToken] = useState<string | null>(() =>
+    getCurrentDeviceFcmToken()
+  );
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushFeedback, setPushFeedback] = useState<string | null>(null);
+
   // PWA install prompt state
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
@@ -86,6 +105,35 @@ export function AppLayout({ children }: AppLayoutProps) {
     return subscribeInstallPrompt(syncPwaState);
   }, []);
 
+  // Display crisp in-app Hebrew toast when foreground FCM push notifications arrive
+  useEffect(() => {
+    if (!userProfile?.is_active) return;
+    let active = true;
+    let unsubscribe: (() => void) | null = null;
+
+    void subscribeForegroundPushMessages(({ title, body }) => {
+      if (!active) return;
+      const text = body ? `${title} — ${body}` : title;
+      showToast(text, 'info');
+    }).then((unsub) => {
+      if (!active) {
+        unsub();
+      } else {
+        unsubscribe = unsub;
+      }
+    });
+
+    return () => {
+      active = false;
+      if (unsubscribe) unsubscribe();
+    };
+  }, [userProfile?.uid, userProfile?.is_active, showToast]);
+
+  const refreshDevicePushState = () => {
+    setPushPermission(getNotificationPermissionState());
+    setDevicePushToken(getCurrentDeviceFcmToken());
+  };
+
   const openEditNameModal = () => {
     if (!userProfile) return;
     if (userProfile.first_name || userProfile.last_name) {
@@ -100,8 +148,62 @@ export function AppLayout({ children }: AppLayoutProps) {
       userProfile.graduation_year ? String(userProfile.graduation_year) : ''
     );
     setNameError(null);
+    setPushFeedback(null);
+    refreshDevicePushState();
     setMobileMenuOpen(false);
     setNameModalOpen(true);
+  };
+
+  const handleEnablePushInProfile = () => {
+    if (!userProfile || pushBusy) return;
+    setPushFeedback(null);
+
+    // Invoke Notification.requestPermission() synchronously inside onClick for iOS Safari
+    const permissionPromise =
+      typeof window !== 'undefined' &&
+      'Notification' in window &&
+      window.Notification.permission === 'default'
+        ? window.Notification.requestPermission()
+        : Promise.resolve(
+            typeof window !== 'undefined' && 'Notification' in window
+              ? window.Notification.permission
+              : ('denied' as NotificationPermission)
+          );
+
+    setPushBusy(true);
+    void permissionPromise
+      .then((perm) => enablePushNotificationsForUser(userProfile, perm))
+      .then((result) => {
+        refreshDevicePushState();
+        if (result.ok) {
+          showToast('ההתראות הופעלו בהצלחה במכשיר זה!', 'success');
+        } else {
+          setPushFeedback(
+            result.error || 'לא ניתן היה להפעיל התראות כרגע. נסו שוב.'
+          );
+        }
+      })
+      .catch(() => {
+        setPushFeedback('שגיאה בהפעלת ההתראות במכשיר זה.');
+      })
+      .finally(() => {
+        setPushBusy(false);
+      });
+  };
+
+  const handleDisablePushInProfile = async () => {
+    if (!userProfile || pushBusy) return;
+    setPushFeedback(null);
+    setPushBusy(true);
+    try {
+      await disablePushOnCurrentDevice(userProfile);
+      refreshDevicePushState();
+      showToast('התראות הדחיפה הושבתו במכשיר זה', 'info');
+    } catch {
+      setPushFeedback('שגיאה בהשבתת ההתראות במכשיר זה.');
+    } finally {
+      setPushBusy(false);
+    }
   };
 
   const editFirstInvalid = hasInvalidHebrewNameChars(editFirstName);
@@ -690,6 +792,114 @@ export function AppLayout({ children }: AppLayoutProps) {
               לתלמידים — מורים, מנהלים ותורנים יכולים להשאיר ריק
             </p>
           </div>
+
+          {/* Per-device Push Notifications Section */}
+          {(() => {
+            const iosBrowserOnly = isIosNonStandalone();
+            const pushSupported = isPushApiSupported();
+            const isActiveOnDevice =
+              !iosBrowserOnly &&
+              pushSupported &&
+              pushPermission === 'granted' &&
+              (Boolean(devicePushToken) ||
+                ((userProfile?.fcmTokens?.length ?? 0) > 0 &&
+                  userProfile?.notificationsEnabled !== false));
+
+            const statusLabel = isActiveOnDevice
+              ? 'פעיל במכשיר זה'
+              : iosBrowserOnly
+                ? 'נדרשת הוספה למסך הבית'
+                : !pushSupported
+                  ? 'לא נתמך במכשיר'
+                  : pushPermission === 'denied'
+                    ? 'חסום בדפדפן'
+                    : 'ממתין לאישור';
+
+            const statusClasses = isActiveOnDevice
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+              : iosBrowserOnly
+                ? 'border-amber-200 bg-amber-50 text-amber-900'
+                : pushPermission === 'denied'
+                  ? 'border-rose-200 bg-rose-50 text-rose-800'
+                  : !pushSupported
+                    ? 'border-slate-200 bg-slate-100 text-slate-600'
+                    : 'border-sky-200 bg-sky-50 text-sky-900';
+
+            return (
+              <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50/80 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+                    <Bell className="h-4 w-4 text-teal-700" aria-hidden="true" />
+                    <span>התראות דחיפה למכשיר</span>
+                  </div>
+                  <span
+                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${statusClasses}`}
+                  >
+                    {statusLabel}
+                  </span>
+                </div>
+
+                {pushFeedback && (
+                  <p role="alert" className="text-xs font-bold text-rose-700">
+                    {pushFeedback}
+                  </p>
+                )}
+
+                {iosBrowserOnly ? (
+                  <p className="text-xs leading-relaxed text-amber-900">
+                    באייפון ובאייפד יש להוסיף קודם את האפליקציה למסך הבית דרך
+                    כפתור השיתוף ← <strong>הוספה למסך הבית</strong>, ולאחר מכן
+                    להפעיל התראות מהאפליקציה המותקנת.
+                  </p>
+                ) : !pushSupported ? (
+                  <p className="text-xs leading-relaxed text-slate-600">
+                    הדפדפן או המכשיר הנוכחי אינם תומכים בהתראות דחיפה.
+                  </p>
+                ) : pushPermission === 'denied' ? (
+                  <p className="text-xs leading-relaxed text-rose-900">
+                    ההתראות חסומות כרגע בדפדפן. פתחו את{' '}
+                    <strong>הגדרות המכשיר / הדפדפן ← התראות ← אפשור התראות לאתר</strong>{' '}
+                    ורעננו את העמוד.
+                  </p>
+                ) : isActiveOnDevice ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs text-slate-600">
+                      מכשיר זה רשום לקבלת עדכונים והתראות בזמן אמת.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void handleDisablePushInProfile()}
+                      disabled={pushBusy}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-white px-3 py-1.5 text-xs font-bold text-rose-700 transition hover:bg-rose-50 disabled:opacity-60"
+                    >
+                      <BellOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>
+                        {pushBusy ? 'מעדכן...' : 'השבת התראות במכשיר זה'}
+                      </span>
+                    </button>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <p className="text-xs leading-relaxed text-slate-600">
+                      הפעילו התראות כדי לקבל עדכונים מיידיים על משימות, תזכורות
+                      ותקלות במכשיר זה.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleEnablePushInProfile}
+                      disabled={pushBusy}
+                      className="btn-primary w-full py-2 text-xs font-extrabold"
+                    >
+                      <Bell className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {pushBusy ? 'מפעיל התראות...' : 'הפעל התראות'}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </form>
       </Modal>
     </div>

@@ -29,9 +29,13 @@ import {
   type User,
 } from '../types/models';
 import { getIsraelDateKey, toMillis } from '../utils/israelTime';
-import { evaluateTemperatureRange } from '../utils/tempRange';
+import { evaluateTemperatureRange, formatTempRangeLabel } from '../utils/tempRange';
 import { AppServiceError, translateFirestoreError } from './errors';
 import { triggerInstantTempAlertEmail } from './instantEmailService';
+import {
+  collectActiveAdminAndTeacherUids,
+  enqueueTargetedPushNotification,
+} from './pushNotificationsService';
 import {
   canEditOrDeleteCareLogs,
   canLogCare,
@@ -502,6 +506,25 @@ export async function logCareAction(
         recordedByName: currentUser.display_name,
         appUrl: baseAppUrl,
       });
+
+      const rangeLabel = formatTempRangeLabel(rangeStatus.min, rangeStatus.max);
+      void (async () => {
+        const recipientUids = await collectActiveAdminAndTeacherUids(
+          aquarium.teacher_ids,
+          true
+        );
+        if (recipientUids.length === 0) return;
+        const rangeInfo = rangeLabel ? ` (טווח תקין: ${rangeLabel})` : '';
+        await enqueueTargetedPushNotification({
+          recipientUids,
+          title: `חריגת טמפרטורה: ${aquarium.code_or_name}`,
+          body: `נמדדו ${temperatureC}°C${rangeInfo} — נרשם ע״י ${currentUser.display_name}`,
+          url: `#/aquariums/${aquarium.id}`,
+          type: 'temp_alert',
+          aquariumId: aquarium.id,
+          createdByUid: currentUser.uid,
+        });
+      })();
     };
 
     try {

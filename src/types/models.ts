@@ -73,6 +73,29 @@ export interface User {
   role: UserRole;
   is_active: boolean;
   created_at: Timestamp | null;
+  fcmTokens?: string[];
+  notificationsEnabled?: boolean;
+  lastTokenUpdate?: Timestamp | null;
+}
+
+export type PushNotificationType =
+  | 'task_assigned'
+  | 'issue_alert'
+  | 'temp_alert'
+  | 'daily_reminder'
+  | 'new_aquarium';
+
+export interface PushQueueItem {
+  id: string;
+  recipient_uids: string[];
+  title: string;
+  body: string;
+  url: string;
+  type: PushNotificationType;
+  aquarium_id?: string | null;
+  created_by_uid: string;
+  created_at: Timestamp | null;
+  sent_at?: Timestamp | null;
 }
 
 export interface FeedingPlanItem {

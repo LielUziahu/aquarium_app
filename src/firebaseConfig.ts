@@ -1,3 +1,10 @@
+import { getApps, initializeApp, type FirebaseApp } from 'firebase/app';
+import {
+  getMessaging,
+  isSupported as isMessagingSupported,
+  type Messaging,
+} from 'firebase/messaging';
+
 export interface FirebaseWebConfig {
   apiKey: string;
   authDomain: string;
@@ -53,6 +60,10 @@ function isConfiguredValue(value: string | undefined): boolean {
   return true;
 }
 
+export const firebaseVapidKey: string = (
+  env.VITE_FIREBASE_VAPID_KEY || ''
+).trim();
+
 /**
  * Returns true only when valid Firebase project credentials have been supplied.
  */
@@ -63,4 +74,45 @@ export function isFirebaseConfigured(): boolean {
     isConfiguredValue(firebaseConfig.projectId) &&
     isConfiguredValue(firebaseConfig.appId)
   );
+}
+
+/**
+ * Returns true when both Firebase credentials and a Web Push VAPID key are configured.
+ */
+export function isWebPushConfigured(): boolean {
+  return isFirebaseConfigured() && firebaseVapidKey.length > 0;
+}
+
+let messagingInstance: Messaging | null = null;
+let messagingInitAttempted = false;
+
+/**
+ * Lazily initializes Firebase Cloud Messaging only on supported browsers.
+ * Returns null safely on unsupported browsers (never throws).
+ */
+export async function getFirebaseMessaging(
+  firebaseApp?: FirebaseApp | null
+): Promise<Messaging | null> {
+  if (messagingInstance) return messagingInstance;
+  if (messagingInitAttempted) return null;
+  if (typeof window === 'undefined' || !isFirebaseConfigured()) {
+    return null;
+  }
+
+  try {
+    const supported = await isMessagingSupported();
+    if (!supported) {
+      messagingInitAttempted = true;
+      return null;
+    }
+
+    const targetApp =
+      firebaseApp ??
+      (getApps().length > 0 ? getApps()[0] : initializeApp(firebaseConfig));
+    messagingInstance = getMessaging(targetApp);
+    return messagingInstance;
+  } catch {
+    messagingInitAttempted = true;
+    return null;
+  }
 }

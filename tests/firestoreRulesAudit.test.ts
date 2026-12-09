@@ -75,6 +75,10 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validUserFn).toContain('data.graduation_year is int');
     expect(validUserFn).toContain('data.graduation_year >= 2027');
     expect(validUserFn).toContain('data.graduation_year <= 2032');
+    expect(validUserFn).toContain("'fcmTokens'");
+    expect(validUserFn).toContain("'notificationsEnabled'");
+    expect(validUserFn).toContain("'lastTokenUpdate'");
+    expect(validUserFn).toContain('isValidFcmTokenList(data.fcmTokens)');
 
     // Self-create: strict owner match, lowercase authEmail, active, server timestamp, role check
     expect(usersBlock).toContain('isOwner(uid)');
@@ -97,7 +101,7 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
       /affectedKeys\(\)\.hasOnly\(\[\s*'role',\s*'is_active',\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year'\s*\]\)/
     );
     expect(usersBlock).toMatch(
-      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year'\s*\]\)/
+      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year',\s*'fcmTokens',\s*'notificationsEnabled',\s*'lastTokenUpdate'\s*\]\)/
     );
     expect(usersBlock).toContain("affectedKeys().hasOnly(['role'])");
     expect(usersBlock).toContain('isBootstrapAdmin() || isPreapprovedAdmin()');
@@ -328,6 +332,29 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
     expect(validSettingsFn).toContain("(!('locations' in data) || isValidPresetList20(data.locations, 0, 100))");
     expect(validSettingsFn).toContain("'instant_email_webhook_url'");
     expect(validSettingsFn).toContain("https://script.google.com/macros/");
+  });
+
+  it('enforces push_queue/{notifId} admin-only reads, active-user validated enqueueing, and server-only updates/deletes', () => {
+    const queueBlock = extractBlock(rulesText, 'match /push_queue/{notifId}');
+    const validQueueFn = extractBlock(
+      rulesText,
+      'function isValidPushQueueItem(notifId, data)'
+    );
+
+    expect(queueBlock).toMatch(/allow read:\s*if\s*isAdmin\(\);/);
+    expect(queueBlock).toContain('isActiveUser()');
+    expect(queueBlock).toContain('isValidPushQueueItem(notifId, request.resource.data)');
+    expect(queueBlock).toContain('request.resource.data.created_by_uid == request.auth.uid');
+    expect(queueBlock).toContain('request.resource.data.created_at == request.time');
+    expect(queueBlock).toContain('request.resource.data.sent_at == null');
+    expect(queueBlock).toMatch(/allow update, delete:\s*if\s*false;/);
+
+    expect(validQueueFn).toContain('isValidPushUrl(data.url)');
+    expect(validQueueFn).toContain("'task_assigned'");
+    expect(validQueueFn).toContain("'issue_alert'");
+    expect(validQueueFn).toContain("'temp_alert'");
+    expect(validQueueFn).toContain("'daily_reminder'");
+    expect(validQueueFn).toContain("'new_aquarium'");
   });
 
   it('defines composite Firestore indexes covering aquarium_id + date_key and ordering queries', () => {

@@ -8,7 +8,7 @@ rules_version = '2';
 //
 // Collection: users/{uid}
 // Document ID: Firebase Auth UID (string, 1..128 chars)
-// Fields (strict schema — 6 required + 4 optional fields, no extraneous keys):
+// Fields (strict schema — 6 required + 7 optional fields, no extraneous keys):
 //   - uid: string (required, immutable, == document ID, 1..128 chars)
 //   - display_name: string (required, trimmed non-empty, 1..120 chars)
 //   - first_name: string (optional, 0..60 chars)
@@ -19,6 +19,9 @@ rules_version = '2';
 //   - role: string (required, enum: 'admin' | 'teacher' | 'duty' | 'student')
 //   - is_active: bool (required; true on self-create; only admins may toggle)
 //   - created_at: timestamp (required, immutable, == request.time on create)
+//   - fcmTokens: list<string> (optional, 0..15 FCM registration tokens, each 20..512 chars; owner-editable only)
+//   - notificationsEnabled: bool (optional; owner-editable only)
+//   - lastTokenUpdate: timestamp | null (optional; owner-editable only)
 // Note on directory reads:
 //   - Unauthenticated users cannot read any user document.
 //   - Deactivated users may only `get` their own users/{uid} doc so the UI can
@@ -26,7 +29,8 @@ rules_version = '2';
 //   - Active users may read/list users so students creating aquariums can select
 //     group members and resolve member names (matches usersService.ts).
 //     Future hardening: split non-PII public profile fields into users_public/{uid}
-//     so student directory queries do not expose classmates' email addresses.
+//     (and/or move fcmTokens to a private subcollection) so student directory
+//     queries do not expose classmates' email addresses or device tokens.
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
@@ -105,6 +109,23 @@ rules_version = '2';
 //   - malfunction_presets: list<string> (required, 0..20 non-empty strings <= 120 chars)
 //   - locations: list<string> (optional, 0..20 non-empty strings <= 100 chars)
 //   - instant_email_webhook_url: string (optional, '' or 36..500 chars starting with 'https://script.google.com/macros/')
+//
+// Collection: push_queue/{notifId}
+// Document ID: Firestore auto-ID or URL-safe ID (1..128 chars)
+// Fields (strict schema — 8 required + 2 optional fields, no extraneous keys):
+//   - id: string (required, immutable, == notifId, 1..128 chars)
+//   - recipient_uids: list<string> (required, 1..30 valid UIDs)
+//   - title: string (required, trimmed non-empty, 1..160 chars)
+//   - body: string (required, trimmed non-empty, 1..400 chars)
+//   - url: string (required, 0..300 chars; blocks javascript:/data:/vbscript: schemes)
+//   - type: string (required, enum: 'task_assigned' | 'issue_alert' | 'temp_alert' | 'daily_reminder' | 'new_aquarium')
+//   - aquarium_id: string | null (optional, null or valid UID 1..128 chars)
+//   - created_by_uid: string (required, == request.auth.uid on create, 1..128 chars)
+//   - created_at: timestamp (required, == request.time on create)
+//   - sent_at: timestamp | null (optional; absent or null on client create; stamped by Firebase Admin SDK dispatcher)
+// Note:
+//   - Client reads restricted to Admins; client creates restricted to active users.
+//   - Client updates and deletes are strictly denied (Admin SDK / backend dispatcher only).
 // =============================================================================
 
 service cloud.firestore {
@@ -188,6 +209,14 @@ service cloud.firestore {
         && dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
     }
 
+    function isValidPushUrl(val) {
+      let cleaned = val is string ? val.trim().lower() : '';
+      return isBoundedString(val, 300)
+        && !(cleaned.size() >= 11 && cleaned[0:11] == 'javascript:')
+        && !(cleaned.size() >= 5 && cleaned[0:5] == 'data:')
+        && !(cleaned.size() >= 9 && cleaned[0:9] == 'vbscript:');
+    }
+
     // =========================================================================
     // Deep Array Inspection Helpers (CEL-safe, bounded, non-recursive)
     // =========================================================================
@@ -250,6 +279,25 @@ service cloud.firestore {
       return arr is list
         && arr.size() <= 15
         && (arr.size() == 0 || isValidFeedingPlanItem(arr[0]));
+    }
+
+    function isValidFcmToken(val) {
+      return val is string && val.size() >= 20 && val.size() <= 512;
+    }
+
+    function isValidFcmTokenList(arr) {
+      return arr is list
+        && arr.size() <= 15
+        && (arr.size() == 0
+          || (isValidFcmToken(arr[0]) && isValidFcmToken(arr[arr.size() - 1])));
+    }
+
+    function isValidRecipientUidList(arr) {
+      return arr is list
+        && arr.size() >= 1
+        && arr.size() <= 30
+        && isValidUid(arr[0])
+        && isValidUid(arr[arr.size() - 1]);
     }
 
     // =========================================================================
@@ -453,7 +501,10 @@ service cloud.firestore {
           'email',
           'role',
           'is_active',
-          'created_at'
+          'created_at',
+          'fcmTokens',
+          'notificationsEnabled',
+          'lastTokenUpdate'
         ])
         && hasRequiredFields([
           'uid',
@@ -477,7 +528,12 @@ service cloud.firestore {
         && isValidEmail(data.email)
         && isValidRole(data.role)
         && data.is_active is bool
-        && data.created_at is timestamp;
+        && data.created_at is timestamp
+        && (!('fcmTokens' in data) || isValidFcmTokenList(data.fcmTokens))
+        && (!('notificationsEnabled' in data) || data.notificationsEnabled is bool)
+        && (!('lastTokenUpdate' in data)
+            || data.lastTokenUpdate == null
+            || data.lastTokenUpdate is timestamp);
     }
 
     function isValidAquarium(aquariumId, data) {
@@ -745,6 +801,46 @@ service cloud.firestore {
             && data.instant_email_webhook_url[0:33] == 'https://script.google.com/macros/'));
     }
 
+    function isValidPushQueueItem(notifId, data) {
+      return hasOnlyAllowedFields([
+          'id',
+          'recipient_uids',
+          'title',
+          'body',
+          'url',
+          'type',
+          'aquarium_id',
+          'created_by_uid',
+          'created_at',
+          'sent_at'
+        ])
+        && hasRequiredFields([
+          'id',
+          'recipient_uids',
+          'title',
+          'body',
+          'url',
+          'type',
+          'created_by_uid',
+          'created_at'
+        ])
+        && isValidUid(data.id)
+        && data.id == notifId
+        && isValidRecipientUidList(data.recipient_uids)
+        && isNonEmptyString(data.title, 160)
+        && isNonEmptyString(data.body, 400)
+        && isValidPushUrl(data.url)
+        && data.type in ['task_assigned', 'issue_alert', 'temp_alert', 'daily_reminder', 'new_aquarium']
+        && (!('aquarium_id' in data)
+            || data.aquarium_id == null
+            || isValidUid(data.aquarium_id))
+        && isValidUid(data.created_by_uid)
+        && data.created_at is timestamp
+        && (!('sent_at' in data)
+            || data.sent_at == null
+            || data.sent_at is timestamp);
+    }
+
     // =========================================================================
     // Collection Rules: users/{uid}
     // =========================================================================
@@ -778,10 +874,10 @@ service cloud.firestore {
       //    all 3 bootstrap super-admins (mevohaki@gmail.com, rafaely@gmail.com,
       //    liel245@gmail.com) from demotion/deactivation and blocking admins
       //    from demoting or deactivating themselves.
-      // 2. Any active owner (Admin, Teacher, or Student) may update ONLY their
-      //    own display_name, first_name, last_name, profile_completed, or
-      //    graduation_year (keeping role, is_active, uid, email, and created_at
-      //    unchanged).
+      // 2. Any active owner (Admin, Teacher, Duty, or Student) may update ONLY their
+      //    own display_name, first_name, last_name, profile_completed,
+      //    graduation_year, fcmTokens, notificationsEnabled, or lastTokenUpdate
+      //    (keeping role, is_active, uid, email, and created_at unchanged).
       // 3. Active owners with a verified email matching their stored email may
       //    self-upgrade ONLY 'role' (keeping is_active and display_name
       //    unchanged) strictly when qualifying as bootstrap/preapproved admin,
@@ -825,7 +921,10 @@ service cloud.firestore {
               'first_name',
               'last_name',
               'profile_completed',
-              'graduation_year'
+              'graduation_year',
+              'fcmTokens',
+              'notificationsEnabled',
+              'lastTokenUpdate'
             ])
             && request.resource.data.role == resource.data.role
             && request.resource.data.is_active == resource.data.is_active
@@ -1143,6 +1242,29 @@ service cloud.firestore {
         && isValidSystemSettings(request.resource.data);
 
       allow delete: if false;
+    }
+
+    // =========================================================================
+    // Collection Rules: push_queue/{notifId}
+    // =========================================================================
+
+    match /push_queue/{notifId} {
+      // Only Admins may inspect queued/dispatched push notifications.
+      // Backend dispatcher uses Firebase Admin SDK (bypasses client rules).
+      allow read: if isAdmin();
+
+      // Any active user may enqueue a targeted push notification on valid app
+      // events while enforcing sender identity, server timestamp, and preventing
+      // clients from pre-stamping sent_at.
+      allow create: if isActiveUser()
+        && isValidPushQueueItem(notifId, request.resource.data)
+        && request.resource.data.created_by_uid == request.auth.uid
+        && request.resource.data.created_at == request.time
+        && (!('sent_at' in request.resource.data)
+            || request.resource.data.sent_at == null);
+
+      // Only Firebase Admin SDK / backend dispatcher may stamp sent_at or clean up.
+      allow update, delete: if false;
     }
 
     // =========================================================================

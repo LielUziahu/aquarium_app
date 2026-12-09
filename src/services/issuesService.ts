@@ -28,6 +28,10 @@ import { InFlightActionGuard, isBrowserOffline } from './careLogsService';
 import { AppServiceError, translateFirestoreError } from './errors';
 import { triggerInstantIssueAlertEmail } from './instantEmailService';
 import {
+  collectActiveAdminAndTeacherUids,
+  enqueueTargetedPushNotification,
+} from './pushNotificationsService';
+import {
   canEditOrDeleteCareLogs,
   canManageIssues,
   canReportIssue,
@@ -415,6 +419,26 @@ export async function createIssueReport(
           description,
           appUrl: baseAppUrl || 'https://lieluziahu.github.io/aquarium_app/',
         });
+
+        void (async () => {
+          const recipientUids = await collectActiveAdminAndTeacherUids(
+            aquarium.teacher_ids,
+            true
+          );
+          if (recipientUids.length === 0) return;
+          const locationPrefix = aquarium.location?.trim()
+            ? ` (${aquarium.location.trim()})`
+            : '';
+          await enqueueTargetedPushNotification({
+            recipientUids,
+            title: `תקלה חדשה: ${aquarium.code_or_name}`,
+            body: `${description}${locationPrefix} — דווח ע״י ${currentUser.display_name}`,
+            url: `#/aquariums/${aquarium.id}`,
+            type: 'issue_alert',
+            aquariumId: aquarium.id,
+            createdByUid: currentUser.uid,
+          });
+        })();
 
         return createdIssue;
       } catch (writeErr) {

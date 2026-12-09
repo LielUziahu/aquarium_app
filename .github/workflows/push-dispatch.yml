@@ -1,0 +1,35 @@
+name: Automated Web Push Notification Dispatch
+
+on:
+  schedule:
+    # Dispatches queued per-user FCM push notifications every 5 minutes.
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: 'push-dispatch'
+  cancel-in-progress: false
+
+jobs:
+  dispatch-push-notifications:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install Firebase Admin runtime dependency
+        run: npm install --no-save firebase-admin
+
+      - name: Dispatch targeted Web Push notifications (FCM)
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          APP_URL: 'https://lieluziahu.github.io/aquarium_app/'
+        run: node scripts/push-dispatch.mjs

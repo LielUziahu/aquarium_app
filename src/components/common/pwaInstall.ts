@@ -199,9 +199,11 @@ export function registerPwaServiceWorker(): void {
   swRegistrationAttached = true;
 
   const register = () => {
-    navigator.serviceWorker.register('./sw.js').catch(() => {
-      // Non-fatal in unsupported contexts (e.g. restricted private browsing)
-    });
+    navigator.serviceWorker
+      .register('./firebase-messaging-sw.js', { scope: './' })
+      .catch(() => {
+        // Non-fatal in unsupported contexts (e.g. restricted private browsing)
+      });
   };
 
   if (document.readyState === 'complete') {

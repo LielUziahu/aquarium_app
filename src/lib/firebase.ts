@@ -14,9 +14,21 @@ import {
   persistentMultipleTabManager,
   type Firestore,
 } from 'firebase/firestore';
-import { firebaseConfig, isFirebaseConfigured } from '../firebaseConfig';
+import {
+  firebaseConfig,
+  firebaseVapidKey,
+  getFirebaseMessaging,
+  isFirebaseConfigured,
+  isWebPushConfigured,
+} from '../firebaseConfig';
 
-export { firebaseConfig, isFirebaseConfigured };
+export {
+  firebaseConfig,
+  firebaseVapidKey,
+  getFirebaseMessaging,
+  isFirebaseConfigured,
+  isWebPushConfigured,
+};
 
 export const FIREBASE_NOT_CONFIGURED_ERROR_HE =
   'חיבור Firebase עדיין לא הוגדר. יש להזין את פרטי פרויקט Firebase של mevohaki@gmail.com בקובץ src/firebaseConfig.ts.';

@@ -49,6 +49,10 @@ const ALLOWED_TECH_TOKENS = new Set([
   'kpi',
   'ok',
   'whatsapp',
+  'vapid',
+  'android',
+  'ios',
+  'fcm',
 ]);
 
 // Common English UI words that must NEVER appear as visible labels/buttons/placeholders/headers
@@ -666,15 +670,40 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
     );
     expect(appsScriptSource).toContain("body.type === 'temp_alert'");
     expect(appsScriptSource).toContain('buildTempAlertEmail');
+
+    // End-to-End Web Push (FCM) UI prompt, profile controls, foreground toasts & Admin settings card
+    const pushPromptSource = readFileSync(
+      resolve(SRC_DIR, 'components/common/PushNotificationPrompt.tsx'),
+      'utf8'
+    );
+    expect(pushPromptSource).toMatch(
+      /כדי לקבל עדכונים בזמן אמת על משימות והתראות במתקן,\s*יש לאשר קבלת\s+התראות/
+    );
+    expect(pushPromptSource).toContain('אפשר התראות');
+    expect(pushPromptSource).toContain('window.Notification.requestPermission()');
+    expect(pushPromptSource).toContain('enablePushNotificationsForUser');
+    expect(pushPromptSource).toContain('syncPushTokenIfGranted');
+    expect(pushPromptSource).toContain('הוספה למסך הבית');
+    expect(appSource).toContain('PushNotificationPrompt');
+
+    expect(layoutSource).toContain('התראות דחיפה למכשיר');
+    expect(layoutSource).toContain('הפעל התראות');
+    expect(layoutSource).toContain('subscribeForegroundPushMessages');
+
+    expect(adminSettingsSource).toContain('התראות דחיפה לטלפונים');
+    expect(adminSettingsSource).toContain('isWebPushConfigured');
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
     const filesToAudit = [
       resolve(ROOT, 'index.html'),
       resolve(ROOT, 'public/manifest.webmanifest'),
+      resolve(ROOT, 'public/manifest.json'),
       resolve(ROOT, 'scripts/daily-reminder.mjs'),
       resolve(ROOT, 'scripts/issue-alerts.mjs'),
       resolve(ROOT, 'scripts/qr-print-emails.mjs'),
+      resolve(ROOT, 'scripts/fcm-push.mjs'),
+      resolve(ROOT, 'scripts/push-dispatch.mjs'),
       resolve(ROOT, 'scripts/google-apps-script-mailer.gs'),
       ...walkFiles(SRC_DIR, ['.ts', '.tsx']),
     ];

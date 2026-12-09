@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { sendPushToUsers } from './fcm-push.mjs';
 
 export const ISRAEL_TZ = 'Asia/Jerusalem';
 
@@ -179,6 +180,73 @@ export function collectRelevantRecipientsForAquarium(
 }
 
 /**
+ * Resolves targeted active recipient UIDs for a malfunction push notification:
+ * - Active assigned teachers (`aquarium.teacher_ids`) PLUS all active System Admins.
+ * - Falls back to all active Teachers and Admins if no assigned teachers exist.
+ */
+export function collectRelevantRecipientUidsForAquarium(
+  aquarium,
+  usersById,
+  allUsers = []
+) {
+  const rawTeacherIds = Array.isArray(aquarium?.teacher_ids)
+    ? aquarium.teacher_ids
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter(Boolean)
+    : [];
+
+  const allStaffUids = () => {
+    const uids = new Set();
+    for (const user of allUsers) {
+      if (
+        user &&
+        user.is_active === true &&
+        (user.role === 'admin' || user.role === 'teacher') &&
+        typeof user.uid === 'string' &&
+        user.uid.trim()
+      ) {
+        uids.add(user.uid.trim());
+      }
+    }
+    return Array.from(uids).sort();
+  };
+
+  if (rawTeacherIds.length === 0) {
+    return allStaffUids();
+  }
+
+  const lookupUser = (uid) => {
+    if (usersById instanceof Map) return usersById.get(uid);
+    if (usersById && typeof usersById === 'object') return usersById[uid];
+    return allUsers.find((u) => u && u.uid === uid);
+  };
+
+  const uids = new Set();
+  for (const uid of rawTeacherIds) {
+    const teacher = lookupUser(uid);
+    if (teacher && teacher.is_active === true && typeof teacher.uid === 'string' && teacher.uid.trim()) {
+      uids.add(teacher.uid.trim());
+    }
+  }
+  for (const user of allUsers) {
+    if (
+      user &&
+      user.is_active === true &&
+      user.role === 'admin' &&
+      typeof user.uid === 'string' &&
+      user.uid.trim()
+    ) {
+      uids.add(user.uid.trim());
+    }
+  }
+
+  if (uids.size === 0) {
+    return allStaffUids();
+  }
+  return Array.from(uids).sort();
+}
+
+/**
  * Renders a complete Hebrew RTL HTML email, plain-text fallback, subject, and
  * optional CID photo attachment for a single malfunction report.
  */
@@ -322,12 +390,17 @@ export async function runIssueAlerts() {
     return;
   }
 
-  const [{ cert, getApps, initializeApp }, { FieldValue, getFirestore }, nodemailerMod] =
-    await Promise.all([
-      import('firebase-admin/app'),
-      import('firebase-admin/firestore'),
-      import('nodemailer'),
-    ]);
+  const [
+    { cert, getApps, initializeApp },
+    { FieldValue, getFirestore },
+    { getMessaging },
+    nodemailerMod,
+  ] = await Promise.all([
+    import('firebase-admin/app'),
+    import('firebase-admin/firestore'),
+    import('firebase-admin/messaging'),
+    import('nodemailer'),
+  ]);
   const nodemailer = nodemailerMod.default ?? nodemailerMod;
 
   const serviceAccount = JSON.parse(serviceAccountRaw);
@@ -336,6 +409,7 @@ export async function runIssueAlerts() {
       ? getApps()[0]
       : initializeApp({ credential: cert(serviceAccount) });
   const db = getFirestore(adminApp);
+  const messaging = getMessaging(adminApp);
 
   const issuesSnap = await db
     .collection('issue_reports')
@@ -409,6 +483,40 @@ export async function runIssueAlerts() {
     await db.collection('issue_reports').doc(issue.id).update({
       email_notified_at: FieldValue.serverTimestamp(),
     });
+
+    // Also deliver targeted Web Push notification to those exact recipient UIDs
+    try {
+      const recipientUids = collectRelevantRecipientUidsForAquarium(
+        aquarium,
+        usersById,
+        users
+      );
+      if (recipientUids.length > 0) {
+        const aqName = aquarium?.code_or_name || issue.aquarium_id || 'אקווריום';
+        const pushRes = await sendPushToUsers({
+          db,
+          messaging,
+          users,
+          targetUids: recipientUids,
+          title: `דיווח תקלה חדש — ${aqName}`,
+          body: String(issue.description || 'דווחה תקלה חדשה במתקן').slice(0, 180),
+          url: `#/aquariums/${encodeURIComponent(issue.aquarium_id || '')}`,
+          type: 'issue_alert',
+          aquariumId: issue.aquarium_id || '',
+          appUrl,
+        });
+        if (pushRes.targetedTokens > 0) {
+          console.log(
+            `[issue-alerts] Push sent for issue ${issue.id}: ${pushRes.successCount}/${pushRes.targetedTokens} delivered.`
+          );
+        }
+      }
+    } catch (pushErr) {
+      console.warn(
+        `[issue-alerts] Non-fatal push error for issue ${issue.id}:`,
+        pushErr instanceof Error ? pushErr.message : pushErr
+      );
+    }
 
     sentCount += 1;
     console.log(

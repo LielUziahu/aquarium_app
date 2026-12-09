@@ -39,6 +39,15 @@ export function collectRelevantRecipientsForAquarium(
     | undefined,
   allUsers?: Array<Record<string, unknown>>
 ): string[];
+export function collectRelevantRecipientUidsForAquarium(
+  aquarium: Record<string, unknown> | null | undefined,
+  usersById:
+    | Map<string, Record<string, unknown>>
+    | Record<string, Record<string, unknown>>
+    | null
+    | undefined,
+  allUsers?: Array<Record<string, unknown>>
+): string[];
 export function renderIssueAlertEmail(params: {
   issue: Record<string, unknown>;
   aquarium?: Record<string, unknown> | null;

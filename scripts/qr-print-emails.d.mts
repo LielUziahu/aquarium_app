@@ -38,6 +38,15 @@ export function collectQrPrintRecipients(
     | undefined,
   allUsers?: Array<Record<string, unknown>>
 ): string[];
+export function collectQrPrintRecipientUids(
+  aquarium: Record<string, unknown> | null | undefined,
+  usersById:
+    | Map<string, Record<string, unknown>>
+    | Record<string, Record<string, unknown>>
+    | null
+    | undefined,
+  allUsers?: Array<Record<string, unknown>>
+): string[];
 export function buildQrPrintFileName(
   codeOrName: unknown,
   aquariumId?: string

@@ -31,6 +31,10 @@ import { AppServiceError, translateFirestoreError } from './errors';
 import { triggerInstantNewAquariumEmail } from './instantEmailService';
 import { validateIssuePhotoDataUrl } from './issuesService';
 import {
+  collectActiveAdminAndTeacherUids,
+  enqueueTargetedPushNotification,
+} from './pushNotificationsService';
+import {
   canCloseAquarium,
   canCreateAquarium,
   canDeleteAquarium,
@@ -585,6 +589,40 @@ export async function createAquarium(
       appUrl: baseAppUrl || 'https://lieluziahu.github.io/aquarium_app/',
     });
 
+    // Non-blocking targeted Web Push notifications (new aquarium to admins/teachers + task assignment to students)
+    void (async () => {
+      const adminAndTeacherUids = await collectActiveAdminAndTeacherUids(
+        payload.teacher_ids,
+        false
+      );
+      const locationSuffix = payload.location ? ` (${payload.location})` : '';
+      if (adminAndTeacherUids.length > 0) {
+        await enqueueTargetedPushNotification({
+          recipientUids: adminAndTeacherUids,
+          title: 'אקווריום חדש נוסף למערכת',
+          body: `${payload.code_or_name}${locationSuffix} — נוצר ע״י ${currentUser.display_name}`,
+          url: `#/aquariums/${newRef.id}/qr`,
+          type: 'new_aquarium',
+          aquariumId: newRef.id,
+          createdByUid: currentUser.uid,
+        });
+      }
+      const studentAssignees = payload.member_ids.filter(
+        (uid) => uid !== currentUser.uid
+      );
+      if (studentAssignees.length > 0) {
+        await enqueueTargetedPushNotification({
+          recipientUids: studentAssignees,
+          title: 'שויכת לאקווריום חדש',
+          body: `שויכת לטיפול באקווריום ${payload.code_or_name}${locationSuffix}`,
+          url: `#/aquariums/${newRef.id}`,
+          type: 'task_assigned',
+          aquariumId: newRef.id,
+          createdByUid: currentUser.uid,
+        });
+      }
+    })();
+
     return {
       id: newRef.id,
       code_or_name: payload.code_or_name,
@@ -843,6 +881,45 @@ export async function updateAquarium(
 
   try {
     await updateDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId), patch);
+
+    // Notify newly assigned students, lead student, or supervising teachers via Web Push.
+    const newlyAssignedUids = new Set<string>();
+    if (Array.isArray(patch.member_ids)) {
+      for (const uid of patch.member_ids as string[]) {
+        if (!existing.member_ids.includes(uid)) {
+          newlyAssignedUids.add(uid);
+        }
+      }
+    }
+    if (
+      typeof patch.lead_student_id === 'string' &&
+      patch.lead_student_id !== existing.lead_student_id
+    ) {
+      newlyAssignedUids.add(patch.lead_student_id);
+    }
+    if (Array.isArray(patch.teacher_ids)) {
+      const prevTeachers = existing.teacher_ids ?? [];
+      for (const uid of patch.teacher_ids as string[]) {
+        if (!prevTeachers.includes(uid)) {
+          newlyAssignedUids.add(uid);
+        }
+      }
+    }
+    if (newlyAssignedUids.size > 0) {
+      const aquariumTitle =
+        typeof patch.code_or_name === 'string'
+          ? patch.code_or_name
+          : existing.code_or_name;
+      void enqueueTargetedPushNotification({
+        recipientUids: Array.from(newlyAssignedUids),
+        title: 'שויכת לאקווריום',
+        body: `שויכת לטיפול באקווריום ${aquariumTitle}`,
+        url: `#/aquariums/${aquariumId}`,
+        type: 'task_assigned',
+        aquariumId,
+        createdByUid: currentUser.uid,
+      });
+    }
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון פרטי האקווריום. נסו שוב.')
@@ -1103,6 +1180,18 @@ export async function bulkReassignAquariums(
       }
       await batch.commit();
       updatedCount += chunk.length;
+    }
+
+    if (updatedCount > 0) {
+      void enqueueTargetedPushNotification({
+        recipientUids: normalizedMembers,
+        title: 'העברת בעלות על אקווריומים',
+        body: `שויכת לטיפול ב-${updatedCount} אקווריומים פעילים במערכת`,
+        url: '#/aquariums',
+        type: 'task_assigned',
+        aquariumId: eligibleIds.length === 1 ? eligibleIds[0] : null,
+        createdByUid: currentAdmin.uid,
+      });
     }
 
     return updatedCount;

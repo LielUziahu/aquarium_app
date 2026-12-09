@@ -1,4 +1,5 @@
 import { pathToFileURL } from 'node:url';
+import { sendPushToUsers } from './fcm-push.mjs';
 
 export const ISRAEL_TZ = 'Asia/Jerusalem';
 
@@ -157,6 +158,53 @@ export function collectQrPrintRecipients(aquarium, usersById, allUsers = []) {
   }
 
   return Array.from(recipients).sort();
+}
+
+/**
+ * Collects deduplicated active recipient UIDs for a new aquarium's QR print push:
+ * ALL active System Admins (`role === 'admin'`) PLUS ALL active assigned
+ * supervising teachers listed in `aquarium.teacher_ids`.
+ */
+export function collectQrPrintRecipientUids(aquarium, usersById, allUsers = []) {
+  const uids = new Set();
+  for (const user of allUsers) {
+    if (
+      user &&
+      user.is_active === true &&
+      user.role === 'admin' &&
+      typeof user.uid === 'string' &&
+      user.uid.trim()
+    ) {
+      uids.add(user.uid.trim());
+    }
+  }
+
+  const rawTeacherIds = Array.isArray(aquarium?.teacher_ids)
+    ? aquarium.teacher_ids
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter(Boolean)
+    : [];
+
+  const lookupUser = (uid) => {
+    if (usersById instanceof Map) return usersById.get(uid);
+    if (usersById && typeof usersById === 'object') return usersById[uid];
+    return allUsers.find((u) => u && u.uid === uid);
+  };
+
+  for (const uid of rawTeacherIds) {
+    const teacher = lookupUser(uid);
+    if (
+      teacher &&
+      teacher.is_active === true &&
+      (teacher.role === 'teacher' || teacher.role === 'admin') &&
+      typeof teacher.uid === 'string' &&
+      teacher.uid.trim()
+    ) {
+      uids.add(teacher.uid.trim());
+    }
+  }
+
+  return Array.from(uids).sort();
 }
 
 /**
@@ -445,10 +493,12 @@ export async function runQrPrintEmails() {
   const [
     { cert, getApps, initializeApp },
     { FieldValue, getFirestore },
+    { getMessaging },
     nodemailerMod,
   ] = await Promise.all([
     import('firebase-admin/app'),
     import('firebase-admin/firestore'),
+    import('firebase-admin/messaging'),
     import('nodemailer'),
   ]);
   const nodemailer = nodemailerMod.default ?? nodemailerMod;
@@ -459,6 +509,7 @@ export async function runQrPrintEmails() {
       ? getApps()[0]
       : initializeApp({ credential: cert(serviceAccount) });
   const db = getFirestore(adminApp);
+  const messaging = getMessaging(adminApp);
 
   const aquariumsSnap = await db
     .collection('aquariums')
@@ -512,6 +563,39 @@ export async function runQrPrintEmails() {
     await db.collection('aquariums').doc(aquarium.id).update({
       qr_email_sent_at: FieldValue.serverTimestamp(),
     });
+
+    // Also send targeted Web Push notification to active Admins + assigned Teachers
+    try {
+      const recipientUids = collectQrPrintRecipientUids(aquarium, usersById, users);
+      if (recipientUids.length > 0) {
+        const aqName = aquarium.code_or_name || aquarium.id || 'אקווריום חדש';
+        const loc = typeof aquarium.location === 'string' && aquarium.location.trim()
+          ? ` (${aquarium.location.trim()})`
+          : '';
+        const pushRes = await sendPushToUsers({
+          db,
+          messaging,
+          users,
+          targetUids: recipientUids,
+          title: `קוד QR חדש להדפסה — ${aqName}`,
+          body: `נוצר אקווריום חדש${loc}. לחצו לפתיחת דף הדפסת תווית ה-QR.`,
+          url: `#/aquariums/${encodeURIComponent(aquarium.id)}/qr`,
+          type: 'new_aquarium',
+          aquariumId: aquarium.id,
+          appUrl,
+        });
+        if (pushRes.targetedTokens > 0) {
+          console.log(
+            `[qr-print-emails] Push sent for aquarium ${aquarium.id}: ${pushRes.successCount}/${pushRes.targetedTokens} delivered.`
+          );
+        }
+      }
+    } catch (pushErr) {
+      console.warn(
+        `[qr-print-emails] Non-fatal push error for aquarium ${aquarium.id}:`,
+        pushErr instanceof Error ? pushErr.message : pushErr
+      );
+    }
 
     sentCount += 1;
     console.log(

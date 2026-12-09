@@ -164,14 +164,22 @@ describe('PWA manifest, icons, service worker & index.html audit', () => {
     expect(readPngDimensions(appleIconPath)).toEqual({ width: 180, height: 180 });
   });
 
-  it('includes a safe GitHub Pages service worker and PWA meta tags in index.html', () => {
+  it('includes a safe GitHub Pages unified FCM/PWA service worker, legacy delegate, and PWA meta tags in index.html', () => {
+    const fcmSwPath = resolve(PUBLIC_DIR, 'firebase-messaging-sw.js');
+    expect(existsSync(fcmSwPath)).toBe(true);
+    const fcmSwText = readFileSync(fcmSwPath, 'utf8');
+    expect(fcmSwText).toContain("addEventListener('install'");
+    expect(fcmSwText).toContain("addEventListener('activate'");
+    expect(fcmSwText).toContain("addEventListener('fetch'");
+    expect(fcmSwText).toContain('self.location.origin');
+    expect(fcmSwText).toContain("addEventListener('notificationclick'");
+
     const swPath = resolve(PUBLIC_DIR, 'sw.js');
     expect(existsSync(swPath)).toBe(true);
     const swText = readFileSync(swPath, 'utf8');
-    expect(swText).toContain("addEventListener('install'");
-    expect(swText).toContain("addEventListener('activate'");
-    expect(swText).toContain("addEventListener('fetch'");
-    expect(swText).toContain('self.location.origin');
+    expect(swText).toContain("importScripts('./firebase-messaging-sw.js')");
+
+    expect(existsSync(resolve(PUBLIC_DIR, 'manifest.json'))).toBe(true);
 
     const html = readFileSync(resolve(ROOT, 'index.html'), 'utf8');
     expect(html).toContain('href="./manifest.webmanifest"');
