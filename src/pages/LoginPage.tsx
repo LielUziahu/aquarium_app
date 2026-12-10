@@ -12,7 +12,7 @@ import {
   UserPlus,
 } from 'lucide-react';
 import schoolLogo from '../assets/logo_white.jpg';
-import { useAuth } from '../contexts/AuthContext';
+import { useAuth, type PendingNameInput } from '../contexts/AuthContext';
 import { FIREBASE_NOT_CONFIGURED_ERROR_HE } from '../lib/firebase';
 import {
   hasInvalidHebrewNameChars,
@@ -122,11 +122,7 @@ export function LoginPage() {
 
   const resolvePreLoginName = (): {
     valid: boolean;
-    nameInput?: {
-      firstName: string;
-      lastName: string;
-      graduationYear?: number | null;
-    };
+    nameInput?: PendingNameInput;
   } => {
     const cleanFirst = preLoginFirstName.trim();
     const cleanLast = preLoginLastName.trim();
@@ -169,7 +165,9 @@ export function LoginPage() {
           ? {
               firstName: cleanFirst,
               lastName: cleanLast,
-              graduationYear: parsedGradYear,
+              graduationYear: isValidGraduationYear(parsedGradYear)
+                ? parsedGradYear
+                : null,
             }
           : undefined,
     };
@@ -228,12 +226,8 @@ export function LoginPage() {
     }
 
     const parsedRegYear = regGraduationYear ? Number(regGraduationYear) : null;
-    if (
-      authMode === 'register' &&
-      parsedRegYear !== null &&
-      !isValidGraduationYear(parsedRegYear)
-    ) {
-      setLocalError('יש לבחור שנת סיום לימודים תקינה (2027–2032).');
+    if (authMode === 'register' && !isValidGraduationYear(parsedRegYear)) {
+      setLocalError('יש לבחור שנת סיום לימודים (2027–2032).');
       return;
     }
 
@@ -245,7 +239,7 @@ export function LoginPage() {
           password,
           regFirstName.trim(),
           regLastName.trim(),
-          parsedRegYear
+          isValidGraduationYear(parsedRegYear) ? parsedRegYear : null
         );
       } else {
         await signInWithEmail(email, password);
@@ -473,10 +467,11 @@ export function LoginPage() {
                     htmlFor="prelogin-graduation-year"
                     className="label-field text-xs"
                   >
-                    שנת סיום לימודים
+                    שנת סיום לימודים <span className="text-rose-600">*</span>
                   </label>
                   <select
                     id="prelogin-graduation-year"
+                    required
                     value={preLoginGraduationYear}
                     onChange={(e) => {
                       setPreLoginGraduationYear(e.target.value);
@@ -485,16 +480,15 @@ export function LoginPage() {
                     disabled={submitting || !isConfigured}
                     className="input-field py-2 text-sm"
                   >
-                    <option value="">בחר שנת סיום לימודים</option>
+                    <option value="" disabled>
+                      בחר שנת סיום לימודים
+                    </option>
                     {GRADUATION_YEARS.map((year) => (
                       <option key={year} value={year}>
                         {year}
                       </option>
                     ))}
                   </select>
-                  <p className="mt-1 text-[11px] text-teal-800/80">
-                    לתלמידים — מורים ומנהלים יכולים להשאיר ריק
-                  </p>
                 </div>
               </div>
             )}
@@ -681,10 +675,11 @@ export function LoginPage() {
                         htmlFor="register-graduation-year"
                         className="label-field"
                       >
-                        שנת סיום לימודים
+                        שנת סיום לימודים <span className="text-rose-600">*</span>
                       </label>
                       <select
                         id="register-graduation-year"
+                        required
                         value={regGraduationYear}
                         onChange={(e) => {
                           setRegGraduationYear(e.target.value);
@@ -693,16 +688,15 @@ export function LoginPage() {
                         disabled={submitting || !isConfigured}
                         className="input-field"
                       >
-                        <option value="">בחר שנת סיום לימודים</option>
+                        <option value="" disabled>
+                          בחר שנת סיום לימודים
+                        </option>
                         {GRADUATION_YEARS.map((year) => (
                           <option key={year} value={year}>
                             {year}
                           </option>
                         ))}
                       </select>
-                      <p className="mt-1 text-xs text-slate-500">
-                        לתלמידים — מורים ומנהלים יכולים להשאיר ריק
-                      </p>
                     </div>
                   </div>
                 )}

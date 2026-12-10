@@ -12,7 +12,12 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db, getDbOrThrow } from '../lib/firebase';
-import type { GraduationYear, User, UserRole } from '../types/models';
+import {
+  STAFF_GRADUATION_YEAR,
+  type GraduationYear,
+  type User,
+  type UserRole,
+} from '../types/models';
 import { AppServiceError, translateFirestoreError } from './errors';
 import { isBootstrapAdminEmail, normalizeEmail } from './permissions';
 
@@ -22,9 +27,10 @@ export const HEBREW_NAME_ERROR_HE =
   'יש להזין שם פרטי ושם משפחה באותיות עברית בלבד (לפחות 2 אותיות בכל שדה).';
 
 export const GRADUATION_YEAR_ERROR_HE =
-  'שנת סיום הלימודים חייבת להיות בין 2027 ל-2032.';
+  'שנת סיום הלימודים חייבת להיות בין 2027 ל-2032 (או "צוות" בהרשאת מנהל).';
 
 export function isValidGraduationYear(year: unknown): year is GraduationYear {
+  if (year === STAFF_GRADUATION_YEAR) return true;
   return (
     typeof year === 'number' &&
     Number.isInteger(year) &&
@@ -34,13 +40,15 @@ export function isValidGraduationYear(year: unknown): year is GraduationYear {
 }
 
 export function normalizeGraduationYear(
-  year: number | null | undefined
+  year: GraduationYear | number | string | null | undefined
 ): GraduationYear | null {
-  if (year === null || year === undefined) return null;
-  if (!isValidGraduationYear(year)) {
+  if (year === null || year === undefined || year === '') return null;
+  if (year === STAFF_GRADUATION_YEAR) return STAFF_GRADUATION_YEAR;
+  const num = typeof year === 'string' ? Number(year) : year;
+  if (!isValidGraduationYear(num)) {
     throw new AppServiceError(GRADUATION_YEAR_ERROR_HE, 'validation-error');
   }
-  return year;
+  return num;
 }
 
 const HEBREW_NAME_ALLOWED_PATTERN = /^[\u05D0-\u05EA \-'׳״]+$/;
@@ -407,7 +415,7 @@ export async function updateUserFullName(
   uid: string,
   firstName: string,
   lastName: string,
-  graduationYear?: number | null
+  graduationYear?: GraduationYear | null
 ): Promise<void> {
   const firestore = getDbOrThrow();
   const {

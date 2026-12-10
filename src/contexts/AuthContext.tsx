@@ -40,6 +40,7 @@ import {
 } from '../lib/firebase';
 import {
   DEFAULT_SYSTEM_SETTINGS,
+  type GraduationYear,
   type SystemSettings,
   type User,
 } from '../types/models';
@@ -65,7 +66,7 @@ import {
 export interface PendingNameInput {
   firstName: string;
   lastName: string;
-  graduationYear?: number | null;
+  graduationYear?: GraduationYear | null;
 }
 
 export const PENDING_REG_NAME_STORAGE_KEY = 'aquarium_pending_reg_name';
@@ -93,12 +94,12 @@ export interface AuthContextValue {
     password: string,
     firstName: string,
     lastName: string,
-    graduationYear?: number | null
+    graduationYear?: GraduationYear | null
   ) => Promise<void>;
   completeProfileName: (
     firstName: string,
     lastName: string,
-    graduationYear?: number | null
+    graduationYear?: GraduationYear | null
   ) => Promise<void>;
   signOut: () => Promise<void>;
   clearError: () => void;
@@ -545,7 +546,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       password: string,
       firstName: string,
       lastName: string,
-      graduationYear?: number | null
+      graduationYear?: GraduationYear | null
     ) => {
       if (!configured || !auth) {
         setError(FIREBASE_NOT_CONFIGURED_ERROR_HE);
@@ -553,7 +554,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       let validated: { firstName: string; lastName: string; displayName: string };
-      let validatedGradYear: number | null;
+      let validatedGradYear: GraduationYear | null;
       try {
         validated = validateHebrewFullName(firstName, lastName);
         validatedGradYear = normalizeGraduationYear(graduationYear);
@@ -594,7 +595,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (
       firstName: string,
       lastName: string,
-      graduationYear?: number | null
+      graduationYear?: GraduationYear | null
     ) => {
       const targetUid = auth?.currentUser?.uid ?? firebaseUser?.uid;
       if (!targetUid) {
@@ -604,7 +605,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       let validated: { firstName: string; lastName: string; displayName: string };
-      let validatedGradYear: number | null | undefined = undefined;
+      let validatedGradYear: GraduationYear | null | undefined = undefined;
       try {
         validated = validateHebrewFullName(firstName, lastName);
         if (graduationYear !== undefined) {

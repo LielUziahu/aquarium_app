@@ -21,7 +21,9 @@ import {
 import {
   GRADUATION_YEARS,
   ROLE_LABELS_HE,
+  STAFF_GRADUATION_YEAR,
   type Aquarium,
+  type GraduationYear,
   type SystemSettings,
   type User,
   type UserRole,
@@ -120,11 +122,14 @@ export function AdminUsersTab({
 
     const cleanFirst = editFirstName.trim().replace(/\s+/g, ' ');
     const cleanLast = editLastName.trim().replace(/\s+/g, ' ');
-    const parsedGraduationYear = editGraduationYear.trim()
-      ? Number(editGraduationYear.trim())
-      : null;
+    const trimmedYear = editGraduationYear.trim();
+    const parsedGraduationYear: GraduationYear | null = !trimmedYear
+      ? null
+      : trimmedYear === STAFF_GRADUATION_YEAR
+        ? STAFF_GRADUATION_YEAR
+        : (Number(trimmedYear) as GraduationYear);
     if (parsedGraduationYear !== null && !isValidGraduationYear(parsedGraduationYear)) {
-      setEditNameError('שנת סיום הלימודים חייבת להיות בין 2027 ל-2032.');
+      setEditNameError('שנת סיום הלימודים חייבת להיות בין 2027 ל-2032 או "צוות".');
       return;
     }
 
@@ -139,7 +144,11 @@ export function AdminUsersTab({
       );
       showToast(
         `פרטי המשתמש עודכנו בהצלחה ל-"${cleanFirst} ${cleanLast}"${
-          parsedGraduationYear ? ` (מחזור ${parsedGraduationYear})` : ''
+          parsedGraduationYear === STAFF_GRADUATION_YEAR
+            ? ' (צוות)'
+            : parsedGraduationYear
+              ? ` (מחזור ${parsedGraduationYear})`
+              : ''
         }`,
         'success'
       );
@@ -186,6 +195,8 @@ export function AdminUsersTab({
       if (graduationYearFilter !== 'all') {
         if (graduationYearFilter === 'none') {
           if (isValidGraduationYear(u.graduation_year)) return false;
+        } else if (graduationYearFilter === STAFF_GRADUATION_YEAR) {
+          if (u.graduation_year !== STAFF_GRADUATION_YEAR) return false;
         } else {
           if (u.graduation_year !== Number(graduationYearFilter)) return false;
         }
@@ -567,7 +578,9 @@ export function AdminUsersTab({
                           {isValidGraduationYear(user.graduation_year) && (
                             <span className="inline-flex items-center gap-1 rounded-full border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-bold text-violet-900">
                               <GraduationCap className="h-3 w-3" aria-hidden="true" />
-                              מחזור {user.graduation_year}
+                              {user.graduation_year === STAFF_GRADUATION_YEAR
+                                ? 'צוות'
+                                : `מחזור ${user.graduation_year}`}
                             </span>
                           )}
                         </div>
@@ -1252,6 +1265,7 @@ export function AdminUsersTab({
                 className="input-field"
               >
                 <option value="">בחר שנת סיום לימודים (ללא שנת סיום)</option>
+                <option value={STAFF_GRADUATION_YEAR}>צוות</option>
                 {GRADUATION_YEARS.map((year) => (
                   <option key={year} value={String(year)}>
                     {year}
@@ -1259,7 +1273,7 @@ export function AdminUsersTab({
                 ))}
               </select>
               <p className="mt-1 text-xs text-slate-500">
-                משמש לקיבוץ תלמידים לפי מחזור. עבור מורים, תורנים ומנהלים ניתן להשאיר ריק.
+                משמש לקיבוץ תלמידים לפי מחזור. עבור מורים, תורנים ומנהלים ניתן לבחור &quot;צוות&quot;.
               </p>
             </div>
 

@@ -14,7 +14,7 @@ rules_version = '2';
 //   - first_name: string (optional, 0..60 chars)
 //   - last_name: string (optional, 0..60 chars)
 //   - profile_completed: bool (optional)
-//   - graduation_year: int | null (optional, 2027..2032 or null)
+//   - graduation_year: int | 'צוות' | null (optional, 2027..2032, 'צוות' [Admin-granted only], or null)
 //   - email: string (required, immutable, valid email <= 254 chars; lowercase on create)
 //   - role: string (required, enum: 'admin' | 'teacher' | 'duty' | 'student')
 //   - is_active: bool (required; true on self-create; only admins may toggle)
@@ -528,7 +528,8 @@ service cloud.firestore {
             || data.graduation_year == null
             || (data.graduation_year is int
                 && data.graduation_year >= 2027
-                && data.graduation_year <= 2032))
+                && data.graduation_year <= 2032)
+            || data.graduation_year == 'צוות')
         && isValidEmail(data.email)
         && isValidRole(data.role)
         && data.is_active is bool
@@ -874,7 +875,9 @@ service cloud.firestore {
         && request.resource.data.email == authEmail()
         && request.resource.data.is_active == true
         && request.resource.data.created_at == request.time
-        && canSelfAssignRole(request.resource.data.role);
+        && canSelfAssignRole(request.resource.data.role)
+        && (!('graduation_year' in request.resource.data)
+            || request.resource.data.graduation_year != 'צוות');
 
       // Update rules:
       // 1. Active Admins may update role, is_active, display_name, first_name,
@@ -939,6 +942,11 @@ service cloud.firestore {
             ])
             && request.resource.data.role == resource.data.role
             && request.resource.data.is_active == resource.data.is_active
+            && (!('graduation_year' in request.resource.data)
+                || request.resource.data.graduation_year != 'צוות'
+                || isAdmin()
+                || ('graduation_year' in resource.data
+                    && resource.data.graduation_year == 'צוות'))
           )
           || (
             isActiveUser()

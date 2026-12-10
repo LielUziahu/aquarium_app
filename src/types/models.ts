@@ -37,7 +37,10 @@ export const MAX_DAILY_FEEDINGS = 5;
 export const DAILY_FEEDINGS_OPTIONS = [1, 2, 3, 4, 5] as const;
 
 export const GRADUATION_YEARS = [2027, 2028, 2029, 2030, 2031, 2032] as const;
-export type GraduationYear = (typeof GRADUATION_YEARS)[number];
+export const STAFF_GRADUATION_YEAR = 'צוות' as const;
+export type GraduationYear =
+  | (typeof GRADUATION_YEARS)[number]
+  | typeof STAFF_GRADUATION_YEAR;
 
 export type UserRole = 'admin' | 'teacher' | 'duty' | 'student';
 export type AquariumStatus = 'active' | 'closed';
@@ -68,7 +71,7 @@ export interface User {
   first_name?: string;
   last_name?: string;
   profile_completed?: boolean;
-  graduation_year?: number | null;
+  graduation_year?: GraduationYear | null;
   email: string;
   role: UserRole;
   is_active: boolean;

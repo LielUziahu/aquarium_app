@@ -145,15 +145,7 @@ function CompleteProfileScreen() {
     }
 
     const parsedYear = graduationYearInput ? Number(graduationYearInput) : null;
-    if (requiresGraduationYear && !isValidGraduationYear(parsedYear)) {
-      setFormError('יש לבחור שנת סיום לימודים (2027–2032).');
-      return;
-    }
-    if (
-      !requiresGraduationYear &&
-      parsedYear !== null &&
-      !isValidGraduationYear(parsedYear)
-    ) {
+    if (!isValidGraduationYear(parsedYear)) {
       setFormError('יש לבחור שנת סיום לימודים (2027–2032).');
       return;
     }
@@ -274,18 +266,11 @@ function CompleteProfileScreen() {
 
             <div>
               <label htmlFor="complete-graduation-year" className="label-field">
-                שנת סיום לימודים{' '}
-                {requiresGraduationYear ? (
-                  <span className="text-rose-600">*</span>
-                ) : (
-                  <span className="text-xs font-normal text-slate-400">
-                    (אופציונלי)
-                  </span>
-                )}
+                שנת סיום לימודים <span className="text-rose-600">*</span>
               </label>
               <select
                 id="complete-graduation-year"
-                required={requiresGraduationYear}
+                required
                 value={graduationYearInput}
                 onChange={(e) => {
                   setGraduationYearInput(e.target.value);
@@ -294,7 +279,9 @@ function CompleteProfileScreen() {
                 disabled={saving}
                 className="input-field"
               >
-                <option value="">בחר שנת סיום לימודים</option>
+                <option value="" disabled>
+                  בחר שנת סיום לימודים
+                </option>
                 {GRADUATION_YEARS.map((year) => (
                   <option key={year} value={year}>
                     {year}
