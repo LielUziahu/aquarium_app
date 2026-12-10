@@ -181,23 +181,13 @@ service cloud.firestore {
     // =========================================================================
 
     function authEmail() {
-      return isAuthenticated()
-        && 'email' in request.auth.token
-        && request.auth.token.email is string
-        ? request.auth.token.email.lower()
-        : '';
+      return request.auth.token.email.lower();
     }
 
     function isBootstrapAdmin() {
       return isAuthenticated()
-        && (
-          ('email_verified' in request.auth.token
-            && request.auth.token.email_verified == true)
-          || ('firebase' in request.auth.token
-            && request.auth.token.firebase is map
-            && 'sign_in_provider' in request.auth.token.firebase
-            && request.auth.token.firebase.sign_in_provider == 'microsoft.com')
-        )
+        && (request.auth.token.email_verified == true
+          || request.auth.token.firebase.sign_in_provider == 'microsoft.com')
         && authEmail() in ['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com'];
     }
 
@@ -207,21 +197,7 @@ service cloud.firestore {
 
     function studentsCanViewAll() {
       return exists(/databases/$(database)/documents/system_settings/default)
-        && 'students_view_all_aquariums' in get(/databases/$(database)/documents/system_settings/default).data
-        && get(/databases/$(database)/documents/system_settings/default).data.students_view_all_aquariums == true;
-    }
-
-    function groupMembersCanEdit() {
-      return exists(/databases/$(database)/documents/system_settings/default)
-        && 'group_members_can_edit_aquarium' in get(/databases/$(database)/documents/system_settings/default).data
-        && get(/databases/$(database)/documents/system_settings/default).data.group_members_can_edit_aquarium == true;
-    }
-
-    function isTvDisplayEnabled() {
-      // Defaults to true when absent so the read-only Smart TV wallboard works
-      // out of the box; Admins can toggle it off anytime in System Settings.
-      return !exists(/databases/$(database)/documents/system_settings/default)
-        || get(/databases/$(database)/documents/system_settings/default).data.get('enable_tv_display', true) == true;
+        && get(/databases/$(database)/documents/system_settings/default).data.get('students_view_all_aquariums', false) == true;
     }
 
     // =========================================================================
@@ -244,8 +220,8 @@ service cloud.firestore {
     }
 
     function isAdminOrTeacher() {
-      return isAdmin()
-        || (isActiveUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher');
+      return isBootstrapAdmin()
+        || (isActiveUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'teacher']);
     }
 
     // =========================================================================
@@ -258,11 +234,6 @@ service cloud.firestore {
             || request.auth.uid in data.member_ids);
     }
 
-    function isAquariumMemberById(aquariumId) {
-      return exists(/databases/$(database)/documents/aquariums/$(aquariumId))
-        && isAquariumMemberData(get(/databases/$(database)/documents/aquariums/$(aquariumId)).data);
-    }
-
     function isWeekendOrHolidayAquariumData(data) {
       return ('needs_holiday_care' in data && data.needs_holiday_care == true)
         || (5 in data.schedule_days)
@@ -270,11 +241,12 @@ service cloud.firestore {
     }
 
     function isActiveAquariumAuthorized(aquariumId) {
+      let aq = get(/databases/$(database)/documents/aquariums/$(aquariumId)).data;
       return exists(/databases/$(database)/documents/aquariums/$(aquariumId))
-        && get(/databases/$(database)/documents/aquariums/$(aquariumId)).data.status == 'active'
+        && aq.status == 'active'
         && (isAdminOrTeacher()
-            || isAquariumMemberData(get(/databases/$(database)/documents/aquariums/$(aquariumId)).data)
-            || (isDuty() && isWeekendOrHolidayAquariumData(get(/databases/$(database)/documents/aquariums/$(aquariumId)).data)));
+            || isAquariumMemberData(aq)
+            || (isDuty() && isWeekendOrHolidayAquariumData(aq)));
     }
 
     // =========================================================================
@@ -296,32 +268,26 @@ service cloud.firestore {
 
       function isPreapprovedAdmin() {
         return isAuthenticated()
-          && (('email_verified' in request.auth.token && request.auth.token.email_verified == true)
-            || ('firebase' in request.auth.token && request.auth.token.firebase is map && 'sign_in_provider' in request.auth.token.firebase && request.auth.token.firebase.sign_in_provider == 'microsoft.com'))
+          && (request.auth.token.get('email_verified', false) == true
+            || request.auth.token.firebase.sign_in_provider == 'microsoft.com')
           && exists(/databases/$(database)/documents/system_settings/default)
-          && 'preapproved_admins' in get(/databases/$(database)/documents/system_settings/default).data
-          && get(/databases/$(database)/documents/system_settings/default).data.preapproved_admins is list
-          && authEmail() in get(/databases/$(database)/documents/system_settings/default).data.preapproved_admins;
+          && authEmail() in get(/databases/$(database)/documents/system_settings/default).data.get('preapproved_admins', []);
       }
 
       function isPreapprovedTeacher() {
         return isAuthenticated()
-          && (('email_verified' in request.auth.token && request.auth.token.email_verified == true)
-            || ('firebase' in request.auth.token && request.auth.token.firebase is map && 'sign_in_provider' in request.auth.token.firebase && request.auth.token.firebase.sign_in_provider == 'microsoft.com'))
+          && (request.auth.token.get('email_verified', false) == true
+            || request.auth.token.firebase.sign_in_provider == 'microsoft.com')
           && exists(/databases/$(database)/documents/system_settings/default)
-          && 'preapproved_teachers' in get(/databases/$(database)/documents/system_settings/default).data
-          && get(/databases/$(database)/documents/system_settings/default).data.preapproved_teachers is list
-          && authEmail() in get(/databases/$(database)/documents/system_settings/default).data.preapproved_teachers;
+          && authEmail() in get(/databases/$(database)/documents/system_settings/default).data.get('preapproved_teachers', []);
       }
 
       function isPreapprovedDuty() {
         return isAuthenticated()
-          && (('email_verified' in request.auth.token && request.auth.token.email_verified == true)
-            || ('firebase' in request.auth.token && request.auth.token.firebase is map && 'sign_in_provider' in request.auth.token.firebase && request.auth.token.firebase.sign_in_provider == 'microsoft.com'))
+          && (request.auth.token.get('email_verified', false) == true
+            || request.auth.token.firebase.sign_in_provider == 'microsoft.com')
           && exists(/databases/$(database)/documents/system_settings/default)
-          && 'preapproved_duty' in get(/databases/$(database)/documents/system_settings/default).data
-          && get(/databases/$(database)/documents/system_settings/default).data.preapproved_duty is list
-          && authEmail() in get(/databases/$(database)/documents/system_settings/default).data.preapproved_duty;
+          && authEmail() in get(/databases/$(database)/documents/system_settings/default).data.get('preapproved_duty', []);
       }
 
       function canSelfAssignRole(role) {
@@ -678,7 +644,9 @@ service cloud.firestore {
           || studentsCanViewAll()
           || isAquariumMemberData(resource.data)
         ))
-        || (isTvDisplayEnabled() && resource != null && resource.data.status == 'active');
+        || ((!exists(/databases/$(database)/documents/system_settings/default)
+          || get(/databases/$(database)/documents/system_settings/default).data.get('enable_tv_display', true) == true)
+          && resource != null && resource.data.status == 'active');
 
       allow create: if isActiveUser()
         && isValidAquarium(aquariumId, request.resource.data)
@@ -688,15 +656,6 @@ service cloud.firestore {
         && (!('daily_feedings_count' in request.resource.data)
           || request.resource.data.daily_feedings_count == 1
           || isAdmin())
-        && (!('requires_temp_check' in request.resource.data)
-          || request.resource.data.requires_temp_check == false
-          || isAdminOrTeacher())
-        && (!('temp_min_c' in request.resource.data)
-          || request.resource.data.temp_min_c == null
-          || isAdminOrTeacher())
-        && (!('temp_max_c' in request.resource.data)
-          || request.resource.data.temp_max_c == null
-          || isAdminOrTeacher())
         && request.resource.data.status == 'active'
         && request.resource.data.closed_at == null
         && request.resource.data.created_at == request.time
@@ -704,7 +663,10 @@ service cloud.firestore {
         && (
           isAdminOrTeacher()
           || (
-            request.resource.data.lead_student_id == request.auth.uid
+            (!('requires_temp_check' in request.resource.data) || request.resource.data.requires_temp_check == false)
+            && (!('temp_min_c' in request.resource.data) || request.resource.data.temp_min_c == null)
+            && (!('temp_max_c' in request.resource.data) || request.resource.data.temp_max_c == null)
+            && request.resource.data.lead_student_id == request.auth.uid
             && request.auth.uid in request.resource.data.member_ids
           )
         );
@@ -783,6 +745,11 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin();
+
+      function groupMembersCanEdit() {
+        return exists(/databases/$(database)/documents/system_settings/default)
+          && get(/databases/$(database)/documents/system_settings/default).data.get('group_members_can_edit_aquarium', false) == true;
+      }
     }
 
     // =========================================================================
@@ -790,6 +757,11 @@ service cloud.firestore {
     // =========================================================================
 
     match /care_logs/{logId} {
+      function isAquariumMemberById(aquariumId) {
+        return exists(/databases/$(database)/documents/aquariums/$(aquariumId))
+          && isAquariumMemberData(get(/databases/$(database)/documents/aquariums/$(aquariumId)).data);
+      }
+
       function isValidCareLog(logId, data) {
         return hasOnlyAllowedFields([
             'id',
@@ -860,7 +832,8 @@ service cloud.firestore {
           || studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
         ))
-        || isTvDisplayEnabled();
+        || (!exists(/databases/$(database)/documents/system_settings/default)
+          || get(/databases/$(database)/documents/system_settings/default).data.get('enable_tv_display', true) == true);
 
       // Admin, Teacher, assigned group member, or Duty (on weekend/holiday aquariums)
       // can create care logs ONLY on active aquariums.
@@ -904,6 +877,11 @@ service cloud.firestore {
     // =========================================================================
 
     match /issue_reports/{issueId} {
+      function isAquariumMemberById(aquariumId) {
+        return exists(/databases/$(database)/documents/aquariums/$(aquariumId))
+          && isAquariumMemberData(get(/databases/$(database)/documents/aquariums/$(aquariumId)).data);
+      }
+
       function isValidIssueReport(issueId, data) {
         return hasOnlyAllowedFields([
             'id',
@@ -961,7 +939,9 @@ service cloud.firestore {
           || studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
         ))
-        || (isTvDisplayEnabled() && resource != null && resource.data.status in ['open', 'in_progress']);
+        || ((!exists(/databases/$(database)/documents/system_settings/default)
+          || get(/databases/$(database)/documents/system_settings/default).data.get('enable_tv_display', true) == true)
+          && resource != null && resource.data.status in ['open', 'in_progress']);
 
       // Independent malfunction reporting: completely decoupled from care_logs
       // and schedule_days; allowed for Admin, Teacher, assigned group member,
