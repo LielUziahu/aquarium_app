@@ -142,6 +142,9 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
       ? data.notificationsEnabled
       : fcmTokens.length > 0;
   const lastTokenUpdate = (data.lastTokenUpdate as Timestamp | null) ?? null;
+  const pwaInstalled = Boolean(data.pwaInstalled);
+  const lastStandaloneOpenAt =
+    (data.lastStandaloneOpenAt as Timestamp | null) ?? null;
 
   return {
     uid,
@@ -160,6 +163,8 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
     fcmTokens,
     notificationsEnabled,
     lastTokenUpdate,
+    pwaInstalled,
+    lastStandaloneOpenAt,
   };
 }
 
@@ -519,5 +524,20 @@ export async function removeUserFcmToken(
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון הגדרת ההתראות למכשיר.')
     );
+  }
+}
+
+/**
+ * Records that the user opened or installed the app from their mobile Home Screen (PWA standalone mode).
+ */
+export async function recordUserPwaInstalled(uid: string): Promise<void> {
+  if (!uid || !db) return;
+  try {
+    await updateDoc(doc(db, USERS_COLLECTION, uid), {
+      pwaInstalled: true,
+      lastStandaloneOpenAt: serverTimestamp(),
+    });
+  } catch {
+    // Non-fatal telemetry: never block app usage.
   }
 }

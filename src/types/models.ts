@@ -76,6 +76,8 @@ export interface User {
   fcmTokens?: string[];
   notificationsEnabled?: boolean;
   lastTokenUpdate?: Timestamp | null;
+  pwaInstalled?: boolean;
+  lastStandaloneOpenAt?: Timestamp | null;
 }
 
 export type PushNotificationType =

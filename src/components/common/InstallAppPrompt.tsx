@@ -1,21 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Download,
   MoreVertical,
   PlusSquare,
   Share,
   Smartphone,
-  X,
 } from 'lucide-react';
 import schoolLogo from '../../assets/logo_white.jpg';
+import { useAuth } from '../../contexts/AuthContext';
+import { recordUserPwaInstalled } from '../../services/usersService';
 import { Modal } from './Modal';
 import { useToast } from './ToastContext';
 import {
-  dismissInstallPrompt,
   getCurrentInstallPlatform,
   getDeferredInstallPrompt,
-  isInstallPromptDismissed,
-  isPwaMarkedInstalled,
   subscribeInstallPrompt,
   triggerNativeInstall,
   type BeforeInstallPromptEvent,
@@ -32,32 +30,37 @@ export function InstallAppPrompt({
   onManualClose,
 }: InstallAppPromptProps) {
   const { showToast } = useToast();
+  const { userProfile } = useAuth();
   const [platform, setPlatform] = useState<InstallPlatform>(() =>
     getCurrentInstallPlatform()
   );
   const [deferredPrompt, setDeferredPrompt] =
     useState<BeforeInstallPromptEvent | null>(() => getDeferredInstallPrompt());
-  const [installed, setInstalled] = useState<boolean>(
-    () => getCurrentInstallPlatform() === 'standalone' || isPwaMarkedInstalled()
-  );
-  const [dismissed, setDismissed] = useState<boolean>(() =>
-    isInstallPromptDismissed()
-  );
+  const [dismissedThisLoad, setDismissedThisLoad] = useState<boolean>(false);
   const [installing, setInstalling] = useState(false);
+  const recordedStandaloneRef = useRef<string | null>(null);
+
+  const isStandalone = platform === 'standalone';
 
   useEffect(() => {
     const syncState = () => {
       const currentPlatform = getCurrentInstallPlatform();
       setPlatform(currentPlatform);
       setDeferredPrompt(getDeferredInstallPrompt());
-      setInstalled(
-        currentPlatform === 'standalone' || isPwaMarkedInstalled()
-      );
     };
 
     syncState();
     return subscribeInstallPrompt(syncState);
   }, []);
+
+  // Automatically record Home Screen installation in Firestore whenever opened in standalone mode
+  useEffect(() => {
+    if (!userProfile?.uid || !userProfile.is_active) return;
+    if (!isStandalone) return;
+    if (recordedStandaloneRef.current === userProfile.uid) return;
+    recordedStandaloneRef.current = userProfile.uid;
+    void recordUserPwaInstalled(userProfile.uid);
+  }, [userProfile?.uid, userProfile?.is_active, isStandalone]);
 
   const handleNativeInstall = async () => {
     if (installing) return;
@@ -65,12 +68,14 @@ export function InstallAppPrompt({
     try {
       const outcome = await triggerNativeInstall();
       if (outcome === 'accepted') {
-        setInstalled(true);
+        if (userProfile?.uid && userProfile.is_active) {
+          void recordUserPwaInstalled(userProfile.uid);
+        }
+        setDismissedThisLoad(true);
         onManualClose?.();
         showToast('האפליקציה נוספה למסך הבית בהצלחה!', 'success');
       } else if (outcome === 'dismissed') {
-        dismissInstallPrompt();
-        setDismissed(true);
+        setDismissedThisLoad(true);
         onManualClose?.();
       }
     } finally {
@@ -78,19 +83,19 @@ export function InstallAppPrompt({
     }
   };
 
-  const handleDismissAutoBanner = () => {
-    dismissInstallPrompt();
-    setDismissed(true);
+  const handleDismissForThisVisit = () => {
+    setDismissedThisLoad(true);
+    onManualClose?.();
   };
 
-  const renderInstallBody = (isModal: boolean) => {
+  const renderInstallBody = () => {
     // 1. Native Android / Chromium 1-tap install prompt
     if (deferredPrompt) {
       return (
         <div className="space-y-3">
           <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-            הוסיפו את מערכת האקווריומים למסך הבית של המכשיר לגישה מהירה בלחיצה
-            אחת, בדיוק כמו אפליקציה.
+            כדי להשתמש במערכת בנוחות ולקבל התראות לטלפון, יש לשמור את האפליקציה
+            במסך הבית של המכשיר.
           </p>
           <div className="flex flex-wrap items-center gap-2">
             <button
@@ -104,16 +109,6 @@ export function InstallAppPrompt({
                 {installing ? 'פותח חלון התקנה...' : 'הוספה למסך הבית'}
               </span>
             </button>
-            {!isModal && (
-              <button
-                type="button"
-                onClick={handleDismissAutoBanner}
-                disabled={installing}
-                className="btn-secondary py-2.5 px-3.5 text-xs"
-              >
-                לא עכשיו
-              </button>
-            )}
           </div>
         </div>
       );
@@ -155,7 +150,7 @@ export function InstallAppPrompt({
                 <strong className="font-bold text-slate-900">
                   &quot;הוספה&quot;
                 </strong>
-                .
+                , ופתחו את האפליקציה מהאייקון במסך הבית.
               </span>
             </li>
           </ol>
@@ -164,18 +159,6 @@ export function InstallAppPrompt({
             <p className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
               בספארי הפעולה זמינה ישירות מכפתור השיתוף בתחתית המסך.
             </p>
-          )}
-
-          {!isModal && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={handleDismissAutoBanner}
-                className="btn-secondary py-2 px-3.5 text-xs"
-              >
-                לא עכשיו
-              </button>
-            </div>
           )}
         </div>
       );
@@ -186,7 +169,8 @@ export function InstallAppPrompt({
       return (
         <div className="space-y-3">
           <p className="text-xs leading-relaxed text-slate-600 sm:text-sm">
-            שמרו את המערכת במסך הבית של הטלפון לגישה מהירה ב-2 צעדים:
+            כדי להשתמש במערכת בנוחות ולקבל התראות לטלפון, יש לשמור את האפליקציה
+            במסך הבית ב-2 צעדים:
           </p>
           <ol className="space-y-2 text-xs text-slate-700 sm:text-sm">
             <li className="flex items-start gap-2.5 rounded-xl bg-slate-50 px-3 py-2">
@@ -216,17 +200,6 @@ export function InstallAppPrompt({
               </span>
             </li>
           </ol>
-          {!isModal && (
-            <div className="flex justify-end">
-              <button
-                type="button"
-                onClick={handleDismissAutoBanner}
-                className="btn-secondary py-2 px-3.5 text-xs"
-              >
-                לא עכשיו
-              </button>
-            </div>
-          )}
         </div>
       );
     }
@@ -248,89 +221,51 @@ export function InstallAppPrompt({
     );
   };
 
-  // Automatic post-login banner shows only when not installed, not dismissed, and either mobile or installable
-  const shouldShowAutoBanner =
-    !installed &&
-    !dismissed &&
+  // Show popup on EVERY app load when NOT running from Home Screen (standalone) on mobile or installable browsers
+  const shouldAutoPopup =
+    !isStandalone &&
+    !dismissedThisLoad &&
     (Boolean(deferredPrompt) ||
       platform === 'android' ||
       platform === 'ios-safari' ||
       platform === 'ios-other');
 
-  return (
-    <>
-      {shouldShowAutoBanner && (
-        <aside
-          dir="rtl"
-          aria-label="התקנת האפליקציה במסך הבית"
-          className="no-print mb-5 rounded-2xl border border-teal-200 bg-white p-4 text-right shadow-sm ring-1 ring-teal-500/10"
-        >
-          <div className="flex items-start gap-3">
-            <img
-              src={schoolLogo}
-              alt="סמל המגמה לחקלאות ימית מבואות ים"
-              className="h-12 w-12 shrink-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm object-contain"
-            />
-            <div className="min-w-0 flex-1 space-y-2">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-extrabold text-slate-900 sm:text-base">
-                    הוספת האפליקציה למסך הבית
-                  </h2>
-                  <p className="text-xs font-medium text-teal-700">
-                    מערכת ניהול אקווריומים • מבואות ים
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleDismissAutoBanner}
-                  aria-label="סגירת הצעת התקנה"
-                  className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                >
-                  <X className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
-              {renderInstallBody(false)}
-            </div>
-          </div>
-        </aside>
-      )}
+  const isModalOpen = (manualOpen && !isStandalone) || shouldAutoPopup;
 
-      {/* Manual install modal triggered from navigation menu/header */}
-      <Modal
-        isOpen={manualOpen && !installed}
-        onClose={() => onManualClose?.()}
-        title="התקנת האפליקציה במסך הבית"
-        subtitle="מערכת ניהול אקווריומים • המגמה לחקלאות ימית, מבואות ים"
-        footer={
-          <button
-            type="button"
-            onClick={() => onManualClose?.()}
-            className="btn-secondary"
-          >
-            סגירה
-          </button>
-        }
-      >
-        <div className="space-y-4">
-          <div className="flex items-center gap-3 rounded-2xl border border-teal-100 bg-teal-50/50 p-3">
-            <img
-              src={schoolLogo}
-              alt="סמל המגמה לחקלאות ימית מבואות ים"
-              className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm object-contain"
-            />
-            <div>
-              <div className="text-sm font-extrabold text-slate-900">
-                אקווריומים • מבואות ים
-              </div>
-              <div className="text-xs text-teal-800">
-                גישה ישירה ומהירה ממסך הבית
-              </div>
+  return (
+    <Modal
+      isOpen={isModalOpen}
+      onClose={handleDismissForThisVisit}
+      title="יש להוסיף את האפליקציה למסך הבית"
+      subtitle="מערכת ניהול אקווריומים • המגמה לחקלאות ימית, מבואות ים"
+      footer={
+        <button
+          type="button"
+          onClick={handleDismissForThisVisit}
+          className="btn-secondary"
+        >
+          {manualOpen ? 'סגירה' : 'הבנתי, אמשיך בינתיים'}
+        </button>
+      }
+    >
+      <div className="space-y-4">
+        <div className="flex items-center gap-3 rounded-2xl border border-teal-100 bg-teal-50/50 p-3">
+          <img
+            src={schoolLogo}
+            alt="סמל המגמה לחקלאות ימית מבואות ים"
+            className="h-14 w-14 shrink-0 rounded-2xl border border-slate-200 bg-white p-1 shadow-sm object-contain"
+          />
+          <div>
+            <div className="text-sm font-extrabold text-slate-900">
+              אקווריומים • מבואות ים
+            </div>
+            <div className="text-xs text-teal-800">
+              גישה מהירה ממסך הבית וקבלת התראות לטלפון
             </div>
           </div>
-          {renderInstallBody(true)}
         </div>
-      </Modal>
-    </>
+        {renderInstallBody()}
+      </div>
+    </Modal>
   );
 }

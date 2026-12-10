@@ -101,7 +101,7 @@ describe('firestore.rules static & RBAC policy audit (Spec §§4, 5, 8, 10)', ()
       /affectedKeys\(\)\.hasOnly\(\[\s*'role',\s*'is_active',\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year'\s*\]\)/
     );
     expect(usersBlock).toMatch(
-      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year',\s*'fcmTokens',\s*'notificationsEnabled',\s*'lastTokenUpdate'\s*\]\)/
+      /affectedKeys\(\)\.hasOnly\(\[\s*'display_name',\s*'first_name',\s*'last_name',\s*'profile_completed',\s*'graduation_year',\s*'fcmTokens',\s*'notificationsEnabled',\s*'lastTokenUpdate',\s*'pwaInstalled',\s*'lastStandaloneOpenAt'\s*\]\)/
     );
     expect(usersBlock).toContain("affectedKeys().hasOnly(['role'])");
     expect(usersBlock).toContain('isBootstrapAdmin() || isPreapprovedAdmin()');

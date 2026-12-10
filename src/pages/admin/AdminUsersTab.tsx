@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bell,
   CalendarClock,
   CheckCircle2,
   ChevronDown,
@@ -10,6 +11,7 @@ import {
   Search,
   Shield,
   ShieldAlert,
+  Smartphone,
   Trash2,
   UserCheck,
   UserMinus,
@@ -574,6 +576,32 @@ export function AdminUsersTab({
                             הצטרף: {formatIsraelShortDate(user.created_at)}
                           </p>
                         )}
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                              user.pwaInstalled
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-500'
+                            }`}
+                          >
+                            <Smartphone className="h-3 w-3" aria-hidden="true" />
+                            {user.pwaInstalled ? 'מסך הבית' : 'דפדפן בלבד'}
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${
+                              user.notificationsEnabled &&
+                              (user.fcmTokens?.length ?? 0) > 0
+                                ? 'border-teal-200 bg-teal-50 text-teal-800'
+                                : 'border-slate-200 bg-slate-50 text-slate-500'
+                            }`}
+                          >
+                            <Bell className="h-3 w-3" aria-hidden="true" />
+                            {user.notificationsEnabled &&
+                            (user.fcmTokens?.length ?? 0) > 0
+                              ? 'התראות פעילות'
+                              : 'ללא התראות'}
+                          </span>
+                        </div>
                       </td>
 
                       <td className="px-4 py-3.5 align-top">

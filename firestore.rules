@@ -8,7 +8,7 @@ rules_version = '2';
 //
 // Collection: users/{uid}
 // Document ID: Firebase Auth UID (string, 1..128 chars)
-// Fields (strict schema — 6 required + 7 optional fields, no extraneous keys):
+// Fields (strict schema — 6 required + 9 optional fields, no extraneous keys):
 //   - uid: string (required, immutable, == document ID, 1..128 chars)
 //   - display_name: string (required, trimmed non-empty, 1..120 chars)
 //   - first_name: string (optional, 0..60 chars)
@@ -22,6 +22,8 @@ rules_version = '2';
 //   - fcmTokens: list<string> (optional, 0..15 FCM registration tokens, each 20..512 chars; owner-editable only)
 //   - notificationsEnabled: bool (optional; owner-editable only)
 //   - lastTokenUpdate: timestamp | null (optional; owner-editable only)
+//   - pwaInstalled: bool (optional; owner-editable only)
+//   - lastStandaloneOpenAt: timestamp | null (optional; owner-editable only)
 // Note on directory reads:
 //   - Unauthenticated users cannot read any user document.
 //   - Deactivated users may only `get` their own users/{uid} doc so the UI can
@@ -504,7 +506,9 @@ service cloud.firestore {
           'created_at',
           'fcmTokens',
           'notificationsEnabled',
-          'lastTokenUpdate'
+          'lastTokenUpdate',
+          'pwaInstalled',
+          'lastStandaloneOpenAt'
         ])
         && hasRequiredFields([
           'uid',
@@ -533,7 +537,11 @@ service cloud.firestore {
         && (!('notificationsEnabled' in data) || data.notificationsEnabled is bool)
         && (!('lastTokenUpdate' in data)
             || data.lastTokenUpdate == null
-            || data.lastTokenUpdate is timestamp);
+            || data.lastTokenUpdate is timestamp)
+        && (!('pwaInstalled' in data) || data.pwaInstalled is bool)
+        && (!('lastStandaloneOpenAt' in data)
+            || data.lastStandaloneOpenAt == null
+            || data.lastStandaloneOpenAt is timestamp);
     }
 
     function isValidAquarium(aquariumId, data) {
@@ -876,8 +884,9 @@ service cloud.firestore {
       //    from demoting or deactivating themselves.
       // 2. Any active owner (Admin, Teacher, Duty, or Student) may update ONLY their
       //    own display_name, first_name, last_name, profile_completed,
-      //    graduation_year, fcmTokens, notificationsEnabled, or lastTokenUpdate
-      //    (keeping role, is_active, uid, email, and created_at unchanged).
+      //    graduation_year, fcmTokens, notificationsEnabled, lastTokenUpdate,
+      //    pwaInstalled, or lastStandaloneOpenAt (keeping role, is_active, uid,
+      //    email, and created_at unchanged).
       // 3. Active owners with a verified email matching their stored email may
       //    self-upgrade ONLY 'role' (keeping is_active and display_name
       //    unchanged) strictly when qualifying as bootstrap/preapproved admin,
@@ -924,7 +933,9 @@ service cloud.firestore {
               'graduation_year',
               'fcmTokens',
               'notificationsEnabled',
-              'lastTokenUpdate'
+              'lastTokenUpdate',
+              'pwaInstalled',
+              'lastStandaloneOpenAt'
             ])
             && request.resource.data.role == resource.data.role
             && request.resource.data.is_active == resource.data.is_active
