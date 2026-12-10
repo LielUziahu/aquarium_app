@@ -53,11 +53,24 @@ export interface ReminderSummary {
   openIssues: ReminderOpenIssue[];
   recipientEmails: string[];
   staffRecipientUids?: string[];
+  adminEmails?: string[];
+  adminUids?: string[];
   hasAlerts: boolean;
   hasStudentPendingTasks: boolean;
 }
 
+export interface TeacherAssignedSummary {
+  teacherUid: string;
+  teacherName: string;
+  teacherEmail: string;
+  summary: ReminderSummary;
+}
+
 export function getIsraelHourAndDateKey(date?: Date): IsraelHourInfo;
+export function getReminderSlotForHour(
+  hour: number,
+  forceSend?: boolean
+): '1300' | '1500' | 'force' | null;
 export function shouldRunAtCurrentHour(hour: number, forceSend?: boolean): boolean;
 export function escapeHtml(value: unknown): string;
 export function buildReminderSummary(input: {
@@ -68,6 +81,14 @@ export function buildReminderSummary(input: {
   dateKey: string;
   dayOfWeek: number;
 }): ReminderSummary;
+export function buildTeacherAssignedSummaries(input: {
+  aquariums?: Array<Record<string, unknown>>;
+  careLogs?: Array<Record<string, unknown>>;
+  issues?: Array<Record<string, unknown>>;
+  users?: Array<Record<string, unknown>>;
+  dateKey: string;
+  dayOfWeek: number;
+}): TeacherAssignedSummary[];
 export function buildStudentPendingPushNotifications(input: {
   aquariums?: Array<Record<string, unknown>>;
   untreatedScheduled?: ReminderUntreatedTank[];

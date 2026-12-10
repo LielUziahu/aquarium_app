@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   buildReminderSummary,
   buildStudentPendingPushNotifications,
+  buildTeacherAssignedSummaries,
   escapeHtml,
   getIsraelHourAndDateKey,
+  getReminderSlotForHour,
   renderReminderHtmlEmail,
   renderReminderSubject,
   renderReminderTextFallback,
@@ -19,10 +21,11 @@ describe('scripts/daily-reminder.mjs (13:00 Israel Time automated reminder)', ()
     expect(summer10Utc.dayOfWeek).toBe(3);
     expect(shouldRunAtCurrentHour(summer10Utc.hour, false)).toBe(true);
 
-    // Summer 2026-07-15 11:00 UTC = 14:00 IDT -> skipped
+    // Summer 2026-07-15 11:00 UTC = 14:00 IDT -> falls in 13:00 slot (deduplicated per day)
     const summer11Utc = getIsraelHourAndDateKey(new Date('2026-07-15T11:00:00Z'));
     expect(summer11Utc.hour).toBe(14);
-    expect(shouldRunAtCurrentHour(summer11Utc.hour, false)).toBe(false);
+    expect(getReminderSlotForHour(summer11Utc.hour, false)).toBe('1300');
+    expect(shouldRunAtCurrentHour(summer11Utc.hour, false)).toBe(true);
     expect(shouldRunAtCurrentHour(summer11Utc.hour, true)).toBe(true);
 
     // Winter 2026-12-06 10:00 UTC = 12:00 IST -> skipped
@@ -30,17 +33,19 @@ describe('scripts/daily-reminder.mjs (13:00 Israel Time automated reminder)', ()
     expect(winter10Utc.hour).toBe(12);
     expect(shouldRunAtCurrentHour(winter10Utc.hour, false)).toBe(false);
 
-    // Winter 2026-12-06 11:00 UTC = 13:00 IST (Sunday = 0) -> fires
+    // Winter 2026-12-06 11:00 UTC = 13:00 IST (Sunday = 0) -> fires 1300 slot
     const winter11Utc = getIsraelHourAndDateKey(new Date('2026-12-06T11:00:00Z'));
     expect(winter11Utc.hour).toBe(13);
     expect(winter11Utc.dateKey).toBe('2026-12-06');
     expect(winter11Utc.dayOfWeek).toBe(0);
+    expect(getReminderSlotForHour(winter11Utc.hour, false)).toBe('1300');
     expect(shouldRunAtCurrentHour(winter11Utc.hour, false)).toBe(true);
 
-    // 16:00 Israel Time (13:00 UTC summer / 14:00 UTC winter) -> fires for student push reminders
-    expect(shouldRunAtCurrentHour(16, false)).toBe(true);
-    expect(shouldRunAtCurrentHour(15, false)).toBe(false);
+    // 15:00 Israel Time (12:00 UTC summer / 13:00 UTC winter) -> fires 1500 slot (with 16:00 jitter tolerance)
+    expect(getReminderSlotForHour(15, false)).toBe('1500');
+    expect(getReminderSlotForHour(16, false)).toBe('1500');
     expect(shouldRunAtCurrentHour(17, false)).toBe(false);
+    expect(buildTeacherAssignedSummaries).toBeTypeOf('function');
   });
 
   it('aggregates untreated scheduled aquariums, open/in-progress issues (including unscheduled), and active teacher/admin recipients', () => {

@@ -40,11 +40,22 @@ export function getIsraelHourAndDateKey(date = new Date()) {
 }
 
 /**
- * Guards against double-sending across IDT (summer) and IST (winter) UTC cron schedules.
- * Runs at 13:00 Israel Time (staff email + student/staff push) and 16:00 Israel Time (student push).
+ * Maps the current Israel hour to a reminder slot ('1300' or '1500'),
+ * allowing up to 59 minutes of GitHub Actions cron jitter per slot.
+ * Per-day Firestore deduplication prevents double-sending across IDT/IST crons.
+ */
+export function getReminderSlotForHour(hour, forceSend = false) {
+  if (forceSend) return 'force';
+  if (hour === 13 || hour === 14) return '1300';
+  if (hour === 15 || hour === 16) return '1500';
+  return null;
+}
+
+/**
+ * Guards against running outside the 13:00 and 15:00 Israel Time windows.
  */
 export function shouldRunAtCurrentHour(hour, forceSend = false) {
-  return Boolean(forceSend) || hour === 13 || hour === 16;
+  return Boolean(getReminderSlotForHour(hour, forceSend));
 }
 
 export function escapeHtml(value) {
@@ -71,6 +82,8 @@ export function buildReminderSummary({
   const usersById = new Map();
   const recipientSet = new Set();
   const staffUidSet = new Set();
+  const adminEmailSet = new Set();
+  const adminUidSet = new Set();
 
   for (const user of users) {
     if (!user || !user.uid) continue;
@@ -82,6 +95,12 @@ export function buildReminderSummary({
       staffUidSet.add(user.uid);
       if (typeof user.email === 'string' && user.email.trim()) {
         recipientSet.add(user.email.trim().toLowerCase());
+      }
+      if (user.role === 'admin') {
+        adminUidSet.add(user.uid);
+        if (typeof user.email === 'string' && user.email.trim()) {
+          adminEmailSet.add(user.email.trim().toLowerCase());
+        }
       }
     }
   }
@@ -184,10 +203,59 @@ export function buildReminderSummary({
     openIssues,
     recipientEmails: Array.from(recipientSet).sort(),
     staffRecipientUids: Array.from(staffUidSet).sort(),
+    adminEmails: Array.from(adminEmailSet).sort(),
+    adminUids: Array.from(adminUidSet).sort(),
     hasAlerts: untreatedScheduled.length > 0 || openIssues.length > 0,
     hasStudentPendingTasks:
       untreatedScheduled.length > 0 || uncleanedScheduled.length > 0,
   };
+}
+
+/**
+ * Builds per-teacher reminder summaries scoped strictly to aquariums assigned
+ * to each active teacher (`aq.teacher_ids` includes `teacher.uid`).
+ */
+export function buildTeacherAssignedSummaries({
+  aquariums = [],
+  careLogs = [],
+  issues = [],
+  users = [],
+  dateKey,
+  dayOfWeek,
+}) {
+  const results = [];
+  for (const user of users) {
+    if (!user || !user.uid || user.is_active !== true || user.role !== 'teacher') {
+      continue;
+    }
+    const assignedAquariums = aquariums.filter(
+      (aq) =>
+        aq &&
+        aq.status === 'active' &&
+        Array.isArray(aq.teacher_ids) &&
+        aq.teacher_ids.includes(user.uid)
+    );
+    if (assignedAquariums.length === 0) continue;
+
+    const summary = buildReminderSummary({
+      aquariums: assignedAquariums,
+      careLogs,
+      issues,
+      users,
+      dateKey,
+      dayOfWeek,
+    });
+    if (!summary.hasAlerts) continue;
+
+    results.push({
+      teacherUid: user.uid,
+      teacherName: user.display_name || 'מורה',
+      teacherEmail:
+        typeof user.email === 'string' ? user.email.trim().toLowerCase() : '',
+      summary,
+    });
+  }
+  return results;
 }
 
 /**
@@ -455,12 +523,14 @@ export async function runDailyReminder() {
 
   console.log(`[daily-reminder] Asia/Jerusalem time: ${formattedDateHe} (${dateKey}), hour=${hour}, forceSend=${forceSend}`);
 
-  if (!shouldRunAtCurrentHour(hour, forceSend)) {
-    console.log(`[daily-reminder] Current Israel hour is ${hour} (not 13 or 16). Exiting cleanly to avoid DST duplicate send.`);
+  const slot = getReminderSlotForHour(hour, forceSend);
+  if (!slot) {
+    console.log(`[daily-reminder] Current Israel hour is ${hour} (outside 13:00/15:00 windows). Exiting cleanly.`);
     return;
   }
 
-  const is1600StudentOnlyRun = !forceSend && hour === 16;
+  const slotHour = slot === '1500' ? 15 : 13;
+  const slotLabel = slot === '1500' ? '15:00' : '13:00';
   const serviceAccountRaw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
   const smtpHost = (process.env.SMTP_HOST || '').trim();
   const smtpPort = Number(process.env.SMTP_PORT || '587');
@@ -509,6 +579,16 @@ export async function runDailyReminder() {
     return;
   }
 
+  // Per-day per-slot deduplication (prevents double-sending across IDT/IST crons)
+  const dedupRef = db.doc(`system_reminder_runs/${dateKey}_${slot}`);
+  if (!forceSend) {
+    const dedupSnap = await dedupRef.get();
+    if (dedupSnap.exists) {
+      console.log(`[daily-reminder] Slot ${slotLabel} for ${dateKey} already sent. Exiting cleanly.`);
+      return;
+    }
+  }
+
   const [aquariumsSnap, careLogsSnap, issuesSnap, usersSnap] = await Promise.all([
     db.collection('aquariums').where('status', '==', 'active').get(),
     db.collection('care_logs').where('date_key', '==', dateKey).get(),
@@ -530,48 +610,79 @@ export async function runDailyReminder() {
     dayOfWeek,
   });
 
-  // 1. At 13:00 (or forceSend), send the existing staff summary email when enabled & SMTP is configured.
-  if (!is1600StudentOnlyRun) {
-    if (!summary.hasAlerts && !forceSend) {
-      console.log('[daily-reminder] All scheduled aquariums are completed and no open malfunctions exist. No staff email sent.');
-    } else if (!hasSmtpConfig) {
-      console.warn('[daily-reminder] SMTP secrets missing; skipping staff summary email.');
-    } else if (summary.recipientEmails.length === 0) {
-      console.warn('[daily-reminder] No active teacher/admin email recipients found. Skipping email.');
-    } else {
-      const subject = renderReminderSubject(summary, formattedDateHe);
-      const html = renderReminderHtmlEmail(summary, { formattedDateHe, appUrl });
-      const text = renderReminderTextFallback(summary, { formattedDateHe, appUrl });
+  const teacherSummaries = buildTeacherAssignedSummaries({
+    aquariums,
+    careLogs,
+    issues,
+    users,
+    dateKey,
+    dayOfWeek,
+  });
 
-      const transporter = nodemailer.createTransport({
+  const transporter = hasSmtpConfig
+    ? nodemailer.createTransport({
         host: smtpHost,
         port: smtpPort,
         secure: smtpPort === 465,
         auth: { user: smtpUser, pass: smtpPass },
-      });
+      })
+    : null;
+
+  // 1A. System Managers (admin): email for ALL untreated tanks & open issues (at both 13:00 and 15:00)
+  if (summary.hasAlerts || forceSend) {
+    if (!transporter) {
+      console.warn('[daily-reminder] SMTP secrets missing; skipping admin & teacher emails.');
+    } else if (summary.adminEmails.length > 0) {
+      const subject = renderReminderSubject(summary, formattedDateHe);
+      const html = renderReminderHtmlEmail(summary, { formattedDateHe, appUrl });
+      const text = renderReminderTextFallback(summary, { formattedDateHe, appUrl });
 
       const info = await transporter.sendMail({
         from: smtpFrom,
-        to: summary.recipientEmails.join(', '),
+        to: summary.adminEmails.join(', '),
         subject,
         text,
         html,
       });
 
       console.log(
-        `[daily-reminder] Sent reminder email (${info.messageId || 'ok'}) to ${summary.recipientEmails.length} recipient(s): ${summary.untreatedScheduled.length} untreated, ${summary.openIssues.length} open issues.`
+        `[daily-reminder] Sent admin email (${slotLabel}, ${info.messageId || 'ok'}) to ${summary.adminEmails.length} admin(s): ${summary.untreatedScheduled.length} untreated, ${summary.openIssues.length} open issues.`
       );
     }
+  } else {
+    console.log(`[daily-reminder] (${slotLabel}) All scheduled aquariums are completed and no open malfunctions exist.`);
   }
 
-  // 2. At BOTH 13:00 and 16:00, send targeted Web Push reminders to students
-  //    who haven't completed today's scheduled feeding or cleaning tasks yet.
+  // 1B. Teachers: personalized email ONLY for their assigned tanks (at both 13:00 and 15:00)
+  if (transporter && teacherSummaries.length > 0) {
+    let teacherEmailsSent = 0;
+    for (const item of teacherSummaries) {
+      if (!item.teacherEmail) continue;
+      const subject = renderReminderSubject(item.summary, formattedDateHe);
+      const html = renderReminderHtmlEmail(item.summary, { formattedDateHe, appUrl });
+      const text = renderReminderTextFallback(item.summary, { formattedDateHe, appUrl });
+      await transporter.sendMail({
+        from: smtpFrom,
+        to: item.teacherEmail,
+        subject,
+        text,
+        html,
+      });
+      teacherEmailsSent += 1;
+    }
+    console.log(`[daily-reminder] Sent personalized assigned-tank emails (${slotLabel}) to ${teacherEmailsSent} teacher(s).`);
+  }
+
+  // 2. Push Notifications at BOTH 13:00 and 15:00:
+  //    - Students: assigned tanks with pending feeding/cleaning
+  //    - Teachers: assigned tanks with untreated feedings/open issues
+  //    - System Managers (admin): ALL untreated tanks & open issues
   try {
     const studentNotifications = buildStudentPendingPushNotifications({
       aquariums,
       untreatedScheduled: summary.untreatedScheduled,
       uncleanedScheduled: summary.uncleanedScheduled,
-      hour: is1600StudentOnlyRun ? 16 : 13,
+      hour: slotHour,
     });
 
     let studentPushSent = 0;
@@ -591,8 +702,31 @@ export async function runDailyReminder() {
       studentPushSent += pushRes.successCount;
     }
 
-    let staffPushSent = 0;
-    if (!is1600StudentOnlyRun && summary.staffRecipientUids.length > 0 && summary.hasAlerts) {
+    let teacherPushSent = 0;
+    for (const item of teacherSummaries) {
+      const parts = [];
+      if (item.summary.untreatedScheduled.length > 0) {
+        parts.push(`${item.summary.untreatedScheduled.length} אקווריומים ממתינים לטיפול`);
+      }
+      if (item.summary.openIssues.length > 0) {
+        parts.push(`${item.summary.openIssues.length} תקלות פתוחות`);
+      }
+      const res = await sendPushToUsers({
+        db,
+        messaging,
+        users,
+        targetUids: [item.teacherUid],
+        title: `תזכורת ${slotLabel} — האקווריומים שלך`,
+        body: `${parts.join(' • ')}. לחצו לפתיחת טבלת המעקב היומי.`,
+        url: '#/daily',
+        type: 'daily_reminder',
+        appUrl,
+      });
+      teacherPushSent += res.successCount;
+    }
+
+    let adminPushSent = 0;
+    if (summary.adminUids.length > 0 && summary.hasAlerts) {
       const parts = [];
       if (summary.untreatedScheduled.length > 0) {
         parts.push(`${summary.untreatedScheduled.length} אקווריומים ממתינים לטיפול`);
@@ -600,28 +734,36 @@ export async function runDailyReminder() {
       if (summary.openIssues.length > 0) {
         parts.push(`${summary.openIssues.length} תקלות פתוחות`);
       }
-      const staffRes = await sendPushToUsers({
+      const adminRes = await sendPushToUsers({
         db,
         messaging,
         users,
-        targetUids: summary.staffRecipientUids,
-        title: 'תזכורת 13:00 — מעקב אקווריומים',
+        targetUids: summary.adminUids,
+        title: `תזכורת ${slotLabel} — מעקב אקווריומים`,
         body: `${parts.join(' • ')}. לחצו לפתיחת טבלת המעקב היומי.`,
         url: '#/daily',
         type: 'daily_reminder',
         appUrl,
       });
-      staffPushSent = staffRes.successCount;
+      adminPushSent = adminRes.successCount;
     }
 
     console.log(
-      `[daily-reminder] Push reminders (${is1600StudentOnlyRun ? '16:00' : '13:00'}) delivered: ${studentPushSent} student device(s), ${staffPushSent} staff device(s).`
+      `[daily-reminder] Push reminders (${slotLabel}) delivered: ${studentPushSent} student, ${teacherPushSent} teacher, ${adminPushSent} admin device(s).`
     );
   } catch (pushErr) {
     console.warn(
       '[daily-reminder] Non-fatal push error:',
       pushErr instanceof Error ? pushErr.message : pushErr
     );
+  }
+
+  if (!forceSend) {
+    await dedupRef.set({
+      date_key: dateKey,
+      slot,
+      sent_at: new Date().toISOString(),
+    });
   }
 }
 
