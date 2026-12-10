@@ -12,6 +12,7 @@ import {
   Sparkles,
   Thermometer,
   Tv,
+  User,
   Wifi,
 } from 'lucide-react';
 import {
@@ -177,8 +178,12 @@ export function TvDisplayPage() {
     const feedingCountByAq = new Map<string, number>();
     const cleaningDoneByAq = new Set<string>();
     const latestTempByAq = new Map<string, number>();
+    const latestLoggerNameByAq = new Map<string, string>();
 
     for (const log of todayLogs) {
+      if (!latestLoggerNameByAq.has(log.aquarium_id) && log.user_display_name) {
+        latestLoggerNameByAq.set(log.aquarium_id, log.user_display_name);
+      }
       if (isCleaningCareLog(log)) {
         cleaningDoneByAq.add(log.aquarium_id);
       } else {
@@ -237,6 +242,10 @@ export function TvDisplayPage() {
         return {
           aq,
           room: (aq.location || '').trim() || 'ללא חדר מוגדר',
+          leadStudentName:
+            (aq.lead_student_name || '').trim() ||
+            latestLoggerNameByAq.get(aq.id) ||
+            '',
           status,
           scheduledFeeding,
           scheduledCleaning,
@@ -291,22 +300,22 @@ export function TvDisplayPage() {
   return (
     <div
       dir="rtl"
-      className="min-h-screen bg-slate-950 text-slate-100 px-5 py-5 sm:px-8 sm:py-6 text-right select-none"
+      className="min-h-screen bg-slate-950 text-slate-100 px-3 py-3 sm:px-5 sm:py-4 text-right select-none"
     >
       {/* Top TV Wallboard Header */}
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 px-6 py-4 shadow-xl">
-        <div className="flex items-center gap-4">
+      <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/90 px-4 py-2.5 shadow-xl">
+        <div className="flex items-center gap-3">
           <img
             src={schoolLogo}
             alt="לוגו מבואות ים"
-            className="h-14 w-14 rounded-full bg-white p-1 shadow-md object-contain"
+            className="h-11 w-11 rounded-full bg-white p-0.5 shadow-md object-contain"
           />
           <div>
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-400">
-              <Tv className="h-4 w-4" aria-hidden="true" />
+            <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-teal-400">
+              <Tv className="h-3.5 w-3.5" aria-hidden="true" />
               <span>תצוגת מסך בלבד (קריאה בלבד) • המגמה לחקלאות ימית, מבואות ים</span>
             </div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+            <h1 className="text-xl font-extrabold tracking-tight text-white sm:text-2xl">
               לוח מצב אקווריומים בזמן אמת
             </h1>
           </div>
@@ -405,64 +414,78 @@ export function TvDisplayPage() {
           <p className="text-lg font-bold text-slate-300">אין אקווריומים פעילים להצגה.</p>
         </div>
       ) : (
-        <div className="space-y-8">
+        <div className="space-y-5">
           {groupedByRoom.map(([room, tiles]) => (
-            <section key={room} className="space-y-3">
-              <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
-                <MapPin className="h-5 w-5 text-teal-400" aria-hidden="true" />
-                <h2 className="text-xl font-extrabold text-white">{room}</h2>
-                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-bold text-slate-300">
+            <section key={room} className="space-y-2">
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-1.5">
+                <MapPin className="h-4 w-4 text-teal-400" aria-hidden="true" />
+                <h2 className="text-base font-extrabold text-white">{room}</h2>
+                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] font-bold text-slate-300">
                   {tiles.length}
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-7 2xl:grid-cols-8">
                 {tiles.map((tile) => {
                   const cardStyle =
                     tile.status === 'alert'
-                      ? 'border-rose-500/70 bg-rose-950/60 ring-2 ring-rose-500/30'
+                      ? 'border-rose-500/80 bg-rose-950/65 ring-1 ring-rose-500/40'
                       : tile.status === 'pending'
-                        ? 'border-amber-500/60 bg-amber-950/40'
+                        ? 'border-amber-500/70 bg-amber-950/45'
                         : tile.status === 'ok'
-                          ? 'border-emerald-500/60 bg-emerald-950/40'
-                          : 'border-slate-800 bg-slate-900/80';
+                          ? 'border-emerald-500/70 bg-emerald-950/45'
+                          : 'border-slate-800 bg-slate-900/85';
 
                   return (
                     <article
                       key={tile.aq.id}
-                      className={`rounded-2xl border-2 p-4 shadow-lg transition ${cardStyle}`}
+                      className={`aspect-square flex flex-col justify-between rounded-xl border-2 p-2.5 shadow-md transition overflow-hidden ${cardStyle}`}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="truncate text-lg font-extrabold text-white">
-                          {tile.aq.code_or_name}
-                        </h3>
-                        <span
-                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
-                            tile.status === 'alert'
-                              ? 'bg-rose-500 text-white'
+                      {/* Top: Aquarium Name + Student In Charge + Status */}
+                      <div className="min-w-0">
+                        <div className="flex items-start justify-between gap-1">
+                          <h3 className="truncate text-sm font-extrabold leading-tight text-white">
+                            {tile.aq.code_or_name}
+                          </h3>
+                          <span
+                            className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                              tile.status === 'alert'
+                                ? 'bg-rose-500 text-white'
+                                : tile.status === 'pending'
+                                  ? 'bg-amber-400 text-slate-950'
+                                  : tile.status === 'ok'
+                                    ? 'bg-emerald-500 text-slate-950'
+                                    : 'bg-slate-700 text-slate-200'
+                            }`}
+                          >
+                            {tile.status === 'alert'
+                              ? 'תקלה'
                               : tile.status === 'pending'
-                                ? 'bg-amber-400 text-slate-950'
+                                ? 'ממתין'
                                 : tile.status === 'ok'
-                                  ? 'bg-emerald-500 text-slate-950'
-                                  : 'bg-slate-700 text-slate-200'
-                          }`}
-                        >
-                          {tile.status === 'alert'
-                            ? 'תקלה / חריגה'
-                            : tile.status === 'pending'
-                              ? 'ממתין להיום'
-                              : tile.status === 'ok'
-                                ? 'טופל'
-                                : 'לא מתוכנן'}
-                        </span>
+                                  ? 'טופל'
+                                  : 'חופשי'}
+                          </span>
+                        </div>
+
+                        {tile.leadStudentName && (
+                          <div className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-slate-300">
+                            <User
+                              className="h-3 w-3 shrink-0 text-teal-400"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{tile.leadStudentName}</span>
+                          </div>
+                        )}
                       </div>
 
-                      <div className="mt-3 space-y-2 text-sm">
+                      {/* Bottom: Compact Status Pills */}
+                      <div className="mt-1.5 space-y-1 text-[11px]">
                         {/* Feeding status */}
                         {tile.scheduledFeeding && (
-                          <div className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-1.5">
-                            <span className="inline-flex items-center gap-1.5 text-slate-300">
-                              <Droplets className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                          <div className="flex items-center justify-between rounded-lg bg-black/30 px-2 py-1">
+                            <span className="inline-flex items-center gap-1 text-slate-300">
+                              <Droplets className="h-3 w-3 text-cyan-400" aria-hidden="true" />
                               האכלה
                             </span>
                             <span
@@ -481,9 +504,9 @@ export function TvDisplayPage() {
 
                         {/* Cleaning status */}
                         {tile.scheduledCleaning && (
-                          <div className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-1.5">
-                            <span className="inline-flex items-center gap-1.5 text-slate-300">
-                              <Sparkles className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                          <div className="flex items-center justify-between rounded-lg bg-black/30 px-2 py-1">
+                            <span className="inline-flex items-center gap-1 text-slate-300">
+                              <Sparkles className="h-3 w-3 text-sky-400" aria-hidden="true" />
                               ניקוי
                             </span>
                             <span
@@ -499,41 +522,39 @@ export function TvDisplayPage() {
                         {/* Temperature reading */}
                         {(tile.latestTemp !== null || tile.aq.requires_temp_check) && (
                           <div
-                            className={`flex items-center justify-between rounded-xl px-3 py-1.5 ${
+                            className={`flex items-center justify-between rounded-lg px-2 py-1 ${
                               tile.tempOutOfRange
-                                ? 'bg-rose-500/30 text-rose-100'
-                                : 'bg-black/25 text-slate-200'
+                                ? 'bg-rose-500/35 text-rose-100'
+                                : 'bg-black/30 text-slate-200'
                             }`}
                           >
-                            <span className="inline-flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1">
                               {tile.tempOutOfRange ? (
-                                <Flame className="h-4 w-4 text-rose-300" aria-hidden="true" />
+                                <Flame className="h-3 w-3 text-rose-300" aria-hidden="true" />
                               ) : (
-                                <Thermometer className="h-4 w-4 text-orange-300" aria-hidden="true" />
+                                <Thermometer className="h-3 w-3 text-orange-300" aria-hidden="true" />
                               )}
-                              טמפרטורה
+                              טמפ׳
                             </span>
                             <span dir="ltr" className="font-extrabold">
                               {tile.latestTemp !== null
                                 ? `${tile.latestTemp}°C`
                                 : tile.tempRangeLabel
-                                  ? `יעד ${tile.tempRangeLabel}`
-                                  : 'טרם נמדד'}
+                                  ? tile.tempRangeLabel
+                                  : '—'}
                             </span>
                           </div>
                         )}
 
                         {/* Open malfunction alert */}
                         {tile.aqIssues.length > 0 && (
-                          <div className="rounded-xl border border-rose-400/50 bg-rose-500/25 px-3 py-2 text-xs font-bold text-rose-100">
-                            <div className="flex items-center gap-1.5">
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                              <span>
-                                {tile.aqIssues.length === 1
-                                  ? tile.aqIssues[0].description
-                                  : `${tile.aqIssues.length} תקלות פתוחות: ${tile.aqIssues[0].description}`}
-                              </span>
-                            </div>
+                          <div className="flex items-center gap-1 rounded-lg border border-rose-400/50 bg-rose-500/30 px-2 py-1 text-[10px] font-bold text-rose-100">
+                            <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span className="truncate">
+                              {tile.aqIssues.length === 1
+                                ? tile.aqIssues[0].description
+                                : `${tile.aqIssues.length} תקלות`}
+                            </span>
                           </div>
                         )}
                       </div>

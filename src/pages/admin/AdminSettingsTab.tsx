@@ -24,6 +24,7 @@ import {
 import { useAuth } from '../../contexts/AuthContext';
 import { isWebPushConfigured } from '../../lib/firebase';
 import { updateSystemSettings } from '../../services/settingsService';
+import { syncAquariumLeadStudentNames } from '../../services/aquariumsService';
 import {
   isValidInstantEmailWebhookUrl,
   sendInstantTestEmail,
@@ -246,6 +247,14 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
   useEffect(() => {
     setPushPermission(getNotificationPermissionState());
   }, [adminTokenCount, userProfile?.notificationsEnabled]);
+
+  // Silently keep cached lead_student_name in sync for Smart TV wallboard
+  useEffect(() => {
+    if (userProfile?.role !== 'admin') return;
+    void syncAquariumLeadStudentNames().catch(() => {
+      // Non-blocking background sync
+    });
+  }, [userProfile?.role]);
 
   // Sync draft when live Firestore settings change
   useEffect(() => {

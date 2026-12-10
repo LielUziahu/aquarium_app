@@ -37,7 +37,7 @@ rules_version = '2';
 //
 // Collection: aquariums/{aquariumId}
 // Document ID: Firestore auto-ID or URL-safe ID (1..128 chars, must not contain '__')
-// Fields (strict schema — 12 required + 11 optional fields, no extraneous keys):
+// Fields (strict schema — 12 required + 12 optional fields, no extraneous keys):
 //   - id: string (required, immutable, == aquariumId, 1..128 chars)
 //   - code_or_name: string (required, trimmed non-empty, 1..120 chars)
 //   - description: string (required, 0..1000 chars)
@@ -45,6 +45,7 @@ rules_version = '2';
 //   - contents: string (required, 0..1500 chars)
 //   - location: string (optional, 0..100 chars)
 //   - lead_student_id: string (required, 1..128 chars, must be in member_ids; immutable for students)
+//   - lead_student_name: string (optional, 0..120 chars; denormalized display name for Smart TV wallboard)
 //   - member_ids: list<string> (required, 1..30 valid UIDs, must contain lead_student_id)
 //   - teacher_ids: list<string> (optional, 0..10 valid UIDs; supervising teachers; editable by admin/teacher/lead student; blocked for non-lead members)
 //   - schedule_days: list<int> (required, 0..7 items, elements strictly in [0,1,2,3,4,5,6])
@@ -564,6 +565,7 @@ service cloud.firestore {
             'contents',
             'location',
             'lead_student_id',
+            'lead_student_name',
             'member_ids',
             'teacher_ids',
             'schedule_days',
@@ -604,6 +606,7 @@ service cloud.firestore {
           && isBoundedString(data.contents, 1500)
           && (!('location' in data) || isBoundedString(data.location, 100))
           && isNonEmptyString(data.lead_student_id, 128)
+          && (!('lead_student_name' in data) || isBoundedString(data.lead_student_name, 120))
           && data.member_ids is list
           && data.member_ids.size() >= 1
           && data.member_ids.size() <= 30

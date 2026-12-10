@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -530,6 +531,26 @@ export async function createAquarium(
 
   const firestore = getDbOrThrow();
   try {
+    let leadStudentName = (input.lead_student_name ?? '').trim();
+    if (!leadStudentName) {
+      if (leadStudentId === currentUser.uid) {
+        leadStudentName = (currentUser.display_name || '').trim();
+      } else {
+        try {
+          const leadSnap = await getDoc(doc(firestore, 'users', leadStudentId));
+          if (leadSnap.exists()) {
+            const dn = (leadSnap.data() as { display_name?: string }).display_name;
+            if (typeof dn === 'string') leadStudentName = dn.trim();
+          }
+        } catch {
+          // Ignore if lead user doc cannot be read
+        }
+      }
+    }
+    if (leadStudentName.length > 120) {
+      leadStudentName = leadStudentName.slice(0, 120);
+    }
+
     const newRef = doc(collection(firestore, AQUARIUMS_COLLECTION));
     const payload = {
       id: newRef.id,
@@ -541,6 +562,7 @@ export async function createAquarium(
       photo_data_url: cleanPhoto,
       feeding_plan: feedingPlan,
       lead_student_id: leadStudentId,
+      ...(leadStudentName ? { lead_student_name: leadStudentName } : {}),
       member_ids: memberIds,
       teacher_ids: teacherIds,
       schedule_days: scheduleDays,
@@ -1203,4 +1225,48 @@ export async function bulkReassignAquariums(
       )
     );
   }
+}
+
+/**
+ * Admin helper: backfills `lead_student_name` on active aquariums that do not
+ * yet have it cached, so read-only Smart TV wallboards can display the student
+ * in charge without exposing the private `users` collection.
+ */
+export async function syncAquariumLeadStudentNames(): Promise<number> {
+  const firestore = getDbOrThrow();
+  const [aqSnap, usersSnap] = await Promise.all([
+    getDocs(query(collection(firestore, AQUARIUMS_COLLECTION), where('status', '==', 'active'))),
+    getDocs(collection(firestore, 'users')),
+  ]);
+
+  const nameByUid = new Map<string, string>();
+  for (const uDoc of usersSnap.docs) {
+    const dn = (uDoc.data() as { display_name?: string }).display_name;
+    if (typeof dn === 'string' && dn.trim()) {
+      nameByUid.set(uDoc.id, dn.trim().slice(0, 120));
+    }
+  }
+
+  const toUpdate: Array<{ id: string; name: string }> = [];
+  for (const aqDoc of aqSnap.docs) {
+    const data = aqDoc.data() as Aquarium;
+    const expectedName = nameByUid.get(data.lead_student_id) ?? '';
+    if (expectedName && (data.lead_student_name ?? '').trim() !== expectedName) {
+      toUpdate.push({ id: aqDoc.id, name: expectedName });
+    }
+  }
+
+  const BATCH_LIMIT = 400;
+  for (let i = 0; i < toUpdate.length; i += BATCH_LIMIT) {
+    const chunk = toUpdate.slice(i, i + BATCH_LIMIT);
+    const batch = writeBatch(firestore);
+    for (const item of chunk) {
+      batch.update(doc(firestore, AQUARIUMS_COLLECTION, item.id), {
+        lead_student_name: item.name,
+      });
+    }
+    await batch.commit();
+  }
+
+  return toUpdate.length;
 }

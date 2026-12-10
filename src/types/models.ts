@@ -119,6 +119,8 @@ export interface Aquarium {
   photo_data_url?: string | null;
   feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
+  /** Cached display name of the lead student for read-only displays (e.g., Smart TV) */
+  lead_student_name?: string;
   /** Always includes lead_student_id + assigned group member UIDs */
   member_ids: string[];
   /** Optional supervising teachers / admins assigned to this aquarium */
@@ -224,6 +226,7 @@ export interface CreateAquariumInput {
   photo_data_url?: string | null;
   feeding_plan?: FeedingPlanItem[];
   lead_student_id: string;
+  lead_student_name?: string;
   member_ids: string[];
   teacher_ids?: string[];
   schedule_days: number[];
@@ -245,6 +248,7 @@ export interface UpdateAquariumInput {
   photo_data_url?: string | null;
   feeding_plan?: FeedingPlanItem[];
   lead_student_id?: string;
+  lead_student_name?: string;
   member_ids?: string[];
   teacher_ids?: string[];
   schedule_days?: number[];
