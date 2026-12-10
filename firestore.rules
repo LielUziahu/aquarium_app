@@ -462,6 +462,16 @@ service cloud.firestore {
                      || request.resource.data.is_active != true))
           )
           || (
+            isAdminOrTeacher()
+            && resource.data.role == 'student'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'display_name',
+              'first_name',
+              'last_name',
+              'profile_completed'
+            ])
+          )
+          || (
             isActiveUser()
             && isOwner(uid)
             && resource.data.uid == request.auth.uid
@@ -480,6 +490,16 @@ service cloud.firestore {
             ])
             && request.resource.data.role == resource.data.role
             && request.resource.data.is_active == resource.data.is_active
+            && (
+              resource.data.role != 'student'
+              || resource.data.get('profile_completed', false) != true
+              || !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                'display_name',
+                'first_name',
+                'last_name',
+                'profile_completed'
+              ])
+            )
             && (!('graduation_year' in request.resource.data)
                 || request.resource.data.graduation_year != 'צוות'
                 || isAdmin()
