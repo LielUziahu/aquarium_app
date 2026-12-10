@@ -99,11 +99,12 @@ rules_version = '2';
 //
 // Collection: system_settings/default
 // Document ID: strictly 'default'
-// Fields (strict schema — 9 required + 3 optional fields, no extraneous keys):
+// Fields (strict schema — 9 required + 4 optional fields, no extraneous keys):
 //   - students_view_all_aquariums: bool (required)
 //   - group_members_can_edit_aquarium: bool (required)
 //   - lead_student_can_remove_members: bool (required)
 //   - enable_daily_reminder_1300: bool (required)
+//   - enable_tv_display: bool (optional; defaults to true when absent — enables read-only Smart TV wallboard mode)
 //   - preapproved_admins: list<string> (required, 3..15 lowercase emails, must include 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
 //   - preapproved_teachers: list<string> (required, 0..25 lowercase emails, excludes 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
 //   - preapproved_duty: list<string> (optional, 0..25 lowercase emails, excludes 'mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com')
@@ -370,6 +371,14 @@ service cloud.firestore {
       return !settingsExist()
         || !('lead_student_can_remove_members' in settingsData())
         || settingsData().lead_student_can_remove_members == true;
+    }
+
+    function isTvDisplayEnabled() {
+      // Defaults to true when absent so the read-only Smart TV wallboard works
+      // out of the box; Admins can toggle it off anytime in System Settings.
+      return !settingsExist()
+        || !('enable_tv_display' in settingsData())
+        || settingsData().enable_tv_display == true;
     }
 
     function isPreapprovedAdmin() {
@@ -774,6 +783,7 @@ service cloud.firestore {
           'group_members_can_edit_aquarium',
           'lead_student_can_remove_members',
           'enable_daily_reminder_1300',
+          'enable_tv_display',
           'preapproved_admins',
           'preapproved_teachers',
           'preapproved_duty',
@@ -798,6 +808,7 @@ service cloud.firestore {
         && data.group_members_can_edit_aquarium is bool
         && data.lead_student_can_remove_members is bool
         && data.enable_daily_reminder_1300 is bool
+        && (!('enable_tv_display' in data) || data.enable_tv_display is bool)
         && isValidPreapprovedAdmins(data.preapproved_admins)
         && isValidPreapprovedNonAdminList(data.preapproved_teachers)
         && (!('preapproved_duty' in data) || isValidPreapprovedNonAdminList(data.preapproved_duty))
@@ -989,17 +1000,20 @@ service cloud.firestore {
           resource == null
           || studentsCanViewAll()
           || isAquariumMemberData(resource.data)
-        ));
+        ))
+        || (isTvDisplayEnabled() && resource != null && resource.data.status == 'active');
 
       // Aligns with aquariumsService.ts:
       // - Admin/Teacher/Duty or students_view_all_aquariums == true: unfiltered collection query
       // - Restricted students: where('member_ids', 'array-contains', uid)
+      // - Smart TV wallboard (read-only): where('status', '==', 'active') when enable_tv_display != false
       allow list: if isAdminOrTeacher()
         || isDuty()
         || (isActiveUser() && (
           studentsCanViewAll()
           || isAquariumMemberData(resource.data)
-        ));
+        ))
+        || (isTvDisplayEnabled() && resource.data.status == 'active');
 
       allow create: if isActiveUser()
         && isValidAquarium(aquariumId, request.resource.data)
@@ -1119,17 +1133,20 @@ service cloud.firestore {
           resource == null
           || studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
-        ));
+        ))
+        || isTvDisplayEnabled();
 
       // Aligns with careLogsService.ts queries:
       // - Admin/Teacher/Duty or students_view_all_aquariums == true: date_key / global queries
       // - Restricted students: where('aquarium_id', '==', id) or where('aquarium_id', 'in', chunk)
+      // - Smart TV wallboard (read-only): date_key queries when enable_tv_display != false
       allow list: if isAdminOrTeacher()
         || isDuty()
         || (isActiveUser() && (
           studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
-        ));
+        ))
+        || isTvDisplayEnabled();
 
       // Admin, Teacher, assigned group member, or Duty (on weekend/holiday aquariums)
       // can create care logs ONLY on active aquariums.
@@ -1179,14 +1196,16 @@ service cloud.firestore {
           resource == null
           || studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
-        ));
+        ))
+        || (isTvDisplayEnabled() && resource != null && resource.data.status in ['open', 'in_progress']);
 
       allow list: if isAdminOrTeacher()
         || isDuty()
         || (isActiveUser() && (
           studentsCanViewAll()
           || isAquariumMemberById(resource.data.aquarium_id)
-        ));
+        ))
+        || (isTvDisplayEnabled() && resource.data.status in ['open', 'in_progress']);
 
       // Independent malfunction reporting: completely decoupled from care_logs
       // and schedule_days; allowed for Admin, Teacher, assigned group member,

@@ -3,8 +3,11 @@ import {
   Bell,
   BellRing,
   CheckCircle2,
+  Copy,
+  ExternalLink,
   ListChecks,
   Mail,
+  Monitor,
   Plus,
   RotateCcw,
   Save,
@@ -223,6 +226,9 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
   const [instantEmailWebhookUrl, setInstantEmailWebhookUrl] = useState(
     settings.instant_email_webhook_url ?? ''
   );
+  const [enableTvDisplay, setEnableTvDisplay] = useState(
+    settings.enable_tv_display !== false
+  );
 
   const [saving, setSaving] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
@@ -251,6 +257,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     setMalfunctionPresets(settings.malfunction_presets);
     setLocations(settings.locations);
     setInstantEmailWebhookUrl(settings.instant_email_webhook_url ?? '');
+    setEnableTvDisplay(settings.enable_tv_display !== false);
   }, [settings]);
 
   const hasUnsavedChanges = useMemo(() => {
@@ -261,6 +268,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
       enableReminder1300 !== settings.enable_daily_reminder_1300 ||
       instantEmailWebhookUrl.trim() !==
         (settings.instant_email_webhook_url ?? '').trim() ||
+      enableTvDisplay !== (settings.enable_tv_display !== false) ||
       JSON.stringify(purposes) !== JSON.stringify(settings.purposes) ||
       JSON.stringify(malfunctionPresets) !==
         JSON.stringify(settings.malfunction_presets) ||
@@ -272,6 +280,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
     leadCanRemove,
     enableReminder1300,
     instantEmailWebhookUrl,
+    enableTvDisplay,
     purposes,
     malfunctionPresets,
     locations,
@@ -300,6 +309,7 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
         malfunction_presets: malfunctionPresets,
         locations,
         instant_email_webhook_url: instantEmailWebhookUrl.trim(),
+        enable_tv_display: enableTvDisplay,
       });
       showToast('הגדרות המערכת נשמרו בהצלחה ומוחלות מיידית על כלל המשתמשים', 'success');
     } catch (err) {
@@ -528,6 +538,92 @@ export function AdminSettingsTab({ settings }: AdminSettingsTabProps) {
           </div>
           <p className="text-xs text-slate-500">
             לאחר הדבקת הכתובת יש ללחוץ על <strong>שמירת הגדרות</strong> למטה. השליחה המתוזמנת ממשיכה לפעול אוטומטית כגיבוי ללא כפילויות.
+          </p>
+        </div>
+      </section>
+
+      {/* Standalone Smart TV View-Only Display */}
+      <section className="card p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-teal-50 text-teal-700">
+              <Monitor className="h-5 w-5" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                תצוגת מסך טלוויזיה (קריאה בלבד)
+              </h2>
+              <p className="text-xs text-slate-500">
+                קישור ייעודי למסך טלוויזיה חכמה במעבדה — מתעדכן בזמן אמת ללא צורך בהתחברות וללא אפשרויות עריכה
+              </p>
+            </div>
+          </div>
+
+          <span
+            className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-bold ${
+              enableTvDisplay
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : 'border-slate-200 bg-slate-100 text-slate-600'
+            }`}
+          >
+            {enableTvDisplay ? 'פעיל לצפייה' : 'מושבת'}
+          </span>
+        </div>
+
+        <PolicyToggleRow
+          id="enable-tv-display"
+          title="הפעלת תצוגת טלוויזיה ציבורית (קריאה בלבד)"
+          description="מאפשר פתיחת לוח הסטטוס של האקווריומים הפעילים במסך טלוויזיה חכמה ללא התחברות. אינו חושף פרטי תלמידים, אימיילים או הגדרות מערכת."
+          checked={enableTvDisplay}
+          onChange={setEnableTvDisplay}
+        />
+
+        <div className="space-y-2">
+          <label
+            htmlFor="smart-tv-url"
+            className="block text-xs font-bold text-slate-700"
+          >
+            קישור ישיר למסך הטלוויזיה
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <input
+              id="smart-tv-url"
+              type="text"
+              dir="ltr"
+              readOnly
+              value="https://lieluziahu.github.io/aquarium_app/#/tv"
+              onFocus={(e) => e.currentTarget.select()}
+              className="input-field flex-1 bg-slate-50 text-left text-xs font-mono text-slate-700"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(
+                    'https://lieluziahu.github.io/aquarium_app/#/tv'
+                  );
+                  showToast('קישור הטלוויזיה הועתק ללוח', 'success');
+                } catch {
+                  showToast('לא ניתן להעתיק אוטומטית — סמנו והעתיקו מהשדה', 'info');
+                }
+              }}
+              className="btn-secondary shrink-0 py-2 text-xs"
+            >
+              <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              העתקת קישור
+            </button>
+            <a
+              href="#/tv"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-secondary shrink-0 py-2 text-xs"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              פתיחה בלשונית חדשה
+            </a>
+          </div>
+          <p className="text-xs text-slate-500">
+            לסינון לפי חדר ספציפי ניתן להוסיף בסוף הכתובת <code dir="ltr" className="rounded bg-slate-100 px-1 py-0.5 font-mono text-slate-700">?room=מעבדה</code>.
           </p>
         </div>
       </section>

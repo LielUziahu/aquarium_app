@@ -1,0 +1,559 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Clock,
+  Droplets,
+  Flame,
+  MapPin,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  Thermometer,
+  Tv,
+  Wifi,
+} from 'lucide-react';
+import {
+  collection,
+  onSnapshot,
+  query,
+  where,
+} from 'firebase/firestore';
+import schoolLogo from '../assets/logo_white.jpg';
+import { db } from '../lib/firebase';
+import {
+  getAquariumDailyFeedingsCount,
+  isCleaningCareLog,
+} from '../services';
+import type { Aquarium, CareLog, IssueReport } from '../types/models';
+import {
+  formatIsraelDateWithDay,
+  getIsraelDateKey,
+  isScheduledForDate,
+} from '../utils/israelTime';
+import {
+  evaluateTemperatureRange,
+  formatTempRangeLabel,
+} from '../utils/tempRange';
+
+type TileStatus = 'alert' | 'pending' | 'ok' | 'idle';
+
+function getIsraelClockNow(): { time: string; dateHe: string; dateKey: string } {
+  const now = new Date();
+  const time = new Intl.DateTimeFormat('he-IL', {
+    timeZone: 'Asia/Jerusalem',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).format(now);
+  const dateKey = getIsraelDateKey(now);
+  return {
+    time,
+    dateHe: formatIsraelDateWithDay(dateKey),
+    dateKey,
+  };
+}
+
+export function TvDisplayPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const selectedRoom = searchParams.get('room') || 'all';
+
+  const [clock, setClock] = useState(getIsraelClockNow);
+  const [aquariums, setAquariums] = useState<Aquarium[]>([]);
+  const [todayLogs, setTodayLogs] = useState<CareLog[]>([]);
+  const [openIssues, setOpenIssues] = useState<IssueReport[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  // Live Israel clock + automatic midnight dateKey rollover (24/7 Smart TV safe)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setClock(getIsraelClockNow());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Read-only real-time subscriptions (no auth required when enable_tv_display is active)
+  useEffect(() => {
+    if (!db) {
+      setLoading(false);
+      setLoadError('חיבור מסד הנתונים אינו מוגדר.');
+      return;
+    }
+
+    setLoading(true);
+    setLoadError(null);
+
+    const aqQuery = query(
+      collection(db, 'aquariums'),
+      where('status', '==', 'active')
+    );
+    const logsQuery = query(
+      collection(db, 'care_logs'),
+      where('date_key', '==', clock.dateKey)
+    );
+    const issuesQuery = query(
+      collection(db, 'issue_reports'),
+      where('status', 'in', ['open', 'in_progress'])
+    );
+
+    const unsubAq = onSnapshot(
+      aqQuery,
+      (snap) => {
+        const items: Aquarium[] = snap.docs
+          .map((d) => ({ id: d.id, ...(d.data() as Omit<Aquarium, 'id'>) }))
+          .sort((a, b) =>
+            (a.code_or_name || '').localeCompare(b.code_or_name || '', 'he', {
+              numeric: true,
+            })
+          );
+        setAquariums(items);
+        setLoading(false);
+      },
+      () => {
+        setLoadError(
+          'מצב תצוגת הטלוויזיה כבוי כרגע בהגדרות המערכת או שאין חיבור לשרת.'
+        );
+        setLoading(false);
+      }
+    );
+
+    const unsubLogs = onSnapshot(
+      logsQuery,
+      (snap) => {
+        const items: CareLog[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<CareLog, 'id'>),
+        }));
+        setTodayLogs(items);
+      },
+      () => {
+        // Non-fatal
+      }
+    );
+
+    const unsubIssues = onSnapshot(
+      issuesQuery,
+      (snap) => {
+        const items: IssueReport[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<IssueReport, 'id'>),
+        }));
+        setOpenIssues(items);
+      },
+      () => {
+        // Non-fatal
+      }
+    );
+
+    return () => {
+      unsubAq();
+      unsubLogs();
+      unsubIssues();
+    };
+  }, [clock.dateKey]);
+
+  const rooms = useMemo(() => {
+    const set = new Set<string>();
+    for (const aq of aquariums) {
+      const loc = (aq.location || '').trim();
+      if (loc) set.add(loc);
+    }
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'he', { numeric: true }));
+  }, [aquariums]);
+
+  const enrichedTiles = useMemo(() => {
+    const feedingCountByAq = new Map<string, number>();
+    const cleaningDoneByAq = new Set<string>();
+    const latestTempByAq = new Map<string, number>();
+
+    for (const log of todayLogs) {
+      if (isCleaningCareLog(log)) {
+        cleaningDoneByAq.add(log.aquarium_id);
+      } else {
+        feedingCountByAq.set(
+          log.aquarium_id,
+          (feedingCountByAq.get(log.aquarium_id) ?? 0) + 1
+        );
+      }
+      if (
+        typeof log.temperature_c === 'number' &&
+        Number.isFinite(log.temperature_c) &&
+        !latestTempByAq.has(log.aquarium_id)
+      ) {
+        latestTempByAq.set(log.aquarium_id, log.temperature_c);
+      }
+    }
+
+    const issuesByAq = new Map<string, IssueReport[]>();
+    for (const issue of openIssues) {
+      const list = issuesByAq.get(issue.aquarium_id) ?? [];
+      list.push(issue);
+      issuesByAq.set(issue.aquarium_id, list);
+    }
+
+    return aquariums
+      .filter((aq) => {
+        if (selectedRoom === 'all') return true;
+        return (aq.location || '').trim() === selectedRoom;
+      })
+      .map((aq) => {
+        const scheduledFeeding = isScheduledForDate(aq.schedule_days, clock.dateKey);
+        const scheduledCleaning = isScheduledForDate(
+          aq.cleaning_days ?? [],
+          clock.dateKey
+        );
+        const dailyTarget = getAquariumDailyFeedingsCount(aq);
+        const fedCount = feedingCountByAq.get(aq.id) ?? 0;
+        const feedingDone = fedCount >= dailyTarget;
+        const cleaningDone = cleaningDoneByAq.has(aq.id);
+        const aqIssues = issuesByAq.get(aq.id) ?? [];
+        const latestTemp = latestTempByAq.get(aq.id) ?? null;
+        const tempEval = evaluateTemperatureRange(latestTemp, aq);
+
+        let status: TileStatus = 'idle';
+        if (aqIssues.length > 0 || tempEval.outOfRange) {
+          status = 'alert';
+        } else if (
+          (scheduledFeeding && !feedingDone) ||
+          (scheduledCleaning && !cleaningDone)
+        ) {
+          status = 'pending';
+        } else if (scheduledFeeding || scheduledCleaning) {
+          status = 'ok';
+        }
+
+        return {
+          aq,
+          room: (aq.location || '').trim() || 'ללא חדר מוגדר',
+          status,
+          scheduledFeeding,
+          scheduledCleaning,
+          dailyTarget,
+          fedCount,
+          feedingDone,
+          cleaningDone,
+          aqIssues,
+          latestTemp,
+          tempOutOfRange: tempEval.outOfRange,
+          tempRangeLabel: formatTempRangeLabel(aq.temp_min_c, aq.temp_max_c),
+        };
+      });
+  }, [aquariums, todayLogs, openIssues, selectedRoom, clock.dateKey]);
+
+  const counts = useMemo(() => {
+    let ok = 0;
+    let pending = 0;
+    let alert = 0;
+    for (const item of enrichedTiles) {
+      if (item.status === 'ok') ok += 1;
+      else if (item.status === 'pending') pending += 1;
+      else if (item.status === 'alert') alert += 1;
+    }
+    return { ok, pending, alert, total: enrichedTiles.length };
+  }, [enrichedTiles]);
+
+  const groupedByRoom = useMemo(() => {
+    const map = new Map<string, typeof enrichedTiles>();
+    for (const tile of enrichedTiles) {
+      const list = map.get(tile.room) ?? [];
+      list.push(tile);
+      map.set(tile.room, list);
+    }
+    return Array.from(map.entries()).sort(([a], [b]) =>
+      a.localeCompare(b, 'he', { numeric: true })
+    );
+  }, [enrichedTiles]);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // Ignore unsupported fullscreen environments on some Smart TVs
+    }
+  };
+
+  return (
+    <div
+      dir="rtl"
+      className="min-h-screen bg-slate-950 text-slate-100 px-5 py-5 sm:px-8 sm:py-6 text-right select-none"
+    >
+      {/* Top TV Wallboard Header */}
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-slate-800 bg-slate-900/90 px-6 py-4 shadow-xl">
+        <div className="flex items-center gap-4">
+          <img
+            src={schoolLogo}
+            alt="לוגו מבואות ים"
+            className="h-14 w-14 rounded-full bg-white p-1 shadow-md object-contain"
+          />
+          <div>
+            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-400">
+              <Tv className="h-4 w-4" aria-hidden="true" />
+              <span>תצוגת מסך בלבד (קריאה בלבד) • המגמה לחקלאות ימית, מבואות ים</span>
+            </div>
+            <h1 className="text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              לוח מצב אקווריומים בזמן אמת
+            </h1>
+          </div>
+        </div>
+
+        {/* Live KPI Summary + Israel Clock */}
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-2 text-emerald-300">
+            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+            <span className="text-lg font-extrabold">{counts.ok}</span>
+            <span className="text-xs font-bold">תקין</span>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-2 text-amber-300">
+            <Clock className="h-5 w-5" aria-hidden="true" />
+            <span className="text-lg font-extrabold">{counts.pending}</span>
+            <span className="text-xs font-bold">ממתין</span>
+          </div>
+
+          <div className="flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/20 px-4 py-2 text-rose-300">
+            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            <span className="text-lg font-extrabold">{counts.alert}</span>
+            <span className="text-xs font-bold">תקלה / חריגה</span>
+          </div>
+
+          <div className="mr-2 rounded-2xl border border-slate-700 bg-slate-800/90 px-4 py-2 text-left">
+            <div dir="ltr" className="font-mono text-2xl font-extrabold text-white leading-none">
+              {clock.time}
+            </div>
+            <div className="mt-1 text-xs font-semibold text-slate-300">
+              {clock.dateHe}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void toggleFullscreen()}
+            aria-label={isFullscreen ? 'יציאה ממסך מלא' : 'מסך מלא'}
+            className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-4 w-4" aria-hidden="true" />
+            ) : (
+              <Maximize2 className="h-4 w-4" aria-hidden="true" />
+            )}
+            <span>{isFullscreen ? 'יציאה' : 'מסך מלא'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Optional Room Filter Pills */}
+      {rooms.length > 1 && (
+        <div className="mb-6 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setSearchParams({})}
+            className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+              selectedRoom === 'all'
+                ? 'bg-teal-600 text-white shadow'
+                : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+            }`}
+          >
+            כל החדרים ({aquariums.length})
+          </button>
+          {rooms.map((room) => (
+            <button
+              key={room}
+              type="button"
+              onClick={() => setSearchParams({ room })}
+              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+                selectedRoom === room
+                  ? 'bg-teal-600 text-white shadow'
+                  : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              {room}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* Loading / Error / Wallboard Grid */}
+      {loading ? (
+        <div className="flex min-h-[50vh] flex-col items-center justify-center gap-4 text-slate-300">
+          <div className="h-14 w-14 animate-spin rounded-full border-4 border-teal-900 border-t-teal-400" />
+          <p className="text-lg font-bold">טוען נתוני אקווריומים בזמן אמת...</p>
+        </div>
+      ) : loadError ? (
+        <div className="mx-auto mt-16 max-w-xl rounded-3xl border border-rose-500/40 bg-rose-950/50 p-8 text-center">
+          <AlertTriangle className="mx-auto mb-3 h-10 w-10 text-rose-400" aria-hidden="true" />
+          <h2 className="text-xl font-extrabold text-white">לא ניתן להציג את הלוח</h2>
+          <p className="mt-2 text-sm text-rose-200">{loadError}</p>
+        </div>
+      ) : groupedByRoom.length === 0 ? (
+        <div className="mx-auto mt-16 max-w-xl rounded-3xl border border-slate-800 bg-slate-900 p-8 text-center">
+          <p className="text-lg font-bold text-slate-300">אין אקווריומים פעילים להצגה.</p>
+        </div>
+      ) : (
+        <div className="space-y-8">
+          {groupedByRoom.map(([room, tiles]) => (
+            <section key={room} className="space-y-3">
+              <div className="flex items-center gap-2 border-b border-slate-800 pb-2">
+                <MapPin className="h-5 w-5 text-teal-400" aria-hidden="true" />
+                <h2 className="text-xl font-extrabold text-white">{room}</h2>
+                <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-bold text-slate-300">
+                  {tiles.length}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+                {tiles.map((tile) => {
+                  const cardStyle =
+                    tile.status === 'alert'
+                      ? 'border-rose-500/70 bg-rose-950/60 ring-2 ring-rose-500/30'
+                      : tile.status === 'pending'
+                        ? 'border-amber-500/60 bg-amber-950/40'
+                        : tile.status === 'ok'
+                          ? 'border-emerald-500/60 bg-emerald-950/40'
+                          : 'border-slate-800 bg-slate-900/80';
+
+                  return (
+                    <article
+                      key={tile.aq.id}
+                      className={`rounded-2xl border-2 p-4 shadow-lg transition ${cardStyle}`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <h3 className="truncate text-lg font-extrabold text-white">
+                          {tile.aq.code_or_name}
+                        </h3>
+                        <span
+                          className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-extrabold ${
+                            tile.status === 'alert'
+                              ? 'bg-rose-500 text-white'
+                              : tile.status === 'pending'
+                                ? 'bg-amber-400 text-slate-950'
+                                : tile.status === 'ok'
+                                  ? 'bg-emerald-500 text-slate-950'
+                                  : 'bg-slate-700 text-slate-200'
+                          }`}
+                        >
+                          {tile.status === 'alert'
+                            ? 'תקלה / חריגה'
+                            : tile.status === 'pending'
+                              ? 'ממתין להיום'
+                              : tile.status === 'ok'
+                                ? 'טופל'
+                                : 'לא מתוכנן'}
+                        </span>
+                      </div>
+
+                      <div className="mt-3 space-y-2 text-sm">
+                        {/* Feeding status */}
+                        {tile.scheduledFeeding && (
+                          <div className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-1.5">
+                            <span className="inline-flex items-center gap-1.5 text-slate-300">
+                              <Droplets className="h-4 w-4 text-cyan-400" aria-hidden="true" />
+                              האכלה
+                            </span>
+                            <span
+                              className={`font-extrabold ${
+                                tile.feedingDone ? 'text-emerald-300' : 'text-amber-300'
+                              }`}
+                            >
+                              {tile.dailyTarget > 1
+                                ? `${tile.fedCount}/${tile.dailyTarget}`
+                                : tile.feedingDone
+                                  ? 'בוצעה'
+                                  : 'ממתין'}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Cleaning status */}
+                        {tile.scheduledCleaning && (
+                          <div className="flex items-center justify-between rounded-xl bg-black/25 px-3 py-1.5">
+                            <span className="inline-flex items-center gap-1.5 text-slate-300">
+                              <Sparkles className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                              ניקוי
+                            </span>
+                            <span
+                              className={`font-extrabold ${
+                                tile.cleaningDone ? 'text-emerald-300' : 'text-amber-300'
+                              }`}
+                            >
+                              {tile.cleaningDone ? 'בוצע' : 'ממתין'}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Temperature reading */}
+                        {(tile.latestTemp !== null || tile.aq.requires_temp_check) && (
+                          <div
+                            className={`flex items-center justify-between rounded-xl px-3 py-1.5 ${
+                              tile.tempOutOfRange
+                                ? 'bg-rose-500/30 text-rose-100'
+                                : 'bg-black/25 text-slate-200'
+                            }`}
+                          >
+                            <span className="inline-flex items-center gap-1.5">
+                              {tile.tempOutOfRange ? (
+                                <Flame className="h-4 w-4 text-rose-300" aria-hidden="true" />
+                              ) : (
+                                <Thermometer className="h-4 w-4 text-orange-300" aria-hidden="true" />
+                              )}
+                              טמפרטורה
+                            </span>
+                            <span dir="ltr" className="font-extrabold">
+                              {tile.latestTemp !== null
+                                ? `${tile.latestTemp}°C`
+                                : tile.tempRangeLabel
+                                  ? `יעד ${tile.tempRangeLabel}`
+                                  : 'טרם נמדד'}
+                            </span>
+                          </div>
+                        )}
+
+                        {/* Open malfunction alert */}
+                        {tile.aqIssues.length > 0 && (
+                          <div className="rounded-xl border border-rose-400/50 bg-rose-500/25 px-3 py-2 text-xs font-bold text-rose-100">
+                            <div className="flex items-center gap-1.5">
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                              <span>
+                                {tile.aqIssues.length === 1
+                                  ? tile.aqIssues[0].description
+                                  : `${tile.aqIssues.length} תקלות פתוחות: ${tile.aqIssues[0].description}`}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
+        </div>
+      )}
+
+      {/* Subtle Live Sync Footer */}
+      <footer className="mt-8 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-500">
+        <span className="inline-flex items-center gap-1.5">
+          <Wifi className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
+          מחובר לעדכון אוטומטי בזמן אמת
+        </span>
+        <span>המגמה לחקלאות ימית • מבואות ים</span>
+      </footer>
+    </div>
+  );
+}

@@ -196,6 +196,7 @@ export interface SystemSettings {
   malfunction_presets: string[];
   locations: string[];
   instant_email_webhook_url?: string;
+  enable_tv_display?: boolean;
 }
 
 export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
@@ -211,6 +212,7 @@ export const DEFAULT_SYSTEM_SETTINGS: SystemSettings = {
   malfunction_presets: ['אין אוויר', 'אין מים', 'המשאבה לא עובדת'],
   locations: [...DEFAULT_AQUARIUM_LOCATIONS],
   instant_email_webhook_url: '',
+  enable_tv_display: true,
 };
 
 export interface CreateAquariumInput {

@@ -37,6 +37,7 @@ import { DailyTrackingPage } from './pages/DailyTrackingPage';
 import { ComplianceReportPage } from './pages/ComplianceReportPage';
 import { DutyTrackingPage } from './pages/DutyTrackingPage';
 import { LabBoardPage } from './pages/LabBoardPage';
+import { TvDisplayPage } from './pages/TvDisplayPage';
 import { UserGuidePage } from './pages/UserGuidePage';
 import AdminPortalPage from './pages/admin/AdminPortalPage';
 
@@ -624,6 +625,8 @@ export function App() {
                 </DutyRoute>
               }
             />
+
+            <Route path="/tv" element={<TvDisplayPage />} />
 
             <Route
               path="/guide"

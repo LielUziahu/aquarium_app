@@ -49,6 +49,7 @@ export function mergeWithDefaultSettings(
       malfunction_presets: [...DEFAULT_SYSTEM_SETTINGS.malfunction_presets],
       locations: [...DEFAULT_AQUARIUM_LOCATIONS],
       instant_email_webhook_url: '',
+      enable_tv_display: true,
     };
   }
 
@@ -99,6 +100,10 @@ export function mergeWithDefaultSettings(
       typeof raw.instant_email_webhook_url === 'string'
         ? raw.instant_email_webhook_url.trim()
         : '',
+    enable_tv_display:
+      typeof raw.enable_tv_display === 'boolean'
+        ? raw.enable_tv_display
+        : true,
   };
 }
 
