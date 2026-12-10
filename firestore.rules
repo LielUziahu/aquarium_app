@@ -147,20 +147,6 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isDocOwner() {
-      return isAuthenticated() && request.auth.uid == resource.data.uid;
-    }
-
-    function uidUnchanged() {
-      return !('uid' in request.resource.data)
-        || request.resource.data.uid == request.auth.uid;
-    }
-
-    function uidNotModified() {
-      return !('uid' in request.resource.data)
-        || request.resource.data.uid == resource.data.uid;
-    }
-
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
@@ -200,108 +186,6 @@ service cloud.firestore {
 
     function isValidUid(val) {
       return val is string && val.trim().size() > 0 && val.size() <= 128;
-    }
-
-    function isValidEmail(email) {
-      return email is string
-        && email.size() <= 254
-        && email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
-    }
-
-    function isValidDateKey(dateStr) {
-      return dateStr is string
-        && dateStr.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$');
-    }
-
-    function isValidPushUrl(val) {
-      let cleaned = val is string ? val.trim().lower() : '';
-      return isBoundedString(val, 300)
-        && !(cleaned.size() >= 11 && cleaned[0:11] == 'javascript:')
-        && !(cleaned.size() >= 5 && cleaned[0:5] == 'data:')
-        && !(cleaned.size() >= 9 && cleaned[0:9] == 'vbscript:');
-    }
-
-    // =========================================================================
-    // Deep Array Inspection Helpers (CEL-safe, bounded, non-recursive)
-    // =========================================================================
-
-    function isValidMemberIdList(arr) {
-      return arr is list
-        && arr.size() >= 1
-        && arr.size() <= 30
-        && isValidUid(arr[0]);
-    }
-
-    function isValidTeacherIdList(arr) {
-      return arr is list
-        && arr.size() <= 10
-        && (arr.size() == 0 || isValidUid(arr[0]));
-    }
-
-    function isValidScheduleDays(arr) {
-      return arr is list
-        && arr.size() <= 7
-        && arr.hasOnly([0, 1, 2, 3, 4, 5, 6]);
-    }
-
-    function isValidPreapprovedAdmins(arr) {
-      return arr is list
-        && arr.size() >= 3
-        && arr.size() <= 15
-        && arr.hasAll(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com']);
-    }
-
-    function isValidPreapprovedNonAdminList(arr) {
-      return arr is list
-        && arr.size() <= 25
-        && !arr.hasAny(['mevohaki@gmail.com', 'rafaely@gmail.com', 'liel245@gmail.com']);
-    }
-
-    function isValidPresetList15(arr, minSize, maxLen) {
-      return arr is list
-        && arr.size() >= minSize
-        && arr.size() <= 15
-        && (arr.size() == 0 || isNonEmptyString(arr[0], maxLen));
-    }
-
-    function isValidPresetList20(arr, minSize, maxLen) {
-      return arr is list
-        && arr.size() >= minSize
-        && arr.size() <= 20
-        && (arr.size() == 0 || isNonEmptyString(arr[0], maxLen));
-    }
-
-    function isValidFeedingPlanItem(item) {
-      return item is map
-        && item.keys().hasOnly(['food', 'amount'])
-        && item.keys().hasAll(['food', 'amount'])
-        && isNonEmptyString(item.food, 120)
-        && isNonEmptyString(item.amount, 80);
-    }
-
-    function isValidFeedingPlan(arr) {
-      return arr is list
-        && arr.size() <= 15
-        && (arr.size() == 0 || isValidFeedingPlanItem(arr[0]));
-    }
-
-    function isValidFcmToken(val) {
-      return val is string && val.size() >= 20 && val.size() <= 512;
-    }
-
-    function isValidFcmTokenList(arr) {
-      return arr is list
-        && arr.size() <= 15
-        && (arr.size() == 0
-          || (isValidFcmToken(arr[0]) && isValidFcmToken(arr[arr.size() - 1])));
-    }
-
-    function isValidRecipientUidList(arr) {
-      return arr is list
-        && arr.size() >= 1
-        && arr.size() <= 30
-        && isValidUid(arr[0])
-        && isValidUid(arr[arr.size() - 1]);
     }
 
     // =========================================================================
@@ -360,49 +244,12 @@ service cloud.firestore {
         && settingsData().students_view_all_aquariums == true;
     }
 
-    function groupMembersCanEdit() {
-      return settingsExist()
-        && 'group_members_can_edit_aquarium' in settingsData()
-        && settingsData().group_members_can_edit_aquarium == true;
-    }
-
-    function leadStudentCanRemoveMembers() {
-      // Defaults to true per specification Section 8
-      return !settingsExist()
-        || !('lead_student_can_remove_members' in settingsData())
-        || settingsData().lead_student_can_remove_members == true;
-    }
-
     function isTvDisplayEnabled() {
       // Defaults to true when absent so the read-only Smart TV wallboard works
       // out of the box; Admins can toggle it off anytime in System Settings.
       return !settingsExist()
         || !('enable_tv_display' in settingsData())
         || settingsData().enable_tv_display == true;
-    }
-
-    function isPreapprovedAdmin() {
-      return isEmailVerified()
-        && settingsExist()
-        && 'preapproved_admins' in settingsData()
-        && settingsData().preapproved_admins is list
-        && authEmail() in settingsData().preapproved_admins;
-    }
-
-    function isPreapprovedTeacher() {
-      return isEmailVerified()
-        && settingsExist()
-        && 'preapproved_teachers' in settingsData()
-        && settingsData().preapproved_teachers is list
-        && authEmail() in settingsData().preapproved_teachers;
-    }
-
-    function isPreapprovedDuty() {
-      return isEmailVerified()
-        && settingsExist()
-        && 'preapproved_duty' in settingsData()
-        && settingsData().preapproved_duty is list
-        && authEmail() in settingsData().preapproved_duty;
     }
 
     // =========================================================================
@@ -442,17 +289,6 @@ service cloud.firestore {
       return isAdmin() || isTeacher();
     }
 
-    function isValidRole(role) {
-      return role in ['admin', 'teacher', 'duty', 'student'];
-    }
-
-    function canSelfAssignRole(role) {
-      return (role == 'student')
-        || (role == 'admin' && (isBootstrapAdmin() || isPreapprovedAdmin()))
-        || (role == 'teacher' && (isBootstrapAdmin() || isPreapprovedAdmin() || isPreapprovedTeacher()))
-        || (role == 'duty' && (isBootstrapAdmin() || isPreapprovedAdmin() || isPreapprovedDuty()));
-    }
-
     // =========================================================================
     // Aquarium Membership & Access Helpers (aquariums/{aquariumId})
     // =========================================================================
@@ -467,10 +303,6 @@ service cloud.firestore {
 
     function aquariumData(aquariumId) {
       return get(aquariumPath(aquariumId)).data;
-    }
-
-    function isAquariumLeadData(data) {
-      return isAuthenticated() && data.lead_student_id == request.auth.uid;
     }
 
     function isAquariumMemberData(data) {
