@@ -428,22 +428,37 @@ export function UserGuidePage({
   onAcknowledge,
 }: UserGuidePageProps = {}) {
   const { userProfile } = useAuth();
+  const canViewAllRoles =
+    userProfile?.role === 'duty' ||
+    userProfile?.role === 'teacher' ||
+    userProfile?.role === 'admin';
+  const visibleRoles: readonly UserRole[] = canViewAllRoles
+    ? ROLE_ORDER
+    : ['student'];
+
   const [acknowledging, setAcknowledging] = useState(false);
-  const [activeRole, setActiveRole] = useState<UserRole>(
-    () => userProfile?.role ?? 'student'
+  const [activeRole, setActiveRole] = useState<UserRole>(() =>
+    canViewAllRoles ? (userProfile?.role ?? 'student') : 'student'
   );
   const [userPickedTab, setUserPickedTab] = useState(false);
 
   useEffect(() => {
+    if (!canViewAllRoles) {
+      setActiveRole('student');
+      setUserPickedTab(false);
+      return;
+    }
     if (!userPickedTab && userProfile?.role) {
       setActiveRole(userProfile.role);
     }
-  }, [userProfile?.role, userPickedTab]);
+  }, [canViewAllRoles, userProfile?.role, userPickedTab]);
 
-  const guide = ROLE_GUIDES[activeRole];
+  const effectiveRole: UserRole = canViewAllRoles ? activeRole : 'student';
+  const guide = ROLE_GUIDES[effectiveRole];
   const ActiveRoleIcon = guide.icon;
 
   const handleSelectRole = (role: UserRole) => {
+    if (!canViewAllRoles && role !== 'student') return;
     setUserPickedTab(true);
     setActiveRole(role);
   };
@@ -473,8 +488,9 @@ export function UserGuidePage({
                   מדריך שימוש במערכת האקווריומים
                 </h1>
                 <p className="mt-1 text-sm text-teal-100">
-                  הדרכה מסודרת שלב-אחר-שלב לפי תפקיד במתקן — ניתן לעבור בין
-                  התפקידים או להדפיס את המדריך.
+                  {canViewAllRoles
+                    ? 'הדרכה מסודרת שלב-אחר-שלב לפי תפקיד במתקן — ניתן לעבור בין התפקידים או להדפיס את המדריך.'
+                    : 'הדרכה מסודרת שלב-אחר-שלב לתלמידים — ניתן לקרוא בכל עת או להדפיס את המדריך.'}
                 </p>
               </div>
             </div>
@@ -490,50 +506,52 @@ export function UserGuidePage({
           </div>
         </div>
 
-        {/* Role Selector Tabs (Hidden on Print) */}
-        <div className="no-print border-t border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-6">
-          <div
-            role="tablist"
-            aria-label="בחירת מדריך לפי תפקיד"
-            className="grid grid-cols-2 gap-2 sm:grid-cols-4"
-          >
-            {ROLE_ORDER.map((roleKey) => {
-              const cfg = ROLE_GUIDES[roleKey];
-              const Icon = cfg.icon;
-              const isActive = activeRole === roleKey;
-              const isOwnRole = userProfile?.role === roleKey;
+        {/* Role Selector Tabs (Hidden for students and on Print) */}
+        {canViewAllRoles && (
+          <div className="no-print border-t border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-6">
+            <div
+              role="tablist"
+              aria-label="בחירת מדריך לפי תפקיד"
+              className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+            >
+              {visibleRoles.map((roleKey) => {
+                const cfg = ROLE_GUIDES[roleKey];
+                const Icon = cfg.icon;
+                const isActive = effectiveRole === roleKey;
+                const isOwnRole = userProfile?.role === roleKey;
 
-              return (
-                <button
-                  key={roleKey}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => handleSelectRole(roleKey)}
-                  className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-2.5 text-sm font-extrabold transition ${
-                    isActive
-                      ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
-                      : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50/50'
-                  }`}
-                >
-                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  <span>{cfg.label}</span>
-                  {isOwnRole && (
-                    <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        isActive
-                          ? 'bg-white/20 text-white'
-                          : 'bg-teal-50 text-teal-800'
-                      }`}
-                    >
-                      התפקיד שלך
-                    </span>
-                  )}
-                </button>
-              );
-            })}
+                return (
+                  <button
+                    key={roleKey}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => handleSelectRole(roleKey)}
+                    className={`flex items-center justify-center gap-2 rounded-xl border-2 px-3 py-2.5 text-sm font-extrabold transition ${
+                      isActive
+                        ? 'border-teal-700 bg-teal-700 text-white shadow-sm'
+                        : 'border-slate-200 bg-white text-slate-700 hover:border-teal-300 hover:bg-teal-50/50'
+                    }`}
+                  >
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>{cfg.label}</span>
+                    {isOwnRole && (
+                      <span
+                        className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                          isActive
+                            ? 'bg-white/20 text-white'
+                            : 'bg-teal-50 text-teal-800'
+                        }`}
+                      >
+                        התפקיד שלך
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-        </div>
+        )}
       </section>
 
       {/* Active Role Guide Summary Header */}
