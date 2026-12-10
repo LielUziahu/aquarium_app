@@ -1247,12 +1247,44 @@ export async function syncAquariumLeadStudentNames(): Promise<number> {
     }
   }
 
-  const toUpdate: Array<{ id: string; name: string }> = [];
+  const toUpdate: Array<{
+    id: string;
+    leadName: string;
+    memberNames: string[];
+    teacherNames: string[];
+  }> = [];
   for (const aqDoc of aqSnap.docs) {
     const data = aqDoc.data() as Aquarium;
-    const expectedName = nameByUid.get(data.lead_student_id) ?? '';
-    if (expectedName && (data.lead_student_name ?? '').trim() !== expectedName) {
-      toUpdate.push({ id: aqDoc.id, name: expectedName });
+    const expectedLead = nameByUid.get(data.lead_student_id) ?? '';
+    const expectedMembers = Array.from(
+      new Set(
+        (Array.isArray(data.member_ids) ? data.member_ids : [])
+          .map((uid) => nameByUid.get(uid) ?? '')
+          .filter(Boolean)
+      )
+    ).slice(0, 20);
+    const expectedTeachers = Array.from(
+      new Set(
+        (Array.isArray(data.teacher_ids) ? data.teacher_ids : [])
+          .map((uid) => nameByUid.get(uid) ?? '')
+          .filter(Boolean)
+      )
+    ).slice(0, 10);
+
+    const leadChanged =
+      Boolean(expectedLead) && (data.lead_student_name ?? '').trim() !== expectedLead;
+    const membersChanged =
+      JSON.stringify(data.member_names ?? []) !== JSON.stringify(expectedMembers);
+    const teachersChanged =
+      JSON.stringify(data.teacher_names ?? []) !== JSON.stringify(expectedTeachers);
+
+    if (leadChanged || membersChanged || teachersChanged) {
+      toUpdate.push({
+        id: aqDoc.id,
+        leadName: expectedLead,
+        memberNames: expectedMembers,
+        teacherNames: expectedTeachers,
+      });
     }
   }
 
@@ -1262,7 +1294,9 @@ export async function syncAquariumLeadStudentNames(): Promise<number> {
     const batch = writeBatch(firestore);
     for (const item of chunk) {
       batch.update(doc(firestore, AQUARIUMS_COLLECTION, item.id), {
-        lead_student_name: item.name,
+        ...(item.leadName ? { lead_student_name: item.leadName } : {}),
+        member_names: item.memberNames,
+        teacher_names: item.teacherNames,
       });
     }
     await batch.commit();

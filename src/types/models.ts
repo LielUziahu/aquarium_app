@@ -121,6 +121,10 @@ export interface Aquarium {
   lead_student_id: string;
   /** Cached display name of the lead student for read-only displays (e.g., Smart TV) */
   lead_student_name?: string;
+  /** Cached display names of all assigned students for read-only displays (e.g., Smart TV) */
+  member_names?: string[];
+  /** Cached display names of supervising teachers for read-only displays (e.g., Smart TV) */
+  teacher_names?: string[];
   /** Always includes lead_student_id + assigned group member UIDs */
   member_ids: string[];
   /** Optional supervising teachers / admins assigned to this aquarium */

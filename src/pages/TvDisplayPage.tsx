@@ -6,6 +6,7 @@ import {
   Clock,
   Droplets,
   Flame,
+  GraduationCap,
   MapPin,
   Maximize2,
   Minimize2,
@@ -266,13 +267,27 @@ export function TvDisplayPage() {
           status = 'ok';
         }
 
+        const cachedMembers = Array.isArray(aq.member_names)
+          ? aq.member_names.map((n) => (n || '').trim()).filter(Boolean)
+          : [];
+        const fallbackLead =
+          (aq.lead_student_name || '').trim() ||
+          latestLoggerNameByAq.get(aq.id) ||
+          '';
+        const studentNamesLabel =
+          cachedMembers.length > 0 ? cachedMembers.join(', ') : fallbackLead;
+        const teacherNamesLabel = Array.isArray(aq.teacher_names)
+          ? aq.teacher_names
+              .map((n) => (n || '').trim())
+              .filter(Boolean)
+              .join(', ')
+          : '';
+
         return {
           aq,
           room: (aq.location || '').trim() || 'ללא חדר מוגדר',
-          leadStudentName:
-            (aq.lead_student_name || '').trim() ||
-            latestLoggerNameByAq.get(aq.id) ||
-            '',
+          studentNamesLabel,
+          teacherNamesLabel,
           status,
           scheduledFeeding,
           scheduledCleaning,
@@ -519,13 +534,23 @@ export function TvDisplayPage() {
                           </span>
                         </div>
 
-                        {tile.leadStudentName && (
-                          <div className="mt-0.5 flex items-center gap-0.5 text-[10px] font-semibold text-slate-300 leading-tight">
+                        {tile.studentNamesLabel && (
+                          <div className="mt-0.5 flex items-start gap-0.5 text-[10px] font-semibold text-slate-200 leading-tight">
                             <User
-                              className="h-2.5 w-2.5 shrink-0 text-teal-400"
+                              className="mt-0.5 h-2.5 w-2.5 shrink-0 text-teal-400"
                               aria-hidden="true"
                             />
-                            <span className="truncate">{tile.leadStudentName}</span>
+                            <span className="line-clamp-2">{tile.studentNamesLabel}</span>
+                          </div>
+                        )}
+
+                        {tile.teacherNamesLabel && (
+                          <div className="mt-0.5 flex items-start gap-0.5 text-[9.5px] font-medium text-sky-300 leading-tight">
+                            <GraduationCap
+                              className="mt-0.5 h-2.5 w-2.5 shrink-0 text-sky-400"
+                              aria-hidden="true"
+                            />
+                            <span className="truncate">{tile.teacherNamesLabel}</span>
                           </div>
                         )}
                       </div>
