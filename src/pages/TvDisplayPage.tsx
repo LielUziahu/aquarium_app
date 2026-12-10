@@ -68,6 +68,33 @@ export function TvDisplayPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [tvZoom, setTvZoom] = useState<number>(() => {
+    const paramZoom = Number(searchParams.get('zoom'));
+    if (Number.isFinite(paramZoom) && paramZoom >= 0.35 && paramZoom <= 1.2) {
+      return paramZoom;
+    }
+    try {
+      const saved = Number(window.localStorage.getItem('mevoot_tv_zoom'));
+      if (Number.isFinite(saved) && saved >= 0.35 && saved <= 1.2) {
+        return saved;
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    return 0.6;
+  });
+
+  const adjustZoom = (delta: number) => {
+    setTvZoom((prev) => {
+      const next = Math.min(1.2, Math.max(0.4, Math.round((prev + delta) * 20) / 20));
+      try {
+        window.localStorage.setItem('mevoot_tv_zoom', String(next));
+      } catch {
+        // Ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Live Israel clock + automatic midnight dateKey rollover (24/7 Smart TV safe)
   useEffect(() => {
@@ -300,7 +327,8 @@ export function TvDisplayPage() {
   return (
     <div
       dir="rtl"
-      className="min-h-screen bg-slate-950 text-slate-100 px-2.5 py-2 sm:px-3.5 sm:py-2.5 text-right select-none"
+      style={{ zoom: tvZoom }}
+      className="min-h-screen bg-slate-950 text-slate-100 px-3 py-2 text-right select-none"
     >
       {/* Top TV Wallboard Header (Ultra-Compact 4K Density) */}
       <header className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 shadow-lg">
@@ -321,45 +349,67 @@ export function TvDisplayPage() {
           </div>
         </div>
 
-        {/* Live KPI Summary + Israel Clock */}
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2 rounded-2xl border border-emerald-500/30 bg-emerald-500/15 px-4 py-2 text-emerald-300">
-            <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
-            <span className="text-lg font-extrabold">{counts.ok}</span>
-            <span className="text-xs font-bold">תקין</span>
+        {/* Live KPI Summary + Israel Clock (Single Compact Row) */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/15 px-2 py-1 text-emerald-300">
+            <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="text-xs font-extrabold">{counts.ok}</span>
+            <span className="text-[10px] font-bold">תקין</span>
           </div>
 
-          <div className="flex items-center gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/15 px-4 py-2 text-amber-300">
-            <Clock className="h-5 w-5" aria-hidden="true" />
-            <span className="text-lg font-extrabold">{counts.pending}</span>
-            <span className="text-xs font-bold">ממתין</span>
+          <div className="flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/15 px-2 py-1 text-amber-300">
+            <Clock className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="text-xs font-extrabold">{counts.pending}</span>
+            <span className="text-[10px] font-bold">ממתין</span>
           </div>
 
-          <div className="flex items-center gap-2 rounded-2xl border border-rose-500/40 bg-rose-500/20 px-4 py-2 text-rose-300">
-            <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-            <span className="text-lg font-extrabold">{counts.alert}</span>
-            <span className="text-xs font-bold">תקלה / חריגה</span>
+          <div className="flex items-center gap-1 rounded-lg border border-rose-500/40 bg-rose-500/20 px-2 py-1 text-rose-300">
+            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="text-xs font-extrabold">{counts.alert}</span>
+            <span className="text-[10px] font-bold">תקלה</span>
           </div>
 
-          <div className="mr-2 rounded-2xl border border-slate-700 bg-slate-800/90 px-4 py-2 text-left">
-            <div dir="ltr" className="font-mono text-2xl font-extrabold text-white leading-none">
+          <div className="flex items-center gap-2 rounded-lg border border-slate-700 bg-slate-800/90 px-2.5 py-1 text-left">
+            <span dir="ltr" className="font-mono text-sm font-extrabold text-white leading-none">
               {clock.time}
-            </div>
-            <div className="mt-1 text-xs font-semibold text-slate-300">
+            </span>
+            <span className="text-[10px] font-semibold text-slate-300">
               {clock.dateHe}
-            </div>
+            </span>
+          </div>
+
+          <div className="inline-flex items-center rounded-lg border border-slate-700 bg-slate-800 text-[10px] font-bold text-slate-200 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => adjustZoom(-0.05)}
+              aria-label="הקטנת תצוגה"
+              className="px-2 py-1 hover:bg-slate-700"
+            >
+              −
+            </button>
+            <span dir="ltr" className="px-1.5 py-1 text-slate-300">
+              {Math.round(tvZoom * 100)}%
+            </span>
+            <button
+              type="button"
+              onClick={() => adjustZoom(0.05)}
+              aria-label="הגדלת תצוגה"
+              className="px-2 py-1 hover:bg-slate-700"
+            >
+              +
+            </button>
           </div>
 
           <button
             type="button"
             onClick={() => void toggleFullscreen()}
             aria-label={isFullscreen ? 'יציאה ממסך מלא' : 'מסך מלא'}
-            className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-700 bg-slate-800 px-3.5 py-2.5 text-xs font-bold text-slate-200 transition hover:bg-slate-700"
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] font-bold text-slate-200 transition hover:bg-slate-700"
           >
             {isFullscreen ? (
-              <Minimize2 className="h-4 w-4" aria-hidden="true" />
+              <Minimize2 className="h-3 w-3" aria-hidden="true" />
             ) : (
-              <Maximize2 className="h-4 w-4" aria-hidden="true" />
+              <Maximize2 className="h-3 w-3" aria-hidden="true" />
             )}
             <span>{isFullscreen ? 'יציאה' : 'מסך מלא'}</span>
           </button>
@@ -368,11 +418,11 @@ export function TvDisplayPage() {
 
       {/* Optional Room Filter Pills */}
       {rooms.length > 1 && (
-        <div className="mb-6 flex flex-wrap items-center gap-2">
+        <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
             onClick={() => setSearchParams({})}
-            className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+            className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
               selectedRoom === 'all'
                 ? 'bg-teal-600 text-white shadow'
                 : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
@@ -385,7 +435,7 @@ export function TvDisplayPage() {
               key={room}
               type="button"
               onClick={() => setSearchParams({ room })}
-              className={`rounded-xl px-4 py-2 text-sm font-bold transition ${
+              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
                 selectedRoom === room
                   ? 'bg-teal-600 text-white shadow'
                   : 'border border-slate-800 bg-slate-900 text-slate-300 hover:bg-slate-800'
