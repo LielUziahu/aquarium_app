@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -204,6 +204,7 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       '/daily',
       '/duty',
       '/board',
+      '/guide',
       '/compliance',
       '/admin',
     ];
@@ -692,6 +693,45 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
 
     expect(adminSettingsSource).toContain('התראות דחיפה לטלפונים');
     expect(adminSettingsSource).toContain('isWebPushConfigured');
+
+    // In-app Hebrew User Guide (/guide) for all 4 roles & printable docs/guides/* Markdown files
+    const userGuideSource = readFileSync(
+      resolve(SRC_DIR, 'pages/UserGuidePage.tsx'),
+      'utf8'
+    );
+    for (const token of [
+      'תלמיד',
+      'תורן',
+      'מורה',
+      'מנהל מערכת',
+      'הדפסת מדריך',
+      'window.print()',
+      'המגמה לחקלאות ימית',
+    ]) {
+      expect(
+        userGuideSource,
+        `src/pages/UserGuidePage.tsx missing "${token}"`
+      ).toContain(token);
+    }
+    expect(appSource).toContain('UserGuidePage');
+    expect(layoutSource).toContain('מדריך שימוש');
+    expect(layoutSource).toContain('/guide');
+
+    const guideDocs = [
+      'docs/guides/README.md',
+      'docs/guides/student_guide_he.md',
+      'docs/guides/duty_guide_he.md',
+      'docs/guides/teacher_guide_he.md',
+      'docs/guides/admin_guide_he.md',
+    ];
+    for (const relDoc of guideDocs) {
+      const fullPath = resolve(ROOT, relDoc);
+      expect(existsSync(fullPath), `Missing user guide doc ${relDoc}`).toBe(true);
+      const docText = readFileSync(fullPath, 'utf8');
+      expect(docText, `${relDoc} must include "המגמה לחקלאות ימית"`).toContain(
+        'המגמה לחקלאות ימית'
+      );
+    }
   });
 
   it('uses consistent "המגמה לחקלאות ימית" branding with ZERO stale "מגמת חקלאות ימית" strings', () => {
@@ -699,6 +739,11 @@ describe('Hebrew 100%, RTL, HashRouter & GitHub Pages Static Audit (Spec §§2, 
       resolve(ROOT, 'index.html'),
       resolve(ROOT, 'public/manifest.webmanifest'),
       resolve(ROOT, 'public/manifest.json'),
+      resolve(ROOT, 'docs/guides/README.md'),
+      resolve(ROOT, 'docs/guides/student_guide_he.md'),
+      resolve(ROOT, 'docs/guides/duty_guide_he.md'),
+      resolve(ROOT, 'docs/guides/teacher_guide_he.md'),
+      resolve(ROOT, 'docs/guides/admin_guide_he.md'),
       resolve(ROOT, 'scripts/daily-reminder.mjs'),
       resolve(ROOT, 'scripts/issue-alerts.mjs'),
       resolve(ROOT, 'scripts/qr-print-emails.mjs'),

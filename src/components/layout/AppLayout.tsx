@@ -4,6 +4,7 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  BookOpen,
   ClipboardCheck,
   Download,
   Fish,
@@ -302,6 +303,13 @@ export function AppLayout({ children }: AppLayoutProps) {
       label: 'לוח מנהל',
       icon: Shield,
       visible: isAdmin,
+      end: false,
+    },
+    {
+      to: '/guide',
+      label: 'מדריך שימוש',
+      icon: BookOpen,
+      visible: true,
       end: false,
     },
   ].filter((item) => item.visible);

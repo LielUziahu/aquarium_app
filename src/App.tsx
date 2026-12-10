@@ -36,6 +36,7 @@ import { DailyTrackingPage } from './pages/DailyTrackingPage';
 import { ComplianceReportPage } from './pages/ComplianceReportPage';
 import { DutyTrackingPage } from './pages/DutyTrackingPage';
 import { LabBoardPage } from './pages/LabBoardPage';
+import { UserGuidePage } from './pages/UserGuidePage';
 import AdminPortalPage from './pages/admin/AdminPortalPage';
 
 function RedirectToLoginWithReturn() {
@@ -533,6 +534,15 @@ export function App() {
                 <DutyRoute>
                   <LabBoardPage />
                 </DutyRoute>
+              }
+            />
+
+            <Route
+              path="/guide"
+              element={
+                <ProtectedRoute>
+                  <UserGuidePage />
+                </ProtectedRoute>
               }
             />
 
