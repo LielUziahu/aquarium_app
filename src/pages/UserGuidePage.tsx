@@ -418,8 +418,17 @@ const ROLE_GUIDES: Record<UserRole, RoleGuideConfig> = {
   },
 };
 
-export function UserGuidePage() {
+interface UserGuidePageProps {
+  onboardingMode?: boolean;
+  onAcknowledge?: () => Promise<void>;
+}
+
+export function UserGuidePage({
+  onboardingMode = false,
+  onAcknowledge,
+}: UserGuidePageProps = {}) {
   const { userProfile } = useAuth();
+  const [acknowledging, setAcknowledging] = useState(false);
   const [activeRole, setActiveRole] = useState<UserRole>(
     () => userProfile?.role ?? 'student'
   );
@@ -634,6 +643,38 @@ export function UserGuidePage() {
       <p className="hidden print:block pt-2 text-center text-xs text-slate-500">
         מערכת ניהול אקווריומים • המגמה לחקלאות ימית, מבואות ים • מדריך שימוש ({guide.label})
       </p>
+
+      {/* Mandatory First-Use Acknowledgement Bar */}
+      {onboardingMode && onAcknowledge && (
+        <section className="no-print sticky bottom-3 z-20 rounded-2xl border-2 border-teal-500 bg-white/95 p-5 shadow-xl backdrop-blur">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h3 className="text-base font-extrabold text-slate-900">
+                סיימתם לקרוא את המדריך?
+              </h3>
+              <p className="text-xs text-slate-600">
+                ניתן לחזור למדריך בכל עת דרך התפריט הראשי (&quot;מדריך שימוש&quot;).
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={acknowledging}
+              onClick={async () => {
+                setAcknowledging(true);
+                try {
+                  await onAcknowledge();
+                } finally {
+                  setAcknowledging(false);
+                }
+              }}
+              className="btn-primary px-6 py-3 text-base shrink-0"
+            >
+              <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
+              {acknowledging ? 'נכנס למערכת...' : 'קראתי והבנתי — כניסה למערכת'}
+            </button>
+          </div>
+        </section>
+      )}
     </div>
   );
 }

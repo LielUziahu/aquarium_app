@@ -7,10 +7,11 @@ import {
   Routes,
   useLocation,
 } from 'react-router-dom';
-import { CheckCircle2, LogOut, ShieldAlert } from 'lucide-react';
+import { BookOpen, CheckCircle2, LogOut, ShieldAlert } from 'lucide-react';
 import schoolLogo from './assets/logo_white.jpg';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import {
+  acknowledgeUserGuide,
   hasInvalidHebrewNameChars,
   HEBREW_NAME_ERROR_HE,
   isValidGraduationYear,
@@ -318,6 +319,89 @@ function CompleteProfileScreen() {
   );
 }
 
+function MandatoryGuideGate() {
+  const { userProfile, signOut } = useAuth();
+  const { showToast } = useToast();
+  const [openedGuide, setOpenedGuide] = useState(false);
+
+  const handleAcknowledge = async () => {
+    if (!userProfile?.uid) return;
+    try {
+      await acknowledgeUserGuide(userProfile.uid);
+      showToast('ברוכים הבאים למערכת ניהול האקווריומים!', 'success');
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : 'שגיאה בשמירת האישור. נסו שוב.';
+      showToast(msg, 'error');
+    }
+  };
+
+  if (openedGuide) {
+    return (
+      <div dir="rtl" className="min-h-screen bg-slate-50 px-4 py-6 sm:px-6">
+        <div className="mx-auto mb-4 max-w-5xl rounded-2xl border border-teal-200 bg-teal-50 px-4 py-3 text-right text-sm font-bold text-teal-950">
+          שלב אחרון לפני השימוש הראשון: קראו את מדריך השימוש לתפקיד שלכם ולאחר מכן
+          לחצו בתחתית הדף על &quot;קראתי והבנתי — כניסה למערכת&quot;.
+        </div>
+        <UserGuidePage onboardingMode onAcknowledge={handleAcknowledge} />
+      </div>
+    );
+  }
+
+  return (
+    <div
+      dir="rtl"
+      className="flex min-h-screen items-center justify-center bg-gradient-to-b from-teal-900 via-teal-800 to-slate-900 p-4"
+    >
+      <div className="w-full max-w-md rounded-3xl border border-slate-200 bg-white p-7 text-right shadow-2xl space-y-5">
+        <div className="flex items-center gap-3">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-teal-100 text-teal-800">
+            <BookOpen className="h-6 w-6" aria-hidden="true" />
+          </div>
+          <div>
+            <h1 className="text-xl font-extrabold text-slate-900">
+              לפני השימוש הראשון — מדריך שימוש
+            </h1>
+            <p className="text-xs font-medium text-teal-700">
+              המגמה לחקלאות ימית • מבואות ים
+            </p>
+          </div>
+        </div>
+
+        <p className="text-sm leading-relaxed text-slate-600">
+          שלום{' '}
+          <strong className="font-bold text-slate-900">
+            {userProfile?.display_name}
+          </strong>
+          ! כדי לוודא שימוש נכון ובטוח במערכת האקווריומים, יש ללחוץ על כפתור
+          <strong> מדריך השימוש </strong>
+          ולקרוא את ההנחיות לתפקיד שלך לפני הכניסה הראשונה.
+        </p>
+
+        <button
+          type="button"
+          onClick={() => setOpenedGuide(true)}
+          className="btn-primary w-full py-3.5 text-base"
+        >
+          <BookOpen className="h-5 w-5" aria-hidden="true" />
+          לחצו כאן לקריאת מדריך השימוש
+        </button>
+
+        <div className="border-t border-slate-100 pt-3 text-center">
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 transition hover:text-slate-800"
+          >
+            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+            התנתקות והחלפת חשבון
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const {
     firebaseUser,
@@ -345,6 +429,10 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (needsProfileCompletion) {
     return <CompleteProfileScreen />;
+  }
+
+  if (userProfile.guide_acknowledged === false) {
+    return <MandatoryGuideGate />;
   }
 
   return (

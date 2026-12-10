@@ -218,6 +218,10 @@ function mapUserDoc(uid: string, data: Record<string, unknown>): User {
     fcmTokens,
     notificationsEnabled,
     lastTokenUpdate,
+    pwaInstalled: Boolean(data.pwaInstalled),
+    lastStandaloneOpenAt: (data.lastStandaloneOpenAt as Timestamp | null) ?? null,
+    guide_acknowledged:
+      typeof data.guide_acknowledged === 'boolean' ? data.guide_acknowledged : true,
   };
 }
 
@@ -318,6 +322,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email,
           role: initialRole,
           is_active: true,
+          guide_acknowledged: false,
           created_at: serverTimestamp(),
         });
       } else {
@@ -332,6 +337,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           email,
           role: initialRole,
           is_active: true,
+          guide_acknowledged: false,
           created_at: serverTimestamp(),
         });
       }

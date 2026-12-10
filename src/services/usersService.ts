@@ -153,6 +153,8 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
   const pwaInstalled = Boolean(data.pwaInstalled);
   const lastStandaloneOpenAt =
     (data.lastStandaloneOpenAt as Timestamp | null) ?? null;
+  const guideAcknowledged =
+    typeof data.guide_acknowledged === 'boolean' ? data.guide_acknowledged : true;
 
   return {
     uid,
@@ -173,6 +175,7 @@ function mapUser(uid: string, data: Record<string, unknown>): User {
     lastTokenUpdate,
     pwaInstalled,
     lastStandaloneOpenAt,
+    guide_acknowledged: guideAcknowledged,
   };
 }
 
@@ -547,5 +550,22 @@ export async function recordUserPwaInstalled(uid: string): Promise<void> {
     });
   } catch {
     // Non-fatal telemetry: never block app usage.
+  }
+}
+
+/**
+ * Marks that a newly registered user has read and acknowledged the role user guide before first use.
+ */
+export async function acknowledgeUserGuide(uid: string): Promise<void> {
+  if (!uid) return;
+  const firestore = getDbOrThrow();
+  try {
+    await updateDoc(doc(firestore, USERS_COLLECTION, uid), {
+      guide_acknowledged: true,
+    });
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בשמירת אישור קריאת המדריך. נסו שוב.')
+    );
   }
 }

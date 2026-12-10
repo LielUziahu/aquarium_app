@@ -81,6 +81,7 @@ export interface User {
   lastTokenUpdate?: Timestamp | null;
   pwaInstalled?: boolean;
   lastStandaloneOpenAt?: Timestamp | null;
+  guide_acknowledged?: boolean;
 }
 
 export type PushNotificationType =
