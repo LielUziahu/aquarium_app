@@ -325,11 +325,12 @@ export function TvDisplayPage() {
   };
 
   return (
-    <div
-      dir="rtl"
-      style={{ zoom: tvZoom }}
-      className="min-h-screen bg-slate-950 text-slate-100 px-3 py-2 text-right select-none"
-    >
+    <div className="min-h-screen w-full bg-slate-950">
+      <div
+        dir="rtl"
+        style={{ zoom: tvZoom, minHeight: `${100 / tvZoom}vh` }}
+        className="flex flex-col bg-slate-950 text-slate-100 px-3 py-2 text-right select-none"
+      >
       {/* Top TV Wallboard Header (Ultra-Compact 4K Density) */}
       <header className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 shadow-lg">
         <div className="flex items-center gap-2">
@@ -618,13 +619,14 @@ export function TvDisplayPage() {
       )}
 
       {/* Subtle Live Sync Footer */}
-      <footer className="mt-8 flex items-center justify-between border-t border-slate-800/80 pt-3 text-xs text-slate-500">
+      <footer className="mt-auto pt-4 flex items-center justify-between border-t border-slate-800/80 text-xs text-slate-500">
         <span className="inline-flex items-center gap-1.5">
           <Wifi className="h-3.5 w-3.5 text-emerald-400" aria-hidden="true" />
           מחובר לעדכון אוטומטי בזמן אמת
         </span>
         <span>המגמה לחקלאות ימית • מבואות ים</span>
       </footer>
+      </div>
     </div>
   );
 }
