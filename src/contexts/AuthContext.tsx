@@ -43,6 +43,7 @@ import {
   type GraduationYear,
   type SystemSettings,
   type User,
+  type UserRole,
 } from '../types/models';
 import { translateAuthError, translateFirestoreError } from '../services/errors';
 import {
@@ -70,6 +71,7 @@ export interface PendingNameInput {
 }
 
 export const PENDING_REG_NAME_STORAGE_KEY = 'aquarium_pending_reg_name';
+const VIEW_AS_ROLE_STORAGE_KEY = 'aquarium_admin_view_as_role';
 
 export interface AuthContextValue {
   firebaseUser: FirebaseUser | null;
@@ -79,6 +81,10 @@ export interface AuthContextValue {
   error: string | null;
   isConfigured: boolean;
   isAdmin: boolean;
+  isRealAdmin: boolean;
+  viewAsRole: UserRole | null;
+  isImpersonatingRole: boolean;
+  setViewAsRole: (role: UserRole | null) => void;
   isTeacher: boolean;
   isTeacherOrAdmin: boolean;
   isDuty: boolean;
@@ -232,6 +238,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [systemSettings, setSystemSettings] = useState<SystemSettings>(
     DEFAULT_SYSTEM_SETTINGS
   );
+  const [viewAsRoleState, setViewAsRoleState] = useState<UserRole | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const saved = window.sessionStorage.getItem(VIEW_AS_ROLE_STORAGE_KEY);
+      if (saved === 'teacher' || saved === 'duty' || saved === 'student') {
+        return saved;
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+    return null;
+  });
+
+  const setViewAsRole = useCallback((role: UserRole | null) => {
+    const normalized: UserRole | null =
+      role === 'teacher' || role === 'duty' || role === 'student' ? role : null;
+    setViewAsRoleState(normalized);
+    if (typeof window !== 'undefined') {
+      try {
+        if (normalized) {
+          window.sessionStorage.setItem(VIEW_AS_ROLE_STORAGE_KEY, normalized);
+        } else {
+          window.sessionStorage.removeItem(VIEW_AS_ROLE_STORAGE_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
   const [loading, setLoading] = useState<boolean>(configured);
   const [error, setError] = useState<string | null>(null);
 
@@ -647,6 +682,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setError(null);
     try {
       await firebaseSignOut(auth);
+      setViewAsRole(null);
       setUserProfile(null);
       setFirebaseUser(null);
     } catch (err) {
@@ -662,10 +698,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue>(() => {
     const active = Boolean(userProfile?.is_active);
-    const isAdmin = active && userProfile?.role === 'admin';
-    const isTeacher = active && userProfile?.role === 'teacher';
-    const isDuty = active && userProfile?.role === 'duty';
-    const isStudent = active && userProfile?.role === 'student';
+    const isRealAdmin = active && userProfile?.role === 'admin';
+    const effectiveViewAsRole: UserRole | null =
+      isRealAdmin && viewAsRoleState && viewAsRoleState !== 'admin'
+        ? viewAsRoleState
+        : null;
+    const isImpersonatingRole = Boolean(effectiveViewAsRole);
+    const effectiveUserProfile: User | null =
+      userProfile && effectiveViewAsRole
+        ? { ...userProfile, role: effectiveViewAsRole }
+        : userProfile;
+
+    const isAdmin = active && effectiveUserProfile?.role === 'admin';
+    const isTeacher = active && effectiveUserProfile?.role === 'teacher';
+    const isDuty = active && effectiveUserProfile?.role === 'duty';
+    const isStudent = active && effectiveUserProfile?.role === 'student';
     const isDeactivated = Boolean(userProfile && !userProfile.is_active);
     const needsProfileCompletion = Boolean(
       userProfile && userProfile.is_active && userProfile.profile_completed === false
@@ -673,12 +720,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     return {
       firebaseUser,
-      userProfile,
+      userProfile: effectiveUserProfile,
       systemSettings,
       loading,
       error,
       isConfigured: configured,
       isAdmin,
+      isRealAdmin,
+      viewAsRole: effectiveViewAsRole,
+      isImpersonatingRole,
+      setViewAsRole,
       isTeacher,
       isTeacherOrAdmin: isAdmin || isTeacher,
       isDuty,
@@ -697,6 +748,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [
     firebaseUser,
     userProfile,
+    viewAsRoleState,
+    setViewAsRole,
     systemSettings,
     loading,
     error,

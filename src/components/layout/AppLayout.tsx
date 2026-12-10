@@ -7,6 +7,7 @@ import {
   BookOpen,
   ClipboardCheck,
   Download,
+  Eye,
   Fish,
   LayoutGrid,
   LogOut,
@@ -33,7 +34,11 @@ import {
   isValidHebrewNamePart,
   subscribeForegroundPushMessages,
 } from '../../services';
-import { GRADUATION_YEARS } from '../../types/models';
+import {
+  GRADUATION_YEARS,
+  ROLE_LABELS_HE,
+  type UserRole,
+} from '../../types/models';
 import {
   ErrorAlert,
   getCurrentInstallPlatform,
@@ -56,6 +61,10 @@ export function AppLayout({ children }: AppLayoutProps) {
   const {
     userProfile,
     isAdmin,
+    isRealAdmin,
+    viewAsRole,
+    isImpersonatingRole,
+    setViewAsRole,
     isTeacherOrAdmin,
     isDuty,
     canAccessDuty,
@@ -542,6 +551,60 @@ export function AppLayout({ children }: AppLayoutProps) {
 
       {/* Sticky Offline Banner */}
       <OfflineBanner />
+
+      {/* System Manager Role Preview / QA Bar */}
+      {isRealAdmin && (
+        <div
+          dir="rtl"
+          className={`no-print border-b px-4 py-2 text-xs ${
+            isImpersonatingRole
+              ? 'border-amber-300 bg-amber-50 text-amber-950'
+              : 'border-slate-200 bg-slate-100/80 text-slate-700'
+          }`}
+        >
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 font-bold">
+              <Eye className="h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+              <span>
+                {isImpersonatingRole && viewAsRole
+                  ? `מצב תצוגה מקדימה / בדיקה: צופה במערכת בתור "${ROLE_LABELS_HE[viewAsRole]}"`
+                  : 'תצוגה לפי תפקיד (להדרכה ולבדיקות):'}
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  { role: 'admin', label: 'מנהל מערכת', path: '/admin' },
+                  { role: 'teacher', label: 'מורה', path: '/daily' },
+                  { role: 'duty', label: 'תורן', path: '/duty' },
+                  { role: 'student', label: 'תלמיד', path: '/aquariums' },
+                ] as const
+              ).map((opt) => {
+                const currentRole: UserRole = viewAsRole ?? 'admin';
+                const active = currentRole === opt.role;
+                return (
+                  <button
+                    key={opt.role}
+                    type="button"
+                    onClick={() => {
+                      setViewAsRole(opt.role === 'admin' ? null : opt.role);
+                      navigate(opt.path);
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                      active
+                        ? 'bg-teal-700 text-white shadow-sm'
+                        : 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Main Content */}
       <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-5 pb-24 sm:px-6 md:py-7 md:pb-10">
