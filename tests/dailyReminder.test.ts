@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildReminderSummary,
+  buildStudentPendingPushNotifications,
   escapeHtml,
   getIsraelHourAndDateKey,
   renderReminderHtmlEmail,
@@ -35,6 +36,11 @@ describe('scripts/daily-reminder.mjs (13:00 Israel Time automated reminder)', ()
     expect(winter11Utc.dateKey).toBe('2026-12-06');
     expect(winter11Utc.dayOfWeek).toBe(0);
     expect(shouldRunAtCurrentHour(winter11Utc.hour, false)).toBe(true);
+
+    // 16:00 Israel Time (13:00 UTC summer / 14:00 UTC winter) -> fires for student push reminders
+    expect(shouldRunAtCurrentHour(16, false)).toBe(true);
+    expect(shouldRunAtCurrentHour(15, false)).toBe(false);
+    expect(shouldRunAtCurrentHour(17, false)).toBe(false);
   });
 
   it('aggregates untreated scheduled aquariums, open/in-progress issues (including unscheduled), and active teacher/admin recipients', () => {
@@ -252,5 +258,71 @@ describe('scripts/daily-reminder.mjs (13:00 Israel Time automated reminder)', ()
       formattedDateHe: 'יום ראשון, 6 בדצמבר 2026',
     });
     expect(text).toContain('(בוצעו 1/2)');
+  });
+
+  it('builds personalized 13:00 and 16:00 student push reminders for pending feeding and/or cleaning tasks', () => {
+    const aquariums = [
+      {
+        id: 'aq-both',
+        code_or_name: 'אקווריום אלמוגים',
+        lead_student_id: 'stu-both',
+        member_ids: ['stu-both'],
+        schedule_days: [0],
+        cleaning_days: [0],
+        status: 'active',
+      },
+      {
+        id: 'aq-clean-only',
+        code_or_name: 'אקווריום מדוזות',
+        lead_student_id: 'stu-clean',
+        member_ids: ['stu-clean'],
+        schedule_days: [0],
+        cleaning_days: [0],
+        status: 'active',
+      },
+      {
+        id: 'aq-done',
+        code_or_name: 'אקווריום מטופל',
+        lead_student_id: 'stu-done',
+        member_ids: ['stu-done'],
+        schedule_days: [0],
+        cleaning_days: [0],
+        status: 'active',
+      },
+    ];
+
+    const summary = buildReminderSummary({
+      dateKey: '2026-12-06',
+      dayOfWeek: 0,
+      aquariums,
+      careLogs: [
+        // aq-clean-only was fed, but NOT cleaned yet
+        { id: 'aq-clean-only__2026-12-06', aquarium_id: 'aq-clean-only', date_key: '2026-12-06', action_type: 'האכלה' },
+        // aq-done was both fed AND cleaned
+        { id: 'aq-done__2026-12-06', aquarium_id: 'aq-done', date_key: '2026-12-06', action_type: 'האכלה' },
+        { id: 'aq-done__2026-12-06__clean', aquarium_id: 'aq-done', date_key: '2026-12-06', action_type: 'ניקוי' },
+      ],
+      issues: [],
+      users: [],
+    });
+
+    expect(summary.untreatedScheduled.map((t) => t.id)).toEqual(['aq-both']);
+    expect(summary.uncleanedScheduled.map((t) => t.id)).toEqual(['aq-both', 'aq-clean-only']);
+
+    const pushes16 = buildStudentPendingPushNotifications({
+      aquariums,
+      untreatedScheduled: summary.untreatedScheduled,
+      uncleanedScheduled: summary.uncleanedScheduled,
+      hour: 16,
+    });
+
+    expect(pushes16).toHaveLength(2);
+    const bothPush = pushes16.find((p) => p.studentUid === 'stu-both');
+    const cleanPush = pushes16.find((p) => p.studentUid === 'stu-clean');
+    expect(bothPush?.title).toContain('16:00');
+    expect(bothPush?.body).toContain('להאכלה ולניקוי');
+    expect(cleanPush?.title).toContain('16:00');
+    expect(cleanPush?.body).toContain('לניקוי');
+    expect(pushes16.find((p) => p.studentUid === 'stu-done')).toBeUndefined();
   });
 });

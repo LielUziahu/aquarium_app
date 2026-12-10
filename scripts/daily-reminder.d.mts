@@ -29,15 +29,32 @@ export interface ReminderOpenIssue {
   isScheduledToday: boolean;
 }
 
+export interface ReminderUncleanedTank {
+  id: string;
+  code_or_name: string;
+  location: string;
+  leadName: string;
+}
+
+export interface StudentPendingPushNotification {
+  studentUid: string;
+  title: string;
+  body: string;
+  url: string;
+  aquariumId: string;
+}
+
 export interface ReminderSummary {
   dateKey: string;
   scheduledCount: number;
   completedCount: number;
   untreatedScheduled: ReminderUntreatedTank[];
+  uncleanedScheduled: ReminderUncleanedTank[];
   openIssues: ReminderOpenIssue[];
   recipientEmails: string[];
   staffRecipientUids?: string[];
   hasAlerts: boolean;
+  hasStudentPendingTasks: boolean;
 }
 
 export function getIsraelHourAndDateKey(date?: Date): IsraelHourInfo;
@@ -51,6 +68,12 @@ export function buildReminderSummary(input: {
   dateKey: string;
   dayOfWeek: number;
 }): ReminderSummary;
+export function buildStudentPendingPushNotifications(input: {
+  aquariums?: Array<Record<string, unknown>>;
+  untreatedScheduled?: ReminderUntreatedTank[];
+  uncleanedScheduled?: ReminderUncleanedTank[];
+  hour?: number;
+}): StudentPendingPushNotification[];
 export function renderReminderSubject(
   summary: ReminderSummary,
   formattedDateHe: string

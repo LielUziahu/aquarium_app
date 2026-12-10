@@ -40,10 +40,11 @@ export function getIsraelHourAndDateKey(date = new Date()) {
 }
 
 /**
- * Guards against double-sending across the 10:00 UTC (IDT) and 11:00 UTC (IST) cron schedules.
+ * Guards against double-sending across IDT (summer) and IST (winter) UTC cron schedules.
+ * Runs at 13:00 Israel Time (staff email + student/staff push) and 16:00 Israel Time (student push).
  */
 export function shouldRunAtCurrentHour(hour, forceSend = false) {
-  return Boolean(forceSend) || hour === 13;
+  return Boolean(forceSend) || hour === 13 || hour === 16;
 }
 
 export function escapeHtml(value) {
@@ -89,10 +90,12 @@ export function buildReminderSummary({
   const activeById = new Map(activeAquariums.map((aq) => [aq.id, aq]));
 
   const todayLogsCountByAqId = new Map();
+  const todayCleaningDoneAqIds = new Set();
   for (const log of careLogs) {
     if (!log || log.date_key !== dateKey || !log.aquarium_id) continue;
-    // Cleaning logs never count toward daily feeding completion
+    // Cleaning logs are tracked separately and never count toward daily feeding completion
     if (log.action_type === 'ניקוי' || String(log.id || '').endsWith('__clean')) {
+      todayCleaningDoneAqIds.add(log.aquarium_id);
       continue;
     }
     todayLogsCountByAqId.set(
@@ -154,6 +157,21 @@ export function buildReminderSummary({
     })
     .sort((a, b) => a.aquariumName.localeCompare(b.aquariumName, 'he', { numeric: true }));
 
+  const uncleanedScheduled = activeAquariums
+    .filter(
+      (aq) =>
+        Array.isArray(aq.cleaning_days) &&
+        aq.cleaning_days.includes(dayOfWeek) &&
+        !todayCleaningDoneAqIds.has(aq.id)
+    )
+    .map((aq) => ({
+      id: aq.id,
+      code_or_name: aq.code_or_name || aq.id,
+      location: typeof aq.location === 'string' ? aq.location.trim() : '',
+      leadName: usersById.get(aq.lead_student_id)?.display_name || 'לא שויך',
+    }))
+    .sort((a, b) => a.code_or_name.localeCompare(b.code_or_name, 'he', { numeric: true }));
+
   const scheduledCount = scheduledToday.length;
   const completedCount = scheduledCount - untreatedScheduled.length;
 
@@ -162,11 +180,104 @@ export function buildReminderSummary({
     scheduledCount,
     completedCount,
     untreatedScheduled,
+    uncleanedScheduled,
     openIssues,
     recipientEmails: Array.from(recipientSet).sort(),
     staffRecipientUids: Array.from(staffUidSet).sort(),
     hasAlerts: untreatedScheduled.length > 0 || openIssues.length > 0,
+    hasStudentPendingTasks:
+      untreatedScheduled.length > 0 || uncleanedScheduled.length > 0,
   };
+}
+
+/**
+ * Builds personalized per-student Hebrew Web Push notifications for students
+ * who haven't completed today's scheduled feeding and/or cleaning tasks yet.
+ */
+export function buildStudentPendingPushNotifications({
+  aquariums = [],
+  untreatedScheduled = [],
+  uncleanedScheduled = [],
+  hour = 13,
+}) {
+  const aquariumsById = new Map(aquariums.map((aq) => [aq.id, aq]));
+  // studentUid -> Map<aquariumId, { id, code_or_name, needsFeeding, needsCleaning }>
+  const pendingByStudent = new Map();
+
+  const addTask = (aqSummary, kind) => {
+    const aqDoc = aquariumsById.get(aqSummary.id);
+    const memberIds = Array.from(
+      new Set(
+        [
+          aqDoc?.lead_student_id,
+          ...(Array.isArray(aqDoc?.member_ids) ? aqDoc.member_ids : []),
+        ].filter((uid) => typeof uid === 'string' && uid.trim())
+      )
+    );
+    for (const uid of memberIds) {
+      let tankMap = pendingByStudent.get(uid);
+      if (!tankMap) {
+        tankMap = new Map();
+        pendingByStudent.set(uid, tankMap);
+      }
+      const existing = tankMap.get(aqSummary.id) ?? {
+        id: aqSummary.id,
+        code_or_name: aqSummary.code_or_name,
+        needsFeeding: false,
+        needsCleaning: false,
+      };
+      if (kind === 'feeding') existing.needsFeeding = true;
+      if (kind === 'cleaning') existing.needsCleaning = true;
+      tankMap.set(aqSummary.id, existing);
+    }
+  };
+
+  for (const tank of untreatedScheduled) addTask(tank, 'feeding');
+  for (const tank of uncleanedScheduled) addTask(tank, 'cleaning');
+
+  const hourLabel = hour === 16 ? '16:00' : '13:00';
+  const notifications = [];
+
+  for (const [studentUid, tankMap] of pendingByStudent.entries()) {
+    const tanks = Array.from(tankMap.values());
+    const url =
+      tanks.length === 1
+        ? `#/aquariums/${encodeURIComponent(tanks[0].id)}`
+        : '#/aquariums';
+
+    let body;
+    if (tanks.length === 1) {
+      const t = tanks[0];
+      if (t.needsFeeding && t.needsCleaning) {
+        body = `האקווריום ${t.code_or_name} עדיין ממתין להאכלה ולניקוי היום.`;
+      } else if (t.needsCleaning) {
+        body = `האקווריום ${t.code_or_name} עדיין ממתין לניקוי היום.`;
+      } else {
+        body = `האקווריום ${t.code_or_name} עדיין ממתין להאכלה היום.`;
+      }
+    } else {
+      const feedingNames = tanks
+        .filter((t) => t.needsFeeding)
+        .map((t) => t.code_or_name);
+      const cleaningNames = tanks
+        .filter((t) => t.needsCleaning)
+        .map((t) => t.code_or_name);
+      const parts = [];
+      if (feedingNames.length > 0) parts.push(`האכלה: ${feedingNames.join(', ')}`);
+      if (cleaningNames.length > 0) parts.push(`ניקוי: ${cleaningNames.join(', ')}`);
+      body = `משימות ממתינות להיום — ${parts.join(' • ')}.`;
+    }
+
+    notifications.push({
+      studentUid,
+      title: `תזכורת ${hourLabel} — משימות ממתינות באקווריום`,
+      body,
+      url,
+      aquariumId: tanks.length === 1 ? tanks[0].id : '',
+    });
+  }
+
+  return notifications;
 }
 
 export function renderReminderSubject(summary, formattedDateHe) {
@@ -345,10 +456,11 @@ export async function runDailyReminder() {
   console.log(`[daily-reminder] Asia/Jerusalem time: ${formattedDateHe} (${dateKey}), hour=${hour}, forceSend=${forceSend}`);
 
   if (!shouldRunAtCurrentHour(hour, forceSend)) {
-    console.log(`[daily-reminder] Current Israel hour is ${hour} (not 13). Exiting cleanly to avoid DST duplicate send.`);
+    console.log(`[daily-reminder] Current Israel hour is ${hour} (not 13 or 16). Exiting cleanly to avoid DST duplicate send.`);
     return;
   }
 
+  const is1600StudentOnlyRun = !forceSend && hour === 16;
   const serviceAccountRaw = (process.env.FIREBASE_SERVICE_ACCOUNT_JSON || '').trim();
   const smtpHost = (process.env.SMTP_HOST || '').trim();
   const smtpPort = Number(process.env.SMTP_PORT || '587');
@@ -356,19 +468,16 @@ export async function runDailyReminder() {
   const smtpPass = (process.env.SMTP_PASS || '').trim();
   const smtpFrom = (process.env.SMTP_FROM || smtpUser).trim();
 
-  if (!serviceAccountRaw || !smtpHost || !smtpUser || !smtpPass) {
-    const missing = [];
-    if (!serviceAccountRaw) missing.push('FIREBASE_SERVICE_ACCOUNT_JSON');
-    if (!smtpHost) missing.push('SMTP_HOST');
-    if (!smtpUser) missing.push('SMTP_USER');
-    if (!smtpPass) missing.push('SMTP_PASS');
-    const msg = `[daily-reminder] Missing required GitHub Secrets: ${missing.join(', ')}. Configure them in Settings -> Secrets and variables -> Actions.`;
+  if (!serviceAccountRaw) {
+    const msg =
+      '[daily-reminder] Missing required GitHub Secret: FIREBASE_SERVICE_ACCOUNT_JSON. Configure it in Settings -> Secrets and variables -> Actions.';
     if (forceSend) {
       throw new Error(msg);
     }
     console.warn(`${msg} Skipping scheduled run cleanly.`);
     return;
   }
+  const hasSmtpConfig = Boolean(smtpHost && smtpUser && smtpPass);
 
   const [
     { cert, getApps, initializeApp },
@@ -421,88 +530,69 @@ export async function runDailyReminder() {
     dayOfWeek,
   });
 
-  if (!summary.hasAlerts && !forceSend) {
-    console.log('[daily-reminder] All scheduled aquariums are completed and no open malfunctions exist. No email sent.');
-    return;
-  }
+  // 1. At 13:00 (or forceSend), send the existing staff summary email when enabled & SMTP is configured.
+  if (!is1600StudentOnlyRun) {
+    if (!summary.hasAlerts && !forceSend) {
+      console.log('[daily-reminder] All scheduled aquariums are completed and no open malfunctions exist. No staff email sent.');
+    } else if (!hasSmtpConfig) {
+      console.warn('[daily-reminder] SMTP secrets missing; skipping staff summary email.');
+    } else if (summary.recipientEmails.length === 0) {
+      console.warn('[daily-reminder] No active teacher/admin email recipients found. Skipping email.');
+    } else {
+      const subject = renderReminderSubject(summary, formattedDateHe);
+      const html = renderReminderHtmlEmail(summary, { formattedDateHe, appUrl });
+      const text = renderReminderTextFallback(summary, { formattedDateHe, appUrl });
 
-  if (summary.recipientEmails.length === 0) {
-    console.warn('[daily-reminder] No active teacher/admin email recipients found. Skipping email.');
-    return;
-  }
+      const transporter = nodemailer.createTransport({
+        host: smtpHost,
+        port: smtpPort,
+        secure: smtpPort === 465,
+        auth: { user: smtpUser, pass: smtpPass },
+      });
 
-  const subject = renderReminderSubject(summary, formattedDateHe);
-  const html = renderReminderHtmlEmail(summary, { formattedDateHe, appUrl });
-  const text = renderReminderTextFallback(summary, { formattedDateHe, appUrl });
+      const info = await transporter.sendMail({
+        from: smtpFrom,
+        to: summary.recipientEmails.join(', '),
+        subject,
+        text,
+        html,
+      });
 
-  const transporter = nodemailer.createTransport({
-    host: smtpHost,
-    port: smtpPort,
-    secure: smtpPort === 465,
-    auth: { user: smtpUser, pass: smtpPass },
-  });
-
-  const info = await transporter.sendMail({
-    from: smtpFrom,
-    to: summary.recipientEmails.join(', '),
-    subject,
-    text,
-    html,
-  });
-
-  console.log(
-    `[daily-reminder] Sent reminder email (${info.messageId || 'ok'}) to ${summary.recipientEmails.length} recipient(s): ${summary.untreatedScheduled.length} untreated, ${summary.openIssues.length} open issues.`
-  );
-
-  // Also send targeted 13:00 Web Push reminders to assigned students of overdue tanks
-  // and to active Teachers/Admins summarizing overdue tanks + open malfunctions.
-  try {
-    const aquariumsById = new Map(aquariums.map((aq) => [aq.id, aq]));
-    const overdueByStudent = new Map();
-    for (const tank of summary.untreatedScheduled) {
-      const aqDoc = aquariumsById.get(tank.id);
-      const memberIds = Array.from(
-        new Set(
-          [
-            aqDoc?.lead_student_id,
-            ...(Array.isArray(aqDoc?.member_ids) ? aqDoc.member_ids : []),
-          ].filter((uid) => typeof uid === 'string' && uid.trim())
-        )
+      console.log(
+        `[daily-reminder] Sent reminder email (${info.messageId || 'ok'}) to ${summary.recipientEmails.length} recipient(s): ${summary.untreatedScheduled.length} untreated, ${summary.openIssues.length} open issues.`
       );
-      for (const uid of memberIds) {
-        const list = overdueByStudent.get(uid) ?? [];
-        list.push(tank);
-        overdueByStudent.set(uid, list);
-      }
     }
+  }
+
+  // 2. At BOTH 13:00 and 16:00, send targeted Web Push reminders to students
+  //    who haven't completed today's scheduled feeding or cleaning tasks yet.
+  try {
+    const studentNotifications = buildStudentPendingPushNotifications({
+      aquariums,
+      untreatedScheduled: summary.untreatedScheduled,
+      uncleanedScheduled: summary.uncleanedScheduled,
+      hour: is1600StudentOnlyRun ? 16 : 13,
+    });
 
     let studentPushSent = 0;
-    for (const [studentUid, tanks] of overdueByStudent.entries()) {
-      const names = tanks.map((t) => t.code_or_name).join(', ');
-      const url =
-        tanks.length === 1
-          ? `#/aquariums/${encodeURIComponent(tanks[0].id)}`
-          : '#/aquariums';
+    for (const item of studentNotifications) {
       const pushRes = await sendPushToUsers({
         db,
         messaging,
         users,
-        targetUids: [studentUid],
-        title: 'תזכורת 13:00 — ממתין לטיפול היום',
-        body:
-          tanks.length === 1
-            ? `האקווריום ${names} עדיין ממתין להאכלה/טיפול היום.`
-            : `${tanks.length} אקווריומים שלך עדיין ממתינים לטיפול היום: ${names}.`,
-        url,
+        targetUids: [item.studentUid],
+        title: item.title,
+        body: item.body,
+        url: item.url,
         type: 'daily_reminder',
-        aquariumId: tanks.length === 1 ? tanks[0].id : '',
+        aquariumId: item.aquariumId,
         appUrl,
       });
       studentPushSent += pushRes.successCount;
     }
 
     let staffPushSent = 0;
-    if (summary.staffRecipientUids.length > 0 && summary.hasAlerts) {
+    if (!is1600StudentOnlyRun && summary.staffRecipientUids.length > 0 && summary.hasAlerts) {
       const parts = [];
       if (summary.untreatedScheduled.length > 0) {
         parts.push(`${summary.untreatedScheduled.length} אקווריומים ממתינים לטיפול`);
@@ -525,7 +615,7 @@ export async function runDailyReminder() {
     }
 
     console.log(
-      `[daily-reminder] Push reminders delivered: ${studentPushSent} student device(s), ${staffPushSent} staff device(s).`
+      `[daily-reminder] Push reminders (${is1600StudentOnlyRun ? '16:00' : '13:00'}) delivered: ${studentPushSent} student device(s), ${staffPushSent} staff device(s).`
     );
   } catch (pushErr) {
     console.warn(

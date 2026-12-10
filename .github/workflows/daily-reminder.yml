@@ -1,15 +1,17 @@
-name: Daily 13:00 Aquarium Care Reminder
+name: Daily 13:00 & 16:00 Aquarium Care Reminders
 
 on:
   schedule:
-    # Runs at 10:00 UTC (13:00 IDT summer) and 11:00 UTC (13:00 IST winter).
-    # scripts/daily-reminder.mjs verifies Asia/Jerusalem hour === 13 so only one sends per day.
+    # 13:00 Israel Time: 10:00 UTC (IDT summer) and 11:00 UTC (IST winter)
     - cron: '0 10 * * *'
     - cron: '0 11 * * *'
+    # 16:00 Israel Time: 13:00 UTC (IDT summer) and 14:00 UTC (IST winter)
+    - cron: '0 13 * * *'
+    - cron: '0 14 * * *'
   workflow_dispatch:
     inputs:
       force_send:
-        description: 'Force send immediately (bypass 13:00 Israel hour & settings toggle check)'
+        description: 'Force send immediately (bypass 13:00/16:00 Israel hour & settings toggle check)'
         required: false
         default: false
         type: boolean
