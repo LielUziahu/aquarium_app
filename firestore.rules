@@ -143,6 +143,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
@@ -176,6 +180,10 @@ service cloud.firestore {
           ));
     }
 
+    function isValidUid(val) {
+      return val is string && val.trim().size() > 0 && val.size() <= 128;
+    }
+
     // =========================================================================
     // Authentication & Bootstrap Super-Admin Helpers
     // =========================================================================
@@ -197,7 +205,23 @@ service cloud.firestore {
 
     function studentsCanViewAll() {
       return exists(/databases/$(database)/documents/system_settings/default)
-        && get(/databases/$(database)/documents/system_settings/default).data.get('students_view_all_aquariums', false) == true;
+        && 'students_view_all_aquariums' in get(/databases/$(database)/documents/system_settings/default).data
+        && get(/databases/$(database)/documents/system_settings/default).data.students_view_all_aquariums == true;
+    }
+
+    function groupMembersCanEdit() {
+      return exists(/databases/$(database)/documents/system_settings/default)
+        && 'group_members_can_edit_aquarium' in get(/databases/$(database)/documents/system_settings/default).data
+        && get(/databases/$(database)/documents/system_settings/default).data.group_members_can_edit_aquarium == true;
+    }
+
+    function isTvDisplayEnabled() {
+      // Defaults to true when absent so the read-only Smart TV wallboard works
+      // out of the box; Admins can toggle it off anytime in System Settings.
+      return !settingsExist()
+        || !('enable_tv_display' in settingsData())
+        || settingsData().enable_tv_display == true;
+
     }
 
     // =========================================================================
@@ -220,13 +244,25 @@ service cloud.firestore {
     }
 
     function isAdminOrTeacher() {
-      return isBootstrapAdmin()
-        || (isActiveUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'teacher']);
+      return isBootstrapAdmin() || isAdmin() || isTeacher();
+
     }
 
     // =========================================================================
     // Aquarium Membership & Access Helpers (aquariums/{aquariumId})
     // =========================================================================
+
+    function aquariumPath(aquariumId) {
+      return /databases/$(database)/documents/aquariums/$(aquariumId);
+    }
+
+    function aquariumExists(aquariumId) {
+      return exists(aquariumPath(aquariumId));
+    }
+
+    function aquariumData(aquariumId) {
+      return get(aquariumPath(aquariumId)).data;
+    }
 
     function isAquariumMemberData(data) {
       return isAuthenticated()
