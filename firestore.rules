@@ -143,6 +143,10 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
     function hasRequiredFields(fields) {
       return request.resource.data.keys().hasAll(fields);
     }
@@ -174,6 +178,10 @@ service cloud.firestore {
             || val[0:23] == 'data:image/webp;base64,'
             || val[0:22] == 'data:image/jpg;base64,'
           ));
+    }
+
+    function isValidUid(val) {
+      return val is string && val.trim().size() > 0 && val.size() <= 128;
     }
 
     // =========================================================================
@@ -220,8 +228,10 @@ service cloud.firestore {
     function isTvDisplayEnabled() {
       // Defaults to true when absent so the read-only Smart TV wallboard works
       // out of the box; Admins can toggle it off anytime in System Settings.
-      return !exists(/databases/$(database)/documents/system_settings/default)
-        || get(/databases/$(database)/documents/system_settings/default).data.get('enable_tv_display', true) == true;
+      return !settingsExist()
+        || !('enable_tv_display' in settingsData())
+        || settingsData().enable_tv_display == true;
+
     }
 
     // =========================================================================
@@ -244,13 +254,25 @@ service cloud.firestore {
     }
 
     function isAdminOrTeacher() {
-      return isAdmin()
-        || (isActiveUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher');
+      return isAdmin() || isTeacher();
+
     }
 
     // =========================================================================
     // Aquarium Membership & Access Helpers (aquariums/{aquariumId})
     // =========================================================================
+
+    function aquariumPath(aquariumId) {
+      return /databases/$(database)/documents/aquariums/$(aquariumId);
+    }
+
+    function aquariumExists(aquariumId) {
+      return exists(aquariumPath(aquariumId));
+    }
+
+    function aquariumData(aquariumId) {
+      return get(aquariumPath(aquariumId)).data;
+    }
 
     function isAquariumMemberData(data) {
       return isAuthenticated()
