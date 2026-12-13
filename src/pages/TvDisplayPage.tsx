@@ -254,16 +254,18 @@ export function TvDisplayPage() {
         const aqIssues = issuesByAq.get(aq.id) ?? [];
         const latestTemp = latestTempByAq.get(aq.id) ?? null;
         const tempEval = evaluateTemperatureRange(latestTemp, aq);
+        const tempCheckMissing = Boolean(aq.requires_temp_check) && latestTemp === null;
 
         let status: TileStatus = 'idle';
         if (aqIssues.length > 0 || tempEval.outOfRange) {
           status = 'alert';
         } else if (
           (scheduledFeeding && !feedingDone) ||
-          (scheduledCleaning && !cleaningDone)
+          (scheduledCleaning && !cleaningDone) ||
+          (scheduledFeeding && tempCheckMissing)
         ) {
           status = 'pending';
-        } else if (scheduledFeeding || scheduledCleaning) {
+        } else if (scheduledFeeding || scheduledCleaning || (aq.requires_temp_check && latestTemp !== null)) {
           status = 'ok';
         }
 
@@ -598,26 +600,34 @@ export function TvDisplayPage() {
                         {/* Temperature reading */}
                         {(tile.latestTemp !== null || tile.aq.requires_temp_check) && (
                           <div
-                            className={`flex items-center justify-between rounded px-1.5 py-0.5 ${
+                            className={`flex items-center justify-between gap-1 rounded px-1.5 py-0.5 ${
                               tile.tempOutOfRange
-                                ? 'bg-rose-500/35 text-rose-100'
-                                : 'bg-black/30 text-slate-200'
+                                ? 'border border-rose-400/70 bg-rose-500/40 text-rose-100'
+                                : tile.latestTemp !== null
+                                  ? 'border border-emerald-400/50 bg-emerald-500/25 text-emerald-200'
+                                  : 'border border-amber-400/50 bg-amber-500/20 text-amber-200'
                             }`}
                           >
-                            <span className="inline-flex items-center gap-0.5">
+                            <span className="inline-flex items-center gap-0.5 truncate">
                               {tile.tempOutOfRange ? (
-                                <Flame className="h-2.5 w-2.5 text-rose-300" aria-hidden="true" />
+                                <AlertTriangle className="h-2.5 w-2.5 shrink-0 text-rose-200" aria-hidden="true" />
+                              ) : tile.latestTemp !== null ? (
+                                <CheckCircle2 className="h-2.5 w-2.5 shrink-0 text-emerald-300" aria-hidden="true" />
                               ) : (
-                                <Thermometer className="h-2.5 w-2.5 text-orange-300" aria-hidden="true" />
+                                <Thermometer className="h-2.5 w-2.5 shrink-0 text-amber-300" aria-hidden="true" />
                               )}
-                              {tile.latestTemp !== null ? 'טמפ׳' : 'טמפ׳ רצויה'}
+                              {tile.latestTemp !== null
+                                ? 'טמפ׳'
+                                : tile.tempRangeLabel
+                                  ? 'טמפ׳ רצויה (חסר)'
+                                  : 'טמפ׳ (חסר)'}
                             </span>
-                            <span dir="ltr" className="font-extrabold">
+                            <span dir="ltr" className="shrink-0 font-extrabold">
                               {tile.latestTemp !== null
                                 ? `${tile.latestTemp}°C`
                                 : tile.tempRangeLabel
                                   ? tile.tempRangeLabel
-                                  : '—'}
+                                  : 'חסר'}
                             </span>
                           </div>
                         )}
