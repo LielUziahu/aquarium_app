@@ -475,7 +475,7 @@ export function AquariumsListPage() {
                       <div className="min-w-0 flex-1">
                         <Link
                           to={`/aquariums/${aq.id}`}
-                          className="block truncate text-lg font-extrabold text-slate-900 transition hover:text-teal-700"
+                          className="block break-words text-base sm:text-lg font-extrabold leading-snug text-slate-900 transition hover:text-teal-700"
                         >
                           {aq.code_or_name}
                         </Link>
