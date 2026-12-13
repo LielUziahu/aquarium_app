@@ -491,7 +491,7 @@ export function TvDisplayPage() {
                 </span>
               </div>
 
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(126px,1fr))] gap-1.5">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))] gap-2">
                 {tiles.map((tile) => {
                   const cardStyle =
                     tile.status === 'alert'
@@ -505,12 +505,12 @@ export function TvDisplayPage() {
                   return (
                     <article
                       key={tile.aq.id}
-                      className={`aspect-square flex flex-col justify-between rounded-lg border p-1.5 shadow transition overflow-hidden ${cardStyle}`}
+                      className={`min-h-[132px] flex flex-col justify-between rounded-lg border p-2 shadow transition overflow-hidden ${cardStyle}`}
                     >
                       {/* Top: Aquarium Name + Student In Charge + Status */}
                       <div className="min-w-0">
-                        <div className="flex items-start justify-between gap-1">
-                          <h3 className="truncate text-xs font-extrabold leading-tight text-white">
+                        <div className="flex items-start justify-between gap-1.5">
+                          <h3 className="line-clamp-2 text-xs font-extrabold leading-snug text-white">
                             {tile.aq.code_or_name}
                           </h3>
                           <span

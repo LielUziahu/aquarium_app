@@ -263,7 +263,10 @@ export function canEditFeedingPlan(
 export function canEditDailyFeedingsCount(
   user: User | null | undefined
 ): boolean {
-  return Boolean(isActiveUser(user) && user.role === 'admin');
+  return Boolean(
+    isActiveUser(user) &&
+      (user.role === 'admin' || isBootstrapAdminEmail(user.email))
+  );
 }
 
 export function getAquariumDailyFeedingsCount(
