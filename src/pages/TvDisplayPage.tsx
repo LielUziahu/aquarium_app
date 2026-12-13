@@ -610,7 +610,7 @@ export function TvDisplayPage() {
                               ) : (
                                 <Thermometer className="h-2.5 w-2.5 text-orange-300" aria-hidden="true" />
                               )}
-                              טמפ׳
+                              {tile.latestTemp !== null ? 'טמפ׳' : 'טמפ׳ רצויה'}
                             </span>
                             <span dir="ltr" className="font-extrabold">
                               {tile.latestTemp !== null
