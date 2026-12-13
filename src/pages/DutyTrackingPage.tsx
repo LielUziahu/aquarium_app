@@ -9,6 +9,7 @@ import {
   MapPin,
   Search,
   Sun,
+  Thermometer,
   Users,
   Utensils,
 } from 'lucide-react';
@@ -43,6 +44,7 @@ import {
   PhotoLightboxModal,
   PurposeBadge,
   ReportIssueModal,
+  TempCheckPromptModal,
   useToast,
 } from '../components/common';
 
@@ -74,8 +76,9 @@ export function DutyTrackingPage() {
     title: string;
     subtitle?: string;
   } | null>(null);
+  const [tempPromptAquarium, setTempPromptAquarium] = useState<Aquarium | null>(null);
 
-  const handleQuickLogCare = async (aq: Aquarium) => {
+  const submitQuickLogCare = async (aq: Aquarium, temperatureC?: number) => {
     if (!userProfile || loggingById[aq.id]) return;
     setLoggingById((prev) => ({ ...prev, [aq.id]: true }));
     const target = getAquariumDailyFeedingsCount(aq);
@@ -85,6 +88,7 @@ export function DutyTrackingPage() {
           aquarium_id: aq.id,
           action_type: aq.action_type,
           date_key: todayKey,
+          ...(temperatureC !== undefined ? { temperature_c: temperatureC } : {}),
         },
         userProfile,
         aq
@@ -117,7 +121,17 @@ export function DutyTrackingPage() {
       );
     } finally {
       setLoggingById((prev) => ({ ...prev, [aq.id]: false }));
+      setTempPromptAquarium((prev) => (prev?.id === aq.id ? null : prev));
     }
+  };
+
+  const handleQuickLogCare = (aq: Aquarium) => {
+    if (!userProfile || loggingById[aq.id]) return;
+    if (aq.requires_temp_check) {
+      setTempPromptAquarium(aq);
+      return;
+    }
+    void submitQuickLogCare(aq);
   };
 
   useEffect(() => {
@@ -558,6 +572,12 @@ export function DutyTrackingPage() {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <LocationBadge location={aq.location} />
                     {aq.purpose && <PurposeBadge purpose={aq.purpose} />}
+                    {aq.requires_temp_check && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-800">
+                        <Thermometer className="h-3 w-3" aria-hidden="true" />
+                        דרושה בדיקת טמפרטורה
+                      </span>
+                    )}
                     {dailyTarget > 1 && (
                       <span className="inline-flex items-center rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-800">
                         {dailyTarget} האכלות ביום
@@ -755,6 +775,17 @@ export function DutyTrackingPage() {
           })}
         </div>
       )}
+
+      <TempCheckPromptModal
+        aquarium={tempPromptAquarium}
+        submitting={Boolean(tempPromptAquarium && loggingById[tempPromptAquarium.id])}
+        onClose={() => setTempPromptAquarium(null)}
+        onConfirm={(tempC) => {
+          if (tempPromptAquarium) {
+            return submitQuickLogCare(tempPromptAquarium, tempC);
+          }
+        }}
+      />
 
       <ReportIssueModal
         isOpen={Boolean(reportAquarium)}

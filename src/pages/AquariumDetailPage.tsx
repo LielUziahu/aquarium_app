@@ -1178,8 +1178,12 @@ export function AquariumDetailPage() {
                   <button
                     type="button"
                     onClick={() => void handleConfirmCare(false)}
-                    disabled={loggingCare}
-                    className="flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl bg-teal-700 px-6 py-4 text-lg font-extrabold text-white shadow-md transition hover:bg-teal-800 focus:outline-none focus:ring-4 focus:ring-teal-500/30 disabled:cursor-not-allowed disabled:opacity-60 active:scale-[0.99]"
+                    disabled={
+                      loggingCare ||
+                      (Boolean(aquarium.requires_temp_check) &&
+                        !temperatureInput.trim())
+                    }
+                    className="flex min-h-[58px] w-full items-center justify-center gap-2.5 rounded-2xl bg-teal-700 px-6 py-4 text-lg font-extrabold text-white shadow-md transition hover:bg-teal-800 focus:outline-none focus:ring-4 focus:ring-teal-500/30 disabled:cursor-not-allowed disabled:opacity-50 active:scale-[0.99]"
                   >
                     <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
                     <span>
