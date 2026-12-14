@@ -531,25 +531,42 @@ export async function createAquarium(
 
   const firestore = getDbOrThrow();
   try {
-    let leadStudentName = (input.lead_student_name ?? '').trim();
-    if (!leadStudentName) {
-      if (leadStudentId === currentUser.uid) {
-        leadStudentName = (currentUser.display_name || '').trim();
-      } else {
-        try {
-          const leadSnap = await getDoc(doc(firestore, 'users', leadStudentId));
-          if (leadSnap.exists()) {
-            const dn = (leadSnap.data() as { display_name?: string }).display_name;
-            if (typeof dn === 'string') leadStudentName = dn.trim();
+    const uidsToResolve = Array.from(
+      new Set([leadStudentId, ...memberIds, ...teacherIds].filter(Boolean))
+    );
+    const resolvedNameByUid = new Map<string, string>();
+    if (currentUser.uid && currentUser.display_name?.trim()) {
+      resolvedNameByUid.set(currentUser.uid, currentUser.display_name.trim().slice(0, 120));
+    }
+    await Promise.all(
+      uidsToResolve
+        .filter((u) => !resolvedNameByUid.has(u))
+        .map(async (u) => {
+          try {
+            const snap = await getDoc(doc(firestore, 'users', u));
+            if (snap.exists()) {
+              const dn = (snap.data() as { display_name?: string }).display_name;
+              if (typeof dn === 'string' && dn.trim()) {
+                resolvedNameByUid.set(u, dn.trim().slice(0, 120));
+              }
+            }
+          } catch {
+            // Ignore individual user doc lookup errors
           }
-        } catch {
-          // Ignore if lead user doc cannot be read
-        }
-      }
-    }
-    if (leadStudentName.length > 120) {
-      leadStudentName = leadStudentName.slice(0, 120);
-    }
+        })
+    );
+
+    const leadStudentName = (
+      (input.lead_student_name ?? '').trim() ||
+      resolvedNameByUid.get(leadStudentId) ||
+      ''
+    ).slice(0, 120);
+    const memberNames = Array.from(
+      new Set(memberIds.map((u) => resolvedNameByUid.get(u) ?? '').filter(Boolean))
+    ).slice(0, 20);
+    const teacherNames = Array.from(
+      new Set(teacherIds.map((u) => resolvedNameByUid.get(u) ?? '').filter(Boolean))
+    ).slice(0, 10);
 
     const newRef = doc(collection(firestore, AQUARIUMS_COLLECTION));
     const payload = {
@@ -564,7 +581,9 @@ export async function createAquarium(
       lead_student_id: leadStudentId,
       ...(leadStudentName ? { lead_student_name: leadStudentName } : {}),
       member_ids: memberIds,
+      ...(memberNames.length > 0 ? { member_names: memberNames } : {}),
       teacher_ids: teacherIds,
+      ...(teacherNames.length > 0 ? { teacher_names: teacherNames } : {}),
       schedule_days: scheduleDays,
       cleaning_days: cleaningDays,
       needs_holiday_care: needsHolidayCare,

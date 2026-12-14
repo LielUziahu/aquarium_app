@@ -546,15 +546,21 @@ export function TvDisplayPage() {
                           </div>
                         )}
 
-                        {tile.teacherNamesLabel && (
-                          <div className="mt-0.5 flex items-start gap-0.5 text-[9.5px] font-medium text-sky-300 leading-tight">
-                            <GraduationCap
-                              className="mt-0.5 h-2.5 w-2.5 shrink-0 text-sky-400"
-                              aria-hidden="true"
-                            />
-                            <span className="truncate">{tile.teacherNamesLabel}</span>
-                          </div>
-                        )}
+                        <div
+                          className={`mt-0.5 flex items-start gap-0.5 text-[9.5px] font-medium leading-tight ${
+                            tile.teacherNamesLabel ? 'text-sky-300' : 'text-slate-500'
+                          }`}
+                        >
+                          <GraduationCap
+                            className={`mt-0.5 h-2.5 w-2.5 shrink-0 ${
+                              tile.teacherNamesLabel ? 'text-sky-400' : 'text-slate-600'
+                            }`}
+                            aria-hidden="true"
+                          />
+                          <span className="truncate">
+                            {tile.teacherNamesLabel || 'ללא מורה מלווה'}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Bottom: Compact Status Pills */}
