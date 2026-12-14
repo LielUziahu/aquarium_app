@@ -440,6 +440,11 @@ export async function updateUserFullName(
 
   try {
     await updateDoc(doc(firestore, USERS_COLLECTION, uid), patch);
+    void import('./aquariumsService')
+      .then((m) => m.syncUserDisplayNameOnAquariums(uid))
+      .catch(() => {
+        // Non-blocking Smart TV name cache sync
+      });
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.')
@@ -460,6 +465,11 @@ export async function updateUserDisplayName(
     await updateDoc(doc(firestore, USERS_COLLECTION, uid), {
       display_name: cleanName,
     });
+    void import('./aquariumsService')
+      .then((m) => m.syncUserDisplayNameOnAquariums(uid))
+      .catch(() => {
+        // Non-blocking Smart TV name cache sync
+      });
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון שם המשתמש.')
@@ -531,6 +541,11 @@ export async function removeUserFcmToken(
 
   try {
     await updateDoc(doc(firestore, USERS_COLLECTION, uid), patch);
+    void import('./aquariumsService')
+      .then((m) => m.syncUserDisplayNameOnAquariums(uid))
+      .catch(() => {
+        // Non-blocking Smart TV name cache sync
+      });
   } catch (err) {
     throw new AppServiceError(
       translateFirestoreError(err, 'שגיאה בעדכון הגדרת ההתראות למכשיר.')

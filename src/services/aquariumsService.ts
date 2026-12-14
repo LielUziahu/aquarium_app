@@ -901,6 +901,57 @@ export async function updateAquarium(
 
   if (Object.keys(patch).length === 0) return;
 
+  // Keep cached Smart TV display names in sync when lead/members/teachers change
+  if (
+    patch.lead_student_id !== undefined ||
+    patch.member_ids !== undefined ||
+    patch.teacher_ids !== undefined
+  ) {
+    try {
+      const nextLeadId =
+        typeof patch.lead_student_id === 'string'
+          ? patch.lead_student_id
+          : existing.lead_student_id;
+      const nextMemberIds = Array.isArray(patch.member_ids)
+        ? (patch.member_ids as string[])
+        : existing.member_ids;
+      const nextTeacherIds = Array.isArray(patch.teacher_ids)
+        ? (patch.teacher_ids as string[])
+        : (existing.teacher_ids ?? []);
+
+      const uidsToLookup = Array.from(
+        new Set([nextLeadId, ...nextMemberIds, ...nextTeacherIds].filter(Boolean))
+      );
+      const nameByUid = new Map<string, string>();
+      await Promise.all(
+        uidsToLookup.map(async (uid) => {
+          try {
+            const snap = await getDoc(doc(firestore, 'users', uid));
+            if (snap.exists()) {
+              const dn = (snap.data() as { display_name?: string }).display_name;
+              if (typeof dn === 'string' && dn.trim()) {
+                nameByUid.set(uid, dn.trim().slice(0, 120));
+              }
+            }
+          } catch {
+            // Ignore individual lookup errors
+          }
+        })
+      );
+
+      const leadName = nameByUid.get(nextLeadId);
+      if (leadName) patch.lead_student_name = leadName;
+      patch.member_names = Array.from(
+        new Set(nextMemberIds.map((u) => nameByUid.get(u) ?? '').filter(Boolean))
+      ).slice(0, 20);
+      patch.teacher_names = Array.from(
+        new Set(nextTeacherIds.map((u) => nameByUid.get(u) ?? '').filter(Boolean))
+      ).slice(0, 10);
+    } catch {
+      // Non-blocking: proceed with aquarium update even if name cache lookup fails
+    }
+  }
+
   try {
     await updateDoc(doc(firestore, AQUARIUMS_COLLECTION, aquariumId), patch);
 
@@ -1303,4 +1354,85 @@ export async function syncAquariumLeadStudentNames(): Promise<number> {
   }
 
   return toUpdate.length;
+}
+
+/**
+ * Syncs cached `lead_student_name`, `member_names`, and `teacher_names` on all
+ * active aquariums associated with a specific user whenever their display name
+ * is updated, so the read-only Smart TV wallboard updates in real time.
+ */
+export async function syncUserDisplayNameOnAquariums(uid: string): Promise<number> {
+  if (!uid) return 0;
+  const firestore = getDbOrThrow();
+
+  const [memberAqSnap, teacherAqSnap] = await Promise.all([
+    getDocs(
+      query(
+        collection(firestore, AQUARIUMS_COLLECTION),
+        where('status', '==', 'active'),
+        where('member_ids', 'array-contains', uid)
+      )
+    ),
+    getDocs(
+      query(
+        collection(firestore, AQUARIUMS_COLLECTION),
+        where('status', '==', 'active'),
+        where('teacher_ids', 'array-contains', uid)
+      )
+    ),
+  ]);
+
+  const aqById = new Map<string, Aquarium>();
+  for (const d of [...memberAqSnap.docs, ...teacherAqSnap.docs]) {
+    aqById.set(d.id, { id: d.id, ...(d.data() as Omit<Aquarium, 'id'>) });
+  }
+  if (aqById.size === 0) return 0;
+
+  const allUids = new Set<string>();
+  for (const aq of aqById.values()) {
+    if (aq.lead_student_id) allUids.add(aq.lead_student_id);
+    for (const m of aq.member_ids ?? []) allUids.add(m);
+    for (const t of aq.teacher_ids ?? []) allUids.add(t);
+  }
+
+  const nameByUid = new Map<string, string>();
+  await Promise.all(
+    Array.from(allUids).map(async (u) => {
+      try {
+        const snap = await getDoc(doc(firestore, 'users', u));
+        if (snap.exists()) {
+          const dn = (snap.data() as { display_name?: string }).display_name;
+          if (typeof dn === 'string' && dn.trim()) {
+            nameByUid.set(u, dn.trim().slice(0, 120));
+          }
+        }
+      } catch {
+        // Ignore lookup error
+      }
+    })
+  );
+
+  const batch = writeBatch(firestore);
+  let count = 0;
+  for (const aq of aqById.values()) {
+    const leadName = nameByUid.get(aq.lead_student_id) ?? '';
+    const memberNames = Array.from(
+      new Set((aq.member_ids ?? []).map((m) => nameByUid.get(m) ?? '').filter(Boolean))
+    ).slice(0, 20);
+    const teacherNames = Array.from(
+      new Set((aq.teacher_ids ?? []).map((t) => nameByUid.get(t) ?? '').filter(Boolean))
+    ).slice(0, 10);
+
+    batch.update(doc(firestore, AQUARIUMS_COLLECTION, aq.id), {
+      ...(leadName ? { lead_student_name: leadName } : {}),
+      member_names: memberNames,
+      teacher_names: teacherNames,
+    });
+    count += 1;
+  }
+
+  if (count > 0) {
+    await batch.commit();
+  }
+  return count;
 }
