@@ -509,6 +509,14 @@ export function LoginPage() {
             </span>
           </button>
 
+          <p className="mt-2 text-center text-xs font-medium text-slate-500">
+            הרשמה חדשה למערכת פתוחה למשתמשי מיקרוסופט 365 (
+            <span dir="ltr" className="font-mono text-slate-700">
+              @m-yam.org.il
+            </span>
+            ) בלבד.
+          </p>
+
           <p className="mt-3 text-center text-xs text-slate-500">
             החיבור נשמר במכשיר כדי לאפשר תיעוד מהיר בסריקות QR הבאות
           </p>
@@ -575,36 +583,9 @@ export function LoginPage() {
                 </div>
 
                 <form onSubmit={handleEmailSubmit} className="space-y-3.5 text-right">
-                <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('login');
-                      setLocalError(null);
-                    }}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                      authMode === 'login'
-                        ? 'bg-white text-teal-800 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    כניסה לחשבון קיים
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setAuthMode('register');
-                      setLocalError(null);
-                    }}
-                    className={`rounded-lg py-1.5 text-xs font-bold transition ${
-                      authMode === 'register'
-                        ? 'bg-white text-teal-800 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    הרשמה חדשה
-                  </button>
-                </div>
+                <p className="rounded-xl bg-slate-100 px-3 py-2 text-center text-xs font-semibold text-slate-600">
+                  כניסה לחשבונות קיימים בלבד — משתמשים חדשים מתחברים דרך מיקרוסופט 365 (@m-yam.org.il)
+                </p>
 
                 {authMode === 'register' && (
                   <div className="space-y-1.5">

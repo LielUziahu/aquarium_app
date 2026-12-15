@@ -338,6 +338,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? resolveInitialUserRole(email, settings)
         : 'student';
 
+      const isMicrosoftProvider = fbUser.providerData.some(
+        (p) => p?.providerId === 'microsoft.com'
+      );
+      const isAllowedSchoolDomain = email.endsWith('@m-yam.org.il');
+      const isPreapprovedStaff = initialRole !== 'student';
+
+      if (!(isMicrosoftProvider && isAllowedSchoolDomain) && !isPreapprovedStaff) {
+        consumePendingRegistrationName();
+        if (auth) {
+          await firebaseSignOut(auth).catch(() => {});
+        }
+        throw new Error(
+          'ההרשמה למערכת מותרת למשתמשי מיקרוסופט 365 עם כתובת @m-yam.org.il בלבד.'
+        );
+      }
+
       const pendingName = consumePendingRegistrationName();
       if (pendingName) {
         const fullName = `${pendingName.firstName} ${pendingName.lastName}`.slice(

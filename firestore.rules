@@ -402,11 +402,22 @@ service cloud.firestore {
       allow list: if isActiveUser() || isBootstrapAdmin();
 
       // Self-provisioning on first sign-in only:
+      // - Restricted to Microsoft 365 @m-yam.org.il accounts, bootstrap admins,
+      //   or preapproved admin/teacher/duty emails
       // - Must match authenticated UID and lowercase token email
       // - Must start active (is_active == true) with server timestamp
       // - Role restricted strictly to 'student' unless verified bootstrap admin
       //   or verified email listed in preapproved_admins / preapproved_teachers / preapproved_duty
       allow create: if isOwner(uid)
+        && (
+          (request.auth.token.firebase.sign_in_provider == 'microsoft.com'
+            && request.auth.token.email is string
+            && request.auth.token.email.lower().matches('.*@m-yam\\.org\\.il$'))
+          || isBootstrapAdmin()
+          || isPreapprovedAdmin()
+          || isPreapprovedTeacher()
+          || isPreapprovedDuty()
+        )
         && (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid)
         && isValidUser(uid, request.resource.data)
         && request.resource.data.email == authEmail()
