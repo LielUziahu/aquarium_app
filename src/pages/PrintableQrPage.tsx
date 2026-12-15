@@ -289,9 +289,16 @@ export function PrintableQrPage() {
                   )}
 
                   {aquarium.requires_temp_check && (
-                    <p className="line-clamp-1 font-extrabold text-rose-900">
+                    <p className="font-extrabold leading-tight text-rose-900">
                       מיכל שדורש בדיקת טמפרטורה
-                      {tempRangeLabel ? ` (${tempRangeLabel})` : ''}
+                      {tempRangeLabel && (
+                        <>
+                          <br />
+                          <span dir="ltr" className="inline-block">
+                            ({tempRangeLabel})
+                          </span>
+                        </>
+                      )}
                     </p>
                   )}
                 </div>
