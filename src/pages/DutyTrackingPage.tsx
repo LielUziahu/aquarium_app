@@ -48,7 +48,7 @@ import {
   useToast,
 } from '../components/common';
 
-type StatusFilter = 'all' | 'pending' | 'done';
+type StatusFilter = 'all' | 'pending' | 'done' | 'issues';
 type ScopeFilter = 'all' | 'weekend' | 'holiday';
 
 export function DutyTrackingPage() {
@@ -68,6 +68,7 @@ export function DutyTrackingPage() {
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [scopeFilter, setScopeFilter] = useState<ScopeFilter>('all');
+  const [assignedOnly, setAssignedOnly] = useState(false);
   const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
   const [reportAquarium, setReportAquarium] = useState<Aquarium | null>(null);
 
@@ -230,27 +231,49 @@ export function DutyTrackingPage() {
     const total = roomScopedAquariums.length;
     let done = 0;
     let openIssuesTotal = 0;
+    let assignedCount = 0;
+    const myUid = userProfile?.uid ?? '';
     for (const aq of roomScopedAquariums) {
       const target = getAquariumDailyFeedingsCount(aq);
       if ((logsByAquarium.get(aq.id)?.length ?? 0) >= target) done += 1;
       openIssuesTotal += openIssuesByAquarium.get(aq.id)?.length ?? 0;
+      if (
+        myUid &&
+        (aq.lead_student_id === myUid ||
+          aq.member_ids.includes(myUid) ||
+          (aq.teacher_ids ?? []).includes(myUid))
+      ) {
+        assignedCount += 1;
+      }
     }
     return {
       total,
       done,
       pending: total - done,
       openIssues: openIssuesTotal,
+      assignedCount,
     };
-  }, [roomScopedAquariums, logsByAquarium, openIssuesByAquarium]);
+  }, [roomScopedAquariums, logsByAquarium, openIssuesByAquarium, userProfile?.uid]);
 
   const filteredAquariums = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const myUid = userProfile?.uid ?? '';
     return roomScopedAquariums.filter((aq) => {
+      if (assignedOnly && myUid) {
+        const isAssignedToMe =
+          aq.lead_student_id === myUid ||
+          aq.member_ids.includes(myUid) ||
+          (aq.teacher_ids ?? []).includes(myUid);
+        if (!isAssignedToMe) return false;
+      }
+
       const isDone =
         (logsByAquarium.get(aq.id)?.length ?? 0) >=
         getAquariumDailyFeedingsCount(aq);
+      const hasOpenIssues = (openIssuesByAquarium.get(aq.id)?.length ?? 0) > 0;
       if (statusFilter === 'done' && !isDone) return false;
       if (statusFilter === 'pending' && isDone) return false;
+      if (statusFilter === 'issues' && !hasOpenIssues) return false;
 
       const hasWeekend =
         aq.schedule_days.includes(5) || aq.schedule_days.includes(6);
@@ -303,9 +326,20 @@ export function DutyTrackingPage() {
         </div>
       </div>
 
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <div className="card p-4">
+      {/* KPI Summary Filter Buttons */}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <button
+          type="button"
+          onClick={() => {
+            setStatusFilter('all');
+            setAssignedOnly(false);
+          }}
+          className={`card p-4 text-right transition hover:shadow-md cursor-pointer ${
+            statusFilter === 'all' && !assignedOnly
+              ? 'ring-2 ring-teal-600 border-teal-400'
+              : ''
+          }`}
+        >
           <div className="text-xs font-semibold text-slate-500">סה״כ לתורנות</div>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="text-3xl font-extrabold text-slate-900">
@@ -313,9 +347,15 @@ export function DutyTrackingPage() {
             </span>
             <Sun className="h-5 w-5 text-amber-600" aria-hidden="true" />
           </div>
-        </div>
+        </button>
 
-        <div className="card p-4 border-emerald-200/80 bg-emerald-50/30">
+        <button
+          type="button"
+          onClick={() => setStatusFilter((prev) => (prev === 'done' ? 'all' : 'done'))}
+          className={`card p-4 text-right border-emerald-200/80 bg-emerald-50/30 transition hover:shadow-md cursor-pointer ${
+            statusFilter === 'done' ? 'ring-2 ring-emerald-600 border-emerald-500' : ''
+          }`}
+        >
           <div className="text-xs font-semibold text-emerald-800">טופלו היום</div>
           <div className="mt-1.5 flex items-baseline justify-between">
             <span className="text-3xl font-extrabold text-emerald-700">
@@ -326,9 +366,17 @@ export function DutyTrackingPage() {
               aria-hidden="true"
             />
           </div>
-        </div>
+        </button>
 
-        <div className="card p-4 border-amber-200/80 bg-amber-50/30">
+        <button
+          type="button"
+          onClick={() =>
+            setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
+          }
+          className={`card p-4 text-right border-amber-200/80 bg-amber-50/30 transition hover:shadow-md cursor-pointer ${
+            statusFilter === 'pending' ? 'ring-2 ring-amber-500 border-amber-500' : ''
+          }`}
+        >
           <div className="text-xs font-semibold text-amber-900">
             ממתינים להאכלה
           </div>
@@ -338,11 +386,17 @@ export function DutyTrackingPage() {
             </span>
             <Clock className="h-5 w-5 text-amber-600" aria-hidden="true" />
           </div>
-        </div>
+        </button>
 
-        <div
-          className={`card p-4 ${
+        <button
+          type="button"
+          onClick={() =>
+            setStatusFilter((prev) => (prev === 'issues' ? 'all' : 'issues'))
+          }
+          className={`card p-4 text-right transition hover:shadow-md cursor-pointer ${
             summary.openIssues > 0 ? 'border-rose-300 bg-rose-50/50' : ''
+          } ${
+            statusFilter === 'issues' ? 'ring-2 ring-rose-600 border-rose-500' : ''
           }`}
         >
           <div
@@ -367,7 +421,25 @@ export function DutyTrackingPage() {
               aria-hidden="true"
             />
           </div>
-        </div>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setAssignedOnly((prev) => !prev)}
+          className={`card p-4 text-right border-indigo-200/80 bg-indigo-50/30 transition hover:shadow-md cursor-pointer col-span-2 lg:col-span-1 ${
+            assignedOnly ? 'ring-2 ring-indigo-600 border-indigo-500 bg-indigo-50/70' : ''
+          }`}
+        >
+          <div className="text-xs font-semibold text-indigo-900">
+            משויכים אליי
+          </div>
+          <div className="mt-1.5 flex items-baseline justify-between">
+            <span className="text-3xl font-extrabold text-indigo-700">
+              {summary.assignedCount}
+            </span>
+            <Users className="h-5 w-5 text-indigo-600" aria-hidden="true" />
+          </div>
+        </button>
       </div>
 
       {/* Filters Toolbar */}

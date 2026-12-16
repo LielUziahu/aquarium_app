@@ -71,6 +71,7 @@ export function AquariumsListPage() {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('active');
   const [purposeFilter, setPurposeFilter] = useState<string>('all');
   const [locationFilter, setLocationFilter] = useState<string>('all');
+  const [assignedOnly, setAssignedOnly] = useState(false);
   const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
   const [reportAquarium, setReportAquarium] = useState<Aquarium | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
@@ -246,10 +247,30 @@ export function AquariumsListPage() {
     return { active, closed, all: aquariums.length };
   }, [aquariums]);
 
+  const assignedToMeCount = useMemo(() => {
+    const myUid = userProfile?.uid ?? '';
+    if (!myUid) return 0;
+    return aquariums.filter(
+      (aq) =>
+        (statusFilter === 'all' || aq.status === statusFilter) &&
+        (aq.lead_student_id === myUid ||
+          aq.member_ids.includes(myUid) ||
+          (aq.teacher_ids ?? []).includes(myUid))
+    ).length;
+  }, [aquariums, statusFilter, userProfile?.uid]);
+
   const filteredAquariums = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const myUid = userProfile?.uid ?? '';
     return aquariums.filter((aq) => {
       if (statusFilter !== 'all' && aq.status !== statusFilter) return false;
+      if (assignedOnly && myUid) {
+        const isAssignedToMe =
+          aq.lead_student_id === myUid ||
+          aq.member_ids.includes(myUid) ||
+          (aq.teacher_ids ?? []).includes(myUid);
+        if (!isAssignedToMe) return false;
+      }
       if (purposeFilter !== 'all' && aq.purpose !== purposeFilter) return false;
       if (locationFilter !== 'all' && (aq.location?.trim() ?? '') !== locationFilter) {
         return false;
@@ -275,7 +296,16 @@ export function AquariumsListPage() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [aquariums, statusFilter, purposeFilter, locationFilter, searchQuery, usersById]);
+  }, [
+    aquariums,
+    statusFilter,
+    assignedOnly,
+    purposeFilter,
+    locationFilter,
+    searchQuery,
+    usersById,
+    userProfile?.uid,
+  ]);
 
   if (!userProfile) return null;
 
@@ -385,6 +415,31 @@ export function AquariumsListPage() {
               ))}
             </div>
           </div>
+        </div>
+
+        {/* Quick "Assigned to Me" Filter Toggle (Students & Teachers) */}
+        <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2.5">
+          <button
+            type="button"
+            onClick={() => setAssignedOnly((prev) => !prev)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+              assignedOnly
+                ? 'border-indigo-600 bg-indigo-600 text-white shadow-sm'
+                : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-indigo-50/60 hover:text-indigo-900'
+            }`}
+          >
+            <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>משויכים אליי ({assignedToMeCount})</span>
+          </button>
+          {assignedOnly && (
+            <button
+              type="button"
+              onClick={() => setAssignedOnly(false)}
+              className="text-xs font-semibold text-slate-500 underline hover:text-slate-800"
+            >
+              הצג את כל האקווריומים
+            </button>
+          )}
         </div>
       </div>
 
