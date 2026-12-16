@@ -479,45 +479,49 @@ export function DailyTrackingPage() {
             </select>
           </div>
 
-          <button
-            type="button"
-            onClick={() =>
-              setSelectedDateKey((prev) => shiftIsraelDateKey(prev, -1))
-            }
-            aria-label="יום קודם"
-            className="btn-secondary px-3 py-2 text-xs"
-          >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-            יום קודם
-          </button>
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative w-full sm:w-auto">
+              <Calendar
+                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-700"
+                aria-hidden="true"
+              />
+              <input
+                type="date"
+                value={selectedDateKey}
+                onChange={(e) => {
+                  if (e.target.value) setSelectedDateKey(e.target.value);
+                }}
+                aria-label="בחירת תאריך למעקב יומי"
+                className="input-field w-full sm:w-auto py-2 pr-9 pl-3 text-sm font-semibold"
+              />
+            </div>
 
-          <div className="relative">
-            <Calendar
-              className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-700"
-              aria-hidden="true"
-            />
-            <input
-              type="date"
-              value={selectedDateKey}
-              onChange={(e) => {
-                if (e.target.value) setSelectedDateKey(e.target.value);
-              }}
-              aria-label="בחירת תאריך למעקב יומי"
-              className="input-field py-2 pr-9 pl-3 text-sm font-semibold"
-            />
+            <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedDateKey((prev) => shiftIsraelDateKey(prev, -1))
+                }
+                aria-label="יום קודם"
+                className="btn-secondary justify-center px-3 py-2 text-xs whitespace-nowrap"
+              >
+                <ChevronRight className="h-4 w-4 shrink-0" aria-hidden="true" />
+                יום קודם
+              </button>
+
+              <button
+                type="button"
+                onClick={() =>
+                  setSelectedDateKey((prev) => shiftIsraelDateKey(prev, 1))
+                }
+                aria-label="יום הבא"
+                className="btn-secondary justify-center px-3 py-2 text-xs whitespace-nowrap"
+              >
+                יום הבא
+                <ChevronLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
           </div>
-
-          <button
-            type="button"
-            onClick={() =>
-              setSelectedDateKey((prev) => shiftIsraelDateKey(prev, 1))
-            }
-            aria-label="יום הבא"
-            className="btn-secondary px-3 py-2 text-xs"
-          >
-            יום הבא
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
 
           {selectedDateKey !== todayKey && (
             <button
