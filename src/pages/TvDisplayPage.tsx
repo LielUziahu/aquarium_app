@@ -532,7 +532,7 @@ export function TvDisplayPage() {
                                 ? 'ממתין'
                                 : tile.status === 'ok'
                                   ? 'טופל'
-                                  : 'חופשי'}
+                                  : 'אינו דורש טיפול'}
                           </span>
                         </div>
 
