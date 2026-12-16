@@ -479,8 +479,8 @@ export function DailyTrackingPage() {
             </select>
           </div>
 
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <div className="relative w-full sm:w-auto">
+          <div className="flex w-full min-w-0 max-w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <div className="relative w-full min-w-0 max-w-full overflow-hidden sm:w-auto">
               <Calendar
                 className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-teal-700"
                 aria-hidden="true"
@@ -492,7 +492,7 @@ export function DailyTrackingPage() {
                   if (e.target.value) setSelectedDateKey(e.target.value);
                 }}
                 aria-label="בחירת תאריך למעקב יומי"
-                className="input-field w-full sm:w-auto py-2 pr-9 pl-3 text-sm font-semibold"
+                className="input-field block w-full min-w-0 max-w-full box-border appearance-none py-2 pr-9 pl-3 text-sm font-semibold sm:w-auto"
               />
             </div>
 
