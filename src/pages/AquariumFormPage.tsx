@@ -535,6 +535,11 @@ export function AquariumFormPage() {
       return;
     }
 
+    if (!isEditMode && !isTeacherOrAdmin && selectedTeacherIds.length === 0) {
+      setSubmitError('יש לבחור לפחות מורה מלווה אחד לפני שמירת האקווריום.');
+      return;
+    }
+
     let normalizedFeedingPlan: FeedingPlanItem[] = [];
     if (userCanEditFeedingPlan) {
       try {
@@ -1478,8 +1483,17 @@ export function AquariumFormPage() {
                 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-800"
               >
                 <UserCheck className="h-4 w-4 text-indigo-600" aria-hidden="true" />
-                מורים מלווים (אופציונלי) ({selectedTeacherIds.length}/
-                {MAX_AQUARIUM_TEACHERS} נבחרו)
+                {!isTeacherOrAdmin && !isEditMode ? (
+                  <>
+                    מורים מלווים <span className="text-rose-600">*</span> (חובה לבחור לפחות מורה אחד •{' '}
+                    {selectedTeacherIds.length}/{MAX_AQUARIUM_TEACHERS} נבחרו)
+                  </>
+                ) : (
+                  <>
+                    מורים מלווים (אופציונלי) ({selectedTeacherIds.length}/
+                    {MAX_AQUARIUM_TEACHERS} נבחרו)
+                  </>
+                )}
               </label>
             </div>
 

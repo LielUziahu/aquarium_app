@@ -503,6 +503,12 @@ export async function createAquarium(
 
   const memberIds = normalizeMemberIds(leadStudentId, input.member_ids);
   const teacherIds = normalizeTeacherIds(input.teacher_ids);
+  if (currentUser.role === 'student' && teacherIds.length === 0) {
+    throw new AppServiceError(
+      'יש לבחור לפחות מורה מלווה אחד לפני שמירת האקווריום.',
+      'validation-error'
+    );
+  }
   const scheduleDays = normalizeScheduleDays(input.schedule_days);
   const cleaningDays = normalizeScheduleDays(input.cleaning_days);
   const needsHolidayCare = Boolean(input.needs_holiday_care);
