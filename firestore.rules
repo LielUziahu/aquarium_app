@@ -221,10 +221,9 @@ service cloud.firestore {
     function isTvDisplayEnabled() {
       // Defaults to true when absent so the read-only Smart TV wallboard works
       // out of the box; Admins can toggle it off anytime in System Settings.
-      return !settingsExist()
-        || !('enable_tv_display' in settingsData())
-        || settingsData().enable_tv_display == true;
-
+      return !exists(/databases/$(database)/documents/system_settings/default)
+        || !('enable_tv_display' in get(/databases/$(database)/documents/system_settings/default).data)
+        || get(/databases/$(database)/documents/system_settings/default).data.enable_tv_display == true;
     }
 
     // =========================================================================
@@ -247,8 +246,8 @@ service cloud.firestore {
     }
 
     function isAdminOrTeacher() {
-      return isBootstrapAdmin() || isAdmin() || isTeacher();
-
+      return isBootstrapAdmin()
+        || (isActiveUser() && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['admin', 'teacher']);
     }
 
     // =========================================================================
