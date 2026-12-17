@@ -1239,8 +1239,8 @@ export function AquariumDetailPage() {
             </section>
           )}
 
-          {/* SEPARATE 1-TAP CLEANING CONFIRMATION CARD */}
-          {userCanLog && (aquarium.cleaning_days?.length ?? 0) > 0 && (
+          {/* SEPARATE 1-TAP CLEANING CONFIRMATION CARD (ALWAYS AVAILABLE FOR AUTHORIZED USERS) */}
+          {userCanLog && (
             <section className="card border-sky-200 bg-sky-50/30 p-5 sm:p-6 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2.5">
@@ -1252,7 +1252,9 @@ export function AquariumDetailPage() {
                       ניקוי האקווריום
                     </h2>
                     <p className="text-xs text-slate-500">
-                      ימי ניקוי: {formatScheduleDaysHebrew(aquarium.cleaning_days ?? [], true)}
+                      {(aquarium.cleaning_days?.length ?? 0) > 0
+                        ? `ימי ניקוי: ${formatScheduleDaysHebrew(aquarium.cleaning_days ?? [], true)}`
+                        : 'ניתן לתעד ניקוי בכל עת'}
                     </p>
                   </div>
                 </div>
@@ -1267,7 +1269,7 @@ export function AquariumDetailPage() {
                   </span>
                 ) : (
                   <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
-                    לא מתוכנן להיום
+                    זמין לניקוי בכל עת
                   </span>
                 )}
               </div>

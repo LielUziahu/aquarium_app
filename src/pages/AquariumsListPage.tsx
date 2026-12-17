@@ -19,6 +19,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import {
   canEditAquarium,
+  canLogCare,
   canQuickLogCareWithoutQr,
   canReportIssue,
   getAquariumDailyFeedingsCount,
@@ -26,6 +27,7 @@ import {
   isAquariumMember,
   isCleaningCareLog,
   logCareAction,
+  logCleaningAction,
   subscribeAquariums,
   subscribeCareLogsByDateForUser,
   subscribeOpenIssuesForUser,
@@ -73,6 +75,7 @@ export function AquariumsListPage() {
   const [locationFilter, setLocationFilter] = useState<string>('all');
   const [assignedOnly, setAssignedOnly] = useState(false);
   const [loggingById, setLoggingById] = useState<Record<string, boolean>>({});
+  const [cleaningById, setCleaningById] = useState<Record<string, boolean>>({});
   const [reportAquarium, setReportAquarium] = useState<Aquarium | null>(null);
   const [lightboxPhoto, setLightboxPhoto] = useState<{
     url: string;
@@ -137,6 +140,34 @@ export function AquariumsListPage() {
       return;
     }
     void submitQuickLogCare(aq);
+  };
+
+  const handleQuickLogCleaning = async (aq: Aquarium) => {
+    if (!userProfile || cleaningById[aq.id]) return;
+    setCleaningById((prev) => ({ ...prev, [aq.id]: true }));
+    try {
+      const result = await logCleaningAction(aq, userProfile, null, todayKey);
+      if (result.alreadyLoggedToday) {
+        showToast(
+          `ניקוי כבר בוצע היום באקווריום ${aq.code_or_name}`,
+          'warning'
+        );
+      } else if (result.queuedOffline) {
+        showToast(
+          `אין קליטה — תיעוד ניקוי ${aq.code_or_name} נשמר במכשיר ויסתנכרן אוטומטית`,
+          'warning'
+        );
+      } else {
+        showToast(`תועד ניקוי באקווריום ${aq.code_or_name} בהצלחה!`, 'success');
+      }
+    } catch (err) {
+      showToast(
+        err instanceof Error ? err.message : 'שגיאה בתיעוד הניקוי. נסו שוב.',
+        'error'
+      );
+    } finally {
+      setCleaningById((prev) => ({ ...prev, [aq.id]: false }));
+    }
   };
 
   useEffect(() => {
@@ -217,6 +248,16 @@ export function AquariumsListPage() {
       const list = map.get(log.aquarium_id) ?? [];
       list.push(log);
       map.set(log.aquarium_id, list);
+    }
+    return map;
+  }, [todayLogs]);
+
+  const todayCleaningByAquarium = useMemo(() => {
+    const map = new Map<string, CareLog>();
+    for (const log of todayLogs) {
+      if (isCleaningCareLog(log) && !map.has(log.aquarium_id)) {
+        map.set(log.aquarium_id, log);
+      }
     }
     return map;
   }, [todayLogs]);
@@ -508,6 +549,10 @@ export function AquariumsListPage() {
             const userCanQuickLog = canQuickLogCareWithoutQr(userProfile, aq);
             const userCanReport = canReportIssue(userProfile, aq);
             const isLoggingThis = Boolean(loggingById[aq.id]);
+            const isCleaningThis = Boolean(cleaningById[aq.id]);
+            const todayCleaningLog = todayCleaningByAquarium.get(aq.id) ?? null;
+            const userCanClean =
+              aq.status === 'active' && canLogCare(userProfile, aq);
             const isLead = isAquariumLead(aq, userProfile.uid);
             const isMember = isAquariumMember(aq, userProfile.uid);
 
@@ -753,6 +798,25 @@ export function AquariumsListPage() {
                           ? `בוצעו ${dailyTarget}/${dailyTarget} היום`
                           : 'בוצע היום'}
                       </span>
+                    </div>
+                  )}
+
+                  {userCanClean && !todayCleaningLog && (
+                    <button
+                      type="button"
+                      onClick={() => void handleQuickLogCleaning(aq)}
+                      disabled={isCleaningThis}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-600 px-3 py-2 text-xs font-extrabold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-60"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>{isCleaningThis ? 'מתעד ניקוי...' : 'אישור ניקוי'}</span>
+                    </button>
+                  )}
+
+                  {userCanClean && todayCleaningLog && (
+                    <div className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 py-1.5 text-xs font-extrabold text-sky-800">
+                      <Sparkles className="h-3.5 w-3.5 text-sky-600" aria-hidden="true" />
+                      <span>ניקוי בוצע היום</span>
                     </div>
                   )}
 
