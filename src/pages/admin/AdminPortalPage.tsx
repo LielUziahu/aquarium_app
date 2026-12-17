@@ -10,6 +10,7 @@ import {
   Settings,
   Shield,
   Users,
+  Utensils,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Aquarium, CareLog, IssueReport, User } from '../../types/models';
@@ -29,6 +30,7 @@ import {
 import { AdminOverviewTab } from './AdminOverviewTab';
 import { AdminUsersTab } from './AdminUsersTab';
 import { AdminAquariumsTab } from './AdminAquariumsTab';
+import { AdminFeedingTab } from './AdminFeedingTab';
 import { BulkQrPrintView } from './BulkQrPrintView';
 import { AdminLogsTab } from './AdminLogsTab';
 import { AdminSettingsTab } from './AdminSettingsTab';
@@ -38,6 +40,7 @@ const VALID_TABS: readonly AdminTabId[] = [
   'overview',
   'users',
   'aquariums',
+  'feeding',
   'logs',
   'settings',
   'export',
@@ -258,6 +261,11 @@ export function AdminPortalPage() {
       badge: aquariums.length,
     },
     {
+      id: 'feeding',
+      label: 'תפריטי האכלה ותקנון מזון',
+      icon: <Utensils className="h-4 w-4" aria-hidden="true" />,
+    },
+    {
       id: 'logs',
       label: 'יומן פעילות, תקלות ותיקונים',
       icon: <ClipboardList className="h-4 w-4" aria-hidden="true" />,
@@ -381,6 +389,15 @@ export function AdminPortalPage() {
               usersById={usersById}
               currentAdmin={userProfile}
               onOpenBulkQr={(selected) => setBulkQrAquariums(selected)}
+            />
+          )}
+
+          {activeTab === 'feeding' && (
+            <AdminFeedingTab
+              aquariums={aquariums}
+              settings={systemSettings}
+              usersById={usersById}
+              currentAdmin={userProfile}
             />
           )}
 

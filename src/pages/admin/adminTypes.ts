@@ -4,6 +4,7 @@ export type AdminTabId =
   | 'overview'
   | 'users'
   | 'aquariums'
+  | 'feeding'
   | 'logs'
   | 'settings'
   | 'export';

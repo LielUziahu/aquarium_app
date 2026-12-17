@@ -1461,3 +1461,113 @@ export async function syncUserDisplayNameOnAquariums(uid: string): Promise<numbe
   }
   return count;
 }
+
+/**
+ * Admin-only: standardizes (renames) a food item across all matching aquariums
+ * in a single batch (optionally also standardizing its amount).
+ */
+export async function bulkStandardizeFoodAcrossAquariums(
+  aquariums: readonly Aquarium[],
+  sourceFoodName: string,
+  targetFoodName: string,
+  currentAdmin: User,
+  options?: {
+    sourceAmountFilter?: string;
+    targetAmount?: string;
+    includeClosed?: boolean;
+  }
+): Promise<{ updatedAquariums: number; updatedRows: number }> {
+  if (!currentAdmin?.is_active || currentAdmin.role !== 'admin') {
+    throw new AppServiceError(
+      'תקנון מזון מרוכז מותר למנהלי מערכת בלבד.',
+      'permission-denied'
+    );
+  }
+
+  const fromFood = sourceFoodName.trim();
+  const toFood = targetFoodName.trim();
+  if (!fromFood || !toFood) {
+    throw new AppServiceError(
+      'יש להזין גם את שם המזון הקיים וגם את שם המזון התקני החדש.',
+      'validation-error'
+    );
+  }
+  if (toFood.length > 120) {
+    throw new AppServiceError(
+      'שם המזון ארוך מדי (עד 120 תווים).',
+      'validation-error'
+    );
+  }
+
+  const amountFilter = options?.sourceAmountFilter?.trim() ?? '';
+  const nextAmount = options?.targetAmount?.trim() ?? '';
+  if (nextAmount.length > 80) {
+    throw new AppServiceError(
+      'תיאור הכמות ארוך מדי (עד 80 תווים).',
+      'validation-error'
+    );
+  }
+
+  const includeClosed = Boolean(options?.includeClosed);
+  const fromFoodLower = fromFood.toLocaleLowerCase('he');
+  const amountFilterLower = amountFilter.toLocaleLowerCase('he');
+
+  const updates: Array<{ id: string; feeding_plan: FeedingPlanItem[] }> = [];
+  let updatedRows = 0;
+
+  for (const aq of aquariums) {
+    if (!includeClosed && aq.status !== 'active') continue;
+    const plan = Array.isArray(aq.feeding_plan) ? aq.feeding_plan : [];
+    if (plan.length === 0) continue;
+
+    let touched = false;
+    const nextPlan: FeedingPlanItem[] = plan.map((row) => {
+      const rowFood = (row.food ?? '').trim();
+      const rowAmount = (row.amount ?? '').trim();
+      const foodMatches = rowFood.toLocaleLowerCase('he') === fromFoodLower;
+      const amountMatches =
+        !amountFilterLower || rowAmount.toLocaleLowerCase('he') === amountFilterLower;
+
+      if (foodMatches && amountMatches) {
+        const finalAmount = nextAmount || rowAmount;
+        if (rowFood !== toFood || rowAmount !== finalAmount) {
+          touched = true;
+          updatedRows += 1;
+          return { food: toFood, amount: finalAmount };
+        }
+      }
+      return { food: rowFood, amount: rowAmount };
+    });
+
+    if (touched) {
+      updates.push({
+        id: aq.id,
+        feeding_plan: normalizeFeedingPlan(nextPlan),
+      });
+    }
+  }
+
+  if (updates.length === 0) {
+    return { updatedAquariums: 0, updatedRows: 0 };
+  }
+
+  const firestore = getDbOrThrow();
+  try {
+    const BATCH_LIMIT = 400;
+    for (let i = 0; i < updates.length; i += BATCH_LIMIT) {
+      const chunk = updates.slice(i, i + BATCH_LIMIT);
+      const batch = writeBatch(firestore);
+      for (const item of chunk) {
+        batch.update(doc(firestore, AQUARIUMS_COLLECTION, item.id), {
+          feeding_plan: item.feeding_plan,
+        });
+      }
+      await batch.commit();
+    }
+    return { updatedAquariums: updates.length, updatedRows };
+  } catch (err) {
+    throw new AppServiceError(
+      translateFirestoreError(err, 'שגיאה בתקנון המזון באקווריומים. נסו שוב.')
+    );
+  }
+}
