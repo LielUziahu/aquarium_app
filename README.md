@@ -5,6 +5,7 @@
 - **כתובת האפליקציה החיה (GitHub Pages):** `https://lieluziahu.github.io/aquarium_app/`
 - **לוח טלוויזיה חכמה (קריאה בלבד, ללא התחברות):** `https://lieluziahu.github.io/aquarium_app/#/tv` *(סינון אופציונלי לחדר: `?room=מעבדה`, התאמת זום: `?zoom=0.6`)*
 - **היסטוריית גרסאות וקומיטים מלאה:** ראו [`build_ver.md`](./build_ver.md)
+- **מסמך העברת מקל לעבודה מרחוק (Agent Handoff):** ראו [`handout.md`](./handout.md) וכללי העבודה ב-[`AGENTS.md`](./AGENTS.md)
 - **מדריכי משתמש להדפסה לפי תפקיד:** ראו [`docs/guides/`](./docs/guides/README.md) או בתוך האפליקציה בנתיב `/#/guide`
 
 ---
