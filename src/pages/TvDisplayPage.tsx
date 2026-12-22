@@ -38,13 +38,17 @@ import {
   evaluateTemperatureRange,
   formatTempRangeLabel,
 } from '../utils/tempRange';
+import {
+  TV_CARD_MAX_WIDTH_PX,
+  TV_CARD_MIN_WIDTH_PX,
+  getColumnWidthPx,
+  packRoomsIntoRtlColumns,
+} from '../utils/tvLayout';
 
 type TileStatus = 'alert' | 'pending' | 'ok' | 'idle';
 
-const TV_CARD_MIN_WIDTH_PX = 168;
-const TV_CARD_MAX_WIDTH_PX = 260;
-const TV_CARD_GAP_PX = 6;
-const TV_ROOM_CHROME_X_PX = 14; // p-1.5 (12px) + 1px border on each side (2px)
+const TV_OUTER_PADDING_X_PX = 16; // px-2 (8px each side)
+const TV_CHROME_HEIGHT_PX = 112; // compact header + room filter pills + footer
 
 function getIsraelClockNow(): { time: string; dateHe: string; dateKey: string } {
   const now = new Date();
@@ -74,6 +78,10 @@ export function TvDisplayPage() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [viewport, setViewport] = useState<{ width: number; height: number }>(() => ({
+    width: typeof window !== 'undefined' ? window.innerWidth : 1920,
+    height: typeof window !== 'undefined' ? window.innerHeight : 1080,
+  }));
   const [tvZoom, setTvZoom] = useState<number>(() => {
     const paramZoom = Number(searchParams.get('zoom'));
     if (Number.isFinite(paramZoom) && paramZoom >= 0.35 && paramZoom <= 1.2) {
@@ -114,8 +122,15 @@ export function TvDisplayPage() {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
     };
+    const onResize = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      window.removeEventListener('resize', onResize);
+    };
   }, []);
 
   // Read-only real-time subscriptions (no auth required when enable_tv_display is active)
@@ -338,6 +353,12 @@ export function TvDisplayPage() {
     });
   }, [enrichedTiles]);
 
+  const rtlColumns = useMemo(() => {
+    const availWidthPx = viewport.width / tvZoom - TV_OUTER_PADDING_X_PX;
+    const availHeightPx = viewport.height / tvZoom - TV_CHROME_HEIGHT_PX;
+    return packRoomsIntoRtlColumns(groupedByRoom, availWidthPx, availHeightPx);
+  }, [groupedByRoom, viewport.width, viewport.height, tvZoom]);
+
   const toggleFullscreen = async () => {
     try {
       if (!document.fullscreenElement) {
@@ -355,7 +376,7 @@ export function TvDisplayPage() {
       <div
         dir="rtl"
         style={{ zoom: tvZoom, minHeight: `${100 / tvZoom}vh` }}
-        className="flex flex-col bg-slate-950 text-slate-100 px-3 py-2 text-right select-none"
+        className="flex flex-col bg-slate-950 text-slate-100 px-2 py-2 text-right select-none"
       >
       {/* Top TV Wallboard Header (Ultra-Compact 4K Density) */}
       <header className="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-800 bg-slate-900/90 px-3 py-1.5 shadow-lg">
@@ -491,43 +512,46 @@ export function TvDisplayPage() {
           <p className="text-lg font-bold text-slate-300">אין אקווריומים פעילים להצגה.</p>
         </div>
       ) : (
-        <div className="flex flex-wrap items-stretch gap-2">
-          {groupedByRoom.map(([room, tiles]) => {
-            const tileCount = tiles.length;
-            const minRoomWidth =
-              tileCount * TV_CARD_MIN_WIDTH_PX +
-              Math.max(0, tileCount - 1) * TV_CARD_GAP_PX +
-              TV_ROOM_CHROME_X_PX;
-            const maxRoomWidth =
-              tileCount * TV_CARD_MAX_WIDTH_PX +
-              Math.max(0, tileCount - 1) * TV_CARD_GAP_PX +
-              TV_ROOM_CHROME_X_PX;
+        <div className="flex flex-wrap items-start gap-2">
+          {rtlColumns.map((column, colIdx) => {
+            const minColWidth = getColumnWidthPx(column.widthCols, TV_CARD_MIN_WIDTH_PX);
+            const maxColWidth = getColumnWidthPx(column.widthCols, TV_CARD_MAX_WIDTH_PX);
 
             return (
-              <section
-                key={room}
+              <div
+                key={`col-${colIdx}`}
                 style={{
-                  flexGrow: tileCount,
+                  flexGrow: column.widthCols,
                   flexShrink: 1,
-                  flexBasis: `${minRoomWidth}px`,
-                  maxWidth: `min(100%, ${maxRoomWidth}px)`,
+                  flexBasis: `${minColWidth}px`,
+                  maxWidth: `min(100%, ${maxColWidth}px)`,
                 }}
-                className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-slate-800/90 bg-slate-900/45 p-1.5 shadow-sm"
+                className="flex min-w-0 flex-col gap-2"
               >
-                <div className="flex items-center justify-between gap-1.5 border-b border-slate-800/90 px-0.5 pb-1">
-                  <div className="flex min-w-0 items-center gap-1">
-                    <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-400" aria-hidden="true" />
-                    <h2 className="truncate text-xs font-extrabold text-white" title={room}>
-                      {room}
-                    </h2>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 leading-none">
-                    {tileCount}
-                  </span>
-                </div>
+                {column.rooms.map(({ room, tiles, cols }) => (
+                  <section
+                    key={room}
+                    className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-slate-800/90 bg-slate-900/45 p-1.5 shadow-sm"
+                  >
+                    <div className="flex items-center justify-between gap-1.5 border-b border-slate-800/90 px-0.5 pb-1">
+                      <div className="flex min-w-0 items-center gap-1">
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-teal-400" aria-hidden="true" />
+                        <h2 className="truncate text-xs font-extrabold text-white" title={room}>
+                          {room}
+                        </h2>
+                      </div>
+                      <span className="shrink-0 rounded-full bg-slate-800 px-1.5 py-0.5 text-[10px] font-bold text-slate-300 leading-none">
+                        {tiles.length}
+                      </span>
+                    </div>
 
-                <div className="grid flex-1 content-start grid-cols-[repeat(auto-fit,minmax(168px,1fr))] gap-1.5">
-                  {tiles.map((tile) => {
+                    <div
+                      style={{
+                        gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
+                      }}
+                      className="grid gap-1.5"
+                    >
+                      {tiles.map((tile) => {
                   const cardStyle =
                     tile.status === 'alert'
                       ? 'border-rose-500/80 bg-rose-950/65 ring-1 ring-rose-500/40'
@@ -685,9 +709,11 @@ export function TvDisplayPage() {
                       </div>
                     </article>
                   );
-                  })}
-                </div>
-              </section>
+                      })}
+                    </div>
+                  </section>
+                ))}
+              </div>
             );
           })}
         </div>
